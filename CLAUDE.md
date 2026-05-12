@@ -96,7 +96,7 @@ Dependências que **não** vamos adicionar sem discussão prévia:
 
 ```
 sonar/
-├── design-systems/        # showcase.html gerado, referência visual
+├── design-system/        # showcase.html gerado, referência visual
 ├── docs/
 │   ├── ANONYMITY.md      # modelo de ameaça e mitigações
 │   ├── ARCHITECTURE.md   # decisões arquiteturais
@@ -121,14 +121,14 @@ sonar/
 └── ...
 ```
 
-Isso é planejado, **não existe ainda**. Hoje só temos a pasta + `design-systems/` baixado.
+Isso é planejado, **não existe ainda**. Hoje só temos a pasta + `design-system/` baixado.
 
 ---
 
 ## 5. Estado atual (12/05/2026)
 
 - ✅ Decisões de produto, nome (Sonar), modelo de negócio (Serraggio como operadora) e direção visual definidos.
-- ✅ Design system showcase gerado e disponível em `design-systems/`.
+- ✅ Design system showcase gerado e disponível em `design-system/`.
 - ✅ Documentação inicial completa: `CLAUDE.md`, `docs/ANONYMITY.md`, `docs/PRODUCT.md`, `docs/ROADMAP.md`, `docs/COMMENTS_RISK.md`.
 - ⬜ Next.js não inicializado.
 - ⬜ Schema não definido.
@@ -174,7 +174,7 @@ Estas afetam arquitetura. Quando uma surgir como bloqueio, levanta na conversa a
 - Tailwind com tokens do design system. **Nunca** valores hardcoded — sempre via CSS variable.
   - ✅ `bg-[var(--surface-card)]`
   - ❌ `bg-[#f7f9fb]`
-- Componentes do design system em `src/components/ui/` espelhando o que está em `design-systems/showcase.html`.
+- Componentes do design system em `src/components/ui/` espelhando o que está em `design-system/showcase.html`.
 - Modo dark via `data-theme="dark"` em `<html>`. Nunca usar `dark:` do Tailwind diretamente — sempre via CSS variables.
 
 ### Banco / Drizzle
@@ -237,7 +237,7 @@ Estes documentos vivem em `docs/` e são fontes de verdade pra suas respectivas 
 - **`docs/COMMENTS_RISK.md`** — explicação pública sobre risco de comentários obrigatórios. Linkado pelo aviso no wizard de criação de ciclo. Consulta quando tocar em: configuração de comentários, UX da tela de resposta.
 - **`docs/PRODUCT.md`** — especificação funcional completa: mapa de telas, modelo conceitual, regras de negócio, wizard de criação de ciclo, regras de agrupamento de classes. Consulta sempre que tocar em: telas, fluxos, validações de negócio.
 - **`docs/ROADMAP.md`** — sprints, marcos, escopo MVP vs V1.1. Consulta pra entender o que entra em qual sprint e o que está fora de escopo do MVP.
-- **`design-systems/showcase.html`** — referência visual e fonte dos tokens (cores, espaçamentos, easings, componentes). Quando criar um componente novo, espelha o que está aqui.
+- **`design-system/showcase.html`** — referência visual e fonte dos tokens (cores, espaçamentos, easings, componentes). Quando criar um componente novo, espelha o que está aqui.
 
 ---
 
