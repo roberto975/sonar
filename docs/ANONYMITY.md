@@ -35,49 +35,107 @@ A empresa contratante **não pode pedir à Serraggio** que quebre o anonimato �
 
 ### 3.1 Separação física no banco de dados
 
-O banco de dados tem duas tabelas principais relacionadas ao ciclo de avaliação:
+O ciclo de avaliação envolve três tabelas principais com responsabilidades distintas:
 
-- **`assignments`**: registra quem deve avaliar quem (`evaluator_id`, `evaluatee_id`, `template_id`) e o status de conclusão (`is_completed`). Esta tabela tem identidade, mas não tem respostas.
-- **`responses`**: registra as respostas (notas e comentários), com o papel do avaliador (par/líder/gestor/autoavaliação), mas **nunca** com `evaluator_id`. Esta tabela tem respostas, mas não tem identidade.
+- **`assignments`**: registra quem deve avaliar quem (`evaluator_id`, `evaluatee_id`, `template_id`), o papel real configurado (`evaluator_role_original`), o papel efetivo após aplicação da regra de agrupamento (`effective_role_for_report` — ver §3.5), e o status de conclusão (`is_completed`). Esta tabela **tem identidade**, mas **não tem respostas**.
+- **`responses`**: registra notas e comentários por pergunta, com o papel efetivo do avaliador (par/líder/gestor/autoavaliação/agregado), mas **nunca** com `evaluator_id` nem `assignment_id`. Esta tabela **tem respostas, mas não tem identidade**.
+- **`response_final_comments`**: registra comentários finais (um por respondente, sobre o avaliado em geral), também sem identidade — apenas o papel efetivo.
 
-As duas tabelas **não compartilham nenhuma chave** que permita reconstruir o vínculo resposta → respondente.
+As três tabelas **não compartilham nenhuma chave** que permita reconstruir o vínculo resposta → respondente.
 
 ### 3.2 IDs não-sequenciais
 
 Todos os IDs de `responses` são **UUID v4** (aleatórios), não inteiros sequenciais. Isso impede reconstruir a ordem de inserção e correlacionar com a ordem de conclusão dos assignments.
 
-### 3.3 Buffer com embaralhamento
+### 3.3 Buffer com embaralhamento via Redis
 
-Quando um avaliador submete suas respostas, elas **não vão direto pra `responses`**. O fluxo é:
+Quando um avaliador submete suas respostas, elas **não vão direto pra `responses` no Postgres**. O fluxo é:
 
-1. As respostas vão pra um **buffer temporário** (`pending_submissions`).
+1. As respostas (notas + comentários por pergunta + comentário final) vão pra um **buffer no Redis** (Upstash, infraestrutura separada do Postgres).
 2. O `assignment` correspondente é marcado como concluído imediatamente (pra atualizar o dashboard do avaliador).
-3. **Uma vez por dia**, um worker pega todas as submissões pendentes do buffer, **embaralha aleatoriamente** a ordem, e grava em batch em `responses`. O buffer é zerado em seguida.
+3. **Uma vez por dia**, um worker pega todas as submissões pendentes do buffer, **embaralha aleatoriamente** a ordem, e grava em batch em `responses` e `response_final_comments` no Postgres. As keys são deletadas do Redis em seguida.
 
-Resultado: mesmo que alguém tente correlacionar timestamps, **não há correlação a explorar** — várias submissões entram juntas, fora da ordem original, com `created_at` truncado por dia.
+Resultado: mesmo que alguém tente correlacionar timestamps no Postgres, **não há correlação a explorar** — várias submissões entram juntas, fora da ordem original, com `created_at` truncado por dia (apenas DATE, sem hora).
+
+**Por que Redis e não tabela no mesmo banco**: dados em buffer ainda têm identidade implícita (estrutura de uma submissão completa). Manter no mesmo banco das respostas anônimas misturaria níveis de sensibilidade. Redis separa fisicamente as duas zonas.
+
+**Persistência**: o Redis é configurado com persistência em disco. Perda de buffer = perda silenciosa de resposta — inaceitável.
+
+**TTL**: keys no buffer expiram em 48h (worker roda diário, com margem pra falha de 1 dia).
 
 ### 3.4 Comentários textuais
 
-Quando o respondente deixa um comentário escrito, este recebe o mesmo tratamento das notas:
+O Sonar suporta dois tipos de comentário (por pergunta e final — ver `PRODUCT.md §3.5`), configurados por ciclo. Ambos recebem o mesmo tratamento de anonimato:
 
-- Armazenado em `responses.comment`, sem vínculo com `evaluator_id`.
-- Embaralhado pelo worker antes de gravar.
-- Quando exibido no relatório, é embaralhado novamente, eliminando ordem de submissão como vetor de identificação.
+- Armazenados em `responses.comment_per_question` (por pergunta) ou `response_final_comments.comment` (final), **sem vínculo com `evaluator_id`**.
+- Embaralhados pelo worker antes de gravar (junto com as notas).
+- Quando exibidos no relatório, são embaralhados novamente, eliminando ordem de submissão como vetor de identificação.
+- A regra de agrupamento de classes (§3.5) se aplica também aos comentários — quando uma classe é agregada, seus comentários entram no bloco "Feedback geral" do relatório.
 
 **Limites desta proteção**: ver §5.
 
-### 3.5 Mínimo de respondentes pra liberar relatório
+### 3.5 Mínimo de respondentes e regra de agrupamento de classes
 
-- **Mínimo absoluto**: 2 respondentes totais. Abaixo disso, o relatório **não é gerado** — o avaliado vê uma mensagem clara explicando.
-- **Por classe** (par/líder/gestor): quando há <2 respondentes em uma classe específica, ela é **agrupada** com outras classes sob o rótulo "Feedback geral", sem distinção de papel. Quando há ≥2 em cada classe, são exibidas separadamente.
+**Mínimo absoluto pra liberar relatório**: 2 respondentes totais (somando todas as classes não-self). Abaixo disso, o relatório **não é gerado** — o avaliado vê uma mensagem clara explicando que o ciclo não teve respondentes suficientes pra preservar anonimato.
+
+Quando o ciclo é iniciado pelo admin, o sistema aplica esta regra de agrupamento pra cada avaliado e congela o resultado em `assignments.effective_role_for_report`. O worker, ao processar o buffer, lê esse campo (não o `evaluator_role_original`) e grava o valor em `responses.evaluator_role`. Resultado: a tabela `responses` já contém o role agregado pronto pra exibição, sem lógica de agrupamento em read time.
+
+**A regra**:
+
+```
+Para cada avaliado:
+  counts = contagem de respondentes por classe não-self (peer, leader, manager)
+  classes_with_2_or_more = classes onde count >= 2
+  classes_singular = classes onde count == 1
+
+  Cenário A — TODAS as classes têm >= 2 respondentes:
+    Cada assignment mantém o role original.
+    Relatório mostra: peer (N), leader (N), manager (N), self.
+
+  Cenário B — EXATAMENTE UMA classe tem >= 2 e o resto tem 1 cada:
+    Assignments dessa classe mantêm o role original.
+    Assignments do resto recebem role 'aggregated'.
+    Relatório mostra: [classe principal] (N), Feedback geral (M), self.
+
+  Cenário C — Qualquer outra configuração:
+    Todos os assignments não-self recebem role 'aggregated'.
+    Relatório mostra apenas: Feedback geral (total), self.
+
+  Autoavaliação SEMPRE mantém role 'self', nunca é agregada.
+```
+
+**Por que essa regra é necessária**: se houvesse uma classe com 1 único respondente e o relatório mostrasse essa classe separadamente, o avaliado saberia exatamente quem respondeu (pelo conhecimento prévio de quem foi convidado naquele papel). Agrupar elimina essa inferência.
+
+**Por que o caso B existe**: quando uma classe tem volume suficiente pra esconder respondentes individuais (≥2), faz sentido mostrá-la separada — desde que as outras classes singulares sejam somadas em "Feedback geral" pra esconderem-se mutuamente.
 
 Esta regra é **codificada e fixa** — não é configurável pelo administrador.
 
-### 3.6 Logging mínimo em rotas sensíveis
+### 3.6 Transparência da regra de agrupamento durante a configuração
+
+Pra não esconder a regra do admin que cria o ciclo, a UI mostra em tempo real, na Tela 4 do wizard de criação:
+
+- Cada classe que **será agregada** (por ter <2 respondentes considerando a regra acima) recebe borda amarela em destaque.
+- Tooltip explicativo: "Esta classe terá menos de 2 respondentes e aparecerá como 'Feedback geral' no relatório pra preservar anonimato."
+- O admin pode (a) ignorar e prosseguir, (b) adicionar mais respondentes pra evitar agregação, (c) remover respondentes singulares e simplificar o ciclo.
+
+Isso transforma uma regra escondida no backend em decisão consciente do admin. Coerente com a filosofia do projeto: anonimato auditável é também *transparente sobre como funciona*.
+
+### 3.7 Logging mínimo em rotas sensíveis
 
 - Rotas de submissão de resposta **nunca** registram nos logs a identidade do respondente em conjunto com o conteúdo da resposta.
 - Logger central filtra automaticamente esses dados.
 - Logs externos (enviados pra serviço de terceiros, em conta isolada) registram apenas eventos administrativos e tentativas de acesso.
+
+### 3.8 Isolamento entre empresas (multi-tenancy)
+
+O Sonar hospeda múltiplas empresas no mesmo deploy. Isolamento entre elas é tratado em duas camadas:
+
+- **Aplicação**: helper centralizado `getCompanyContext()` em `src/lib/auth/context.ts` é obrigatoriamente chamado em toda rota autenticada. Toda query filtra explicitamente por `company_id`.
+- **Banco**: Row-Level Security (RLS) ativado em todas as tabelas com `company_id`. Cada conexão autenticada faz `SET app.current_company_id = '...'` antes de qualquer query. Postgres rejeita queries que tentem acessar linhas de outra empresa, mesmo que o código aplicação peça.
+
+Defesa em profundidade: helper protege contra erro humano comum, RLS protege contra erros que escapam do code review.
+
+`super_admin` (Serraggio) opera transversal — não tem `company_id` e pode acessar dados de qualquer empresa pra suporte/investigação. Acesso de super_admin é registrado em logs externos.
 
 ---
 
@@ -136,4 +194,4 @@ Se você encontrar uma falha que vaze anonimato, abra uma issue no GitHub — ou
 
 Cada mudança neste documento é registrada em commit no repositório público. Não há versão "interna" deste documento — o que está aqui é o que está no produto.
 
-**Última atualização**: 12/05/2026.
+**Última atualização**: revisão de schema crítico (multi-tenancy, Redis buffer, regra de agrupamento detalhada, dois tipos de comentário, suspensão granular).
