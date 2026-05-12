@@ -153,9 +153,13 @@ O Pool **reutiliza conexões**. `SET` (sem `LOCAL`) persiste a variável na cone
 
 Isso é não-negociável. Code review de qualquer mudança em `src/db/` checa que SET é LOCAL.
 
-**Sanitização de `SET LOCAL`**
+**Sanitização via `set_config()`**
 
-Postgres **não suporta parameter binding** em `SET LOCAL` — o valor é interpolado no SQL. UUIDs v4 (formato de `company_id`) são regex-validáveis e não contêm caractere perigoso, mas a validação é explícita antes da interpolação. O `userRole` é checado contra o enum (`'super_admin' | 'admin' | 'member'`) antes de ir pro SET. Qualquer valor fora desses lança erro antes de qualquer SQL ser executado.
+`SET LOCAL` em si **não aceita parameter binding** — toda implementação que use `SET LOCAL name = '${value}'` precisa sanitizar `value` antes de interpolar, e a segurança vira função da disciplina de validação. Em vez disso, o `withTenant` escreve as variáveis via `set_config(name, value, is_local=true)`, que é funcionalmente idêntico a `SET LOCAL` (`is_local=true` escopa à transação atual e libera no commit/rollback) mas é uma função SQL normal — aceita parâmetros nativamente pelo prepared statement.
+
+Resultado: o valor de `app.current_company_id` e `app.current_user_role` flui pelo protocolo de binding do driver, nunca pelo SQL textual. SQL injection nesse ponto é **estruturalmente impossível**, não apenas "validado antes".
+
+A validação de UUID v4 (`company_id`) e do enum (`role`) continua no código de `withTenant`, mas agora como **sanity check** contra bugs de aplicação (ex.: `ctx` corrompido vindo do decode da sessão), **não** como barreira de injeção. Auditor lendo `set_config(name, ${value}, true)` lê e passa; lendo `sql.raw('SET LOCAL ... ${value}')` para e precisa rastrear a validação acima.
 
 **`current_setting(..., true)` — fail-closed**
 
