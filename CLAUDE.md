@@ -66,7 +66,7 @@ Estes existem antes de qualquer código. Toda decisão técnica precisa respeit�
 
 Reutilizando o que já domino bem (SharpStack):
 
-- **Framework**: Next.js 15 (App Router)
+- **Framework**: Next.js 16.2.6 (App Router)
 - **Linguagem**: TypeScript estrito
 - **Estilo**: Tailwind CSS + tokens do design system definidos em `globals.css`
 - **Auth**: Auth.js (NextAuth v5) com **provider de credenciais** (login + senha — sem magic link, decisão da diretoria)
@@ -171,9 +171,11 @@ Estas afetam arquitetura. Quando uma surgir como bloqueio, levanta na conversa a
 - Não usar `<form>` HTML em artifacts ou em telas que façam mutação JSON — usar handlers explícitos.
 
 ### Estilo
-- Tailwind com tokens do design system. **Nunca** valores hardcoded — sempre via CSS variable.
-  - ✅ `bg-[var(--surface-card)]`
-  - ❌ `bg-[#f7f9fb]`
+- Tailwind v4 com tokens do design system mapeados via `@theme inline` em `globals.css`. **Nunca** valores hardcoded.
+  - ✅ Forma canônica (utility do Tailwind): `bg-surface-card`, `text-text-primary`, `border-sonar-500`
+  - ✅ Fallback aceito (CSS variable direta): `bg-[var(--surface-card)]`
+  - ❌ Cor literal: `bg-[#f7f9fb]`
+- Como o `@theme inline` mantém `var()` na classe final, o toggle de tema via `data-theme="dark"` em `<html>` é reativo em runtime sem rebuild.
 - Componentes do design system em `src/components/ui/` espelhando o que está em `design-system/showcase.html`.
 - Modo dark via `data-theme="dark"` em `<html>`. Nunca usar `dark:` do Tailwind diretamente — sempre via CSS variables.
 

@@ -1,26 +1,288 @@
+/* ============================================================
+   Sonar — globals
+   Design tokens (light + dark), Tailwind v4 theme bindings,
+   base reset, and typography utilities.
+   Visual source of truth: design-system/sonar/css/ (audit only).
+   ============================================================ */
+
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --neutral-0: #ffffff;
+  --neutral-50: #f7f9fb;
+  --neutral-100: #eef2f6;
+  --neutral-200: #e3e8ee;
+  --neutral-300: #d1d8e0;
+  --neutral-400: #a8b2bd;
+  --neutral-500: #7a8593;
+  --neutral-600: #5a6573;
+  --neutral-700: #3f4855;
+  --neutral-800: #2a313b;
+  --neutral-900: #171c24;
+  --neutral-1000: #0c1118;
+
+  --sonar-50: #e6f4f6;
+  --sonar-100: #c5e4e9;
+  --sonar-300: #5fb1bd;
+  --sonar-500: #0e7490;
+  --sonar-700: #0a5468;
+  --sonar-900: #073746;
+
+  --color-success: #3a8a6b;
+  --color-warning: #c98a2b;
+  --color-danger: #d05a52;
+  --color-info: #3aa0b3;
+
+  --surface-shallow: var(--neutral-50);
+  --surface-card: var(--neutral-0);
+  --surface-deep: var(--neutral-0);
+  --surface-translucent: rgba(255, 255, 255, 0.72);
+
+  --border-subtle: var(--neutral-100);
+  --border-default: var(--neutral-200);
+  --border-strong: var(--neutral-300);
+
+  --text-primary: var(--neutral-900);
+  --text-secondary: var(--neutral-600);
+  --text-tertiary: var(--neutral-500);
+  --text-on-accent: #ffffff;
+
+  --shadow-xs: 0 1px 2px rgba(15, 40, 60, 0.05);
+  --shadow-sm: 0 2px 6px rgba(15, 40, 60, 0.06), 0 1px 2px rgba(15, 40, 60, 0.04);
+  --shadow-md: 0 6px 16px rgba(15, 40, 60, 0.08), 0 2px 4px rgba(15, 40, 60, 0.05);
+  --shadow-lg: 0 18px 40px rgba(15, 40, 60, 0.1), 0 6px 12px rgba(15, 40, 60, 0.06);
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+  --radius-full: 9999px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-14: 56px;
+  --space-16: 64px;
+
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-base: 15px;
+  --text-md: 16px;
+  --text-lg: 18px;
+  --text-xl: 22px;
+  --text-2xl: 26px;
+  --text-3xl: 32px;
+  --text-4xl: 40px;
+  --text-5xl: 48px;
+
+  --ease-out-water: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out-tide: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-pulse: cubic-bezier(0.4, 0, 0.6, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --duration-fast: 150ms;
+  --duration-base: 300ms;
+  --duration-slow: 500ms;
 }
 
+[data-theme="dark"] {
+  --neutral-0: #0c1118;
+  --neutral-50: #10161f;
+  --neutral-100: #161d27;
+  --neutral-200: #1f2733;
+  --neutral-300: #2a3340;
+  --neutral-400: #3d4858;
+  --neutral-500: #6b7689;
+  --neutral-600: #8a94a5;
+  --neutral-700: #aab3c2;
+  --neutral-800: #c8cfdb;
+  --neutral-900: #e4e8ef;
+  --neutral-1000: #f3f5f8;
+
+  --sonar-50: #0a3038;
+  --sonar-100: #0d4754;
+  --sonar-300: #2e8a9c;
+  --sonar-500: #3eb1c3;
+  --sonar-700: #7fcddb;
+  --sonar-900: #c5e6ed;
+
+  --color-success: #5cb38f;
+  --color-warning: #e0a957;
+  --color-danger: #e07d76;
+  --color-info: #5cc0d1;
+
+  --surface-shallow: #0c1118;
+  --surface-card: #10161f;
+  --surface-deep: #161d27;
+  --surface-translucent: rgba(16, 22, 31, 0.72);
+
+  --border-subtle: #1a212c;
+  --border-default: #222b38;
+  --border-strong: #2c3645;
+
+  --text-primary: #e4e8ef;
+  --text-secondary: #aab3c2;
+  --text-tertiary: #8a94a5;
+  --text-on-accent: #06181d;
+
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.4), 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 6px 16px rgba(0, 0, 0, 0.45), 0 2px 4px rgba(0, 0, 0, 0.3);
+  --shadow-lg: 0 18px 40px rgba(0, 0, 0, 0.55), 0 6px 12px rgba(0, 0, 0, 0.35);
+}
+
+/* Tailwind v4 token-to-utility bindings.
+   `inline` keeps var() in generated classes, so [data-theme="dark"]
+   toggling stays reactive at runtime without a rebuild. */
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-neutral-0: var(--neutral-0);
+  --color-neutral-50: var(--neutral-50);
+  --color-neutral-100: var(--neutral-100);
+  --color-neutral-200: var(--neutral-200);
+  --color-neutral-300: var(--neutral-300);
+  --color-neutral-400: var(--neutral-400);
+  --color-neutral-500: var(--neutral-500);
+  --color-neutral-600: var(--neutral-600);
+  --color-neutral-700: var(--neutral-700);
+  --color-neutral-800: var(--neutral-800);
+  --color-neutral-900: var(--neutral-900);
+  --color-neutral-1000: var(--neutral-1000);
+
+  --color-sonar-50: var(--sonar-50);
+  --color-sonar-100: var(--sonar-100);
+  --color-sonar-300: var(--sonar-300);
+  --color-sonar-500: var(--sonar-500);
+  --color-sonar-700: var(--sonar-700);
+  --color-sonar-900: var(--sonar-900);
+
+  --color-success: var(--color-success);
+  --color-warning: var(--color-warning);
+  --color-danger: var(--color-danger);
+  --color-info: var(--color-info);
+
+  --color-surface-shallow: var(--surface-shallow);
+  --color-surface-card: var(--surface-card);
+  --color-surface-deep: var(--surface-deep);
+  --color-surface-translucent: var(--surface-translucent);
+
+  --color-border-subtle: var(--border-subtle);
+  --color-border-default: var(--border-default);
+  --color-border-strong: var(--border-strong);
+
+  --color-text-primary: var(--text-primary);
+  --color-text-secondary: var(--text-secondary);
+  --color-text-tertiary: var(--text-tertiary);
+  --color-text-on-accent: var(--text-on-accent);
+
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+
+  --radius-sm: var(--radius-sm);
+  --radius-md: var(--radius-md);
+  --radius-lg: var(--radius-lg);
+  --radius-xl: var(--radius-xl);
+  --radius-full: var(--radius-full);
+
+  --shadow-xs: var(--shadow-xs);
+  --shadow-sm: var(--shadow-sm);
+  --shadow-md: var(--shadow-md);
+  --shadow-lg: var(--shadow-lg);
+
+  --ease-out-water: var(--ease-out-water);
+  --ease-in-out-tide: var(--ease-in-out-tide);
+  --ease-pulse: var(--ease-pulse);
+  --ease-spring: var(--ease-spring);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+/* Base layer — only what Tailwind Preflight does not cover. */
+html,
+body {
+  background: var(--surface-shallow);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-size: var(--text-base);
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+  transition:
+    background-color var(--duration-base) var(--ease-out-water),
+    color var(--duration-base) var(--ease-out-water);
+}
+
+::selection {
+  background: var(--sonar-100);
+  color: var(--sonar-900);
+}
+
+:where(button, a, input, textarea, select, [tabindex]):focus-visible {
+  outline: 2px solid color-mix(in oklab, var(--sonar-500) 60%, transparent);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+/* Typography utility classes (mirror of design-system base.css). */
+.h1 {
+  font-size: var(--text-5xl);
+  line-height: 1.05;
+  letter-spacing: -0.025em;
+  font-weight: 700;
+}
+.h2 {
+  font-size: var(--text-3xl);
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  font-weight: 600;
+}
+.h3 {
+  font-size: var(--text-2xl);
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+  font-weight: 600;
+}
+.h4 {
+  font-size: var(--text-xl);
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  font-weight: 600;
+}
+.body-l {
+  font-size: var(--text-lg);
+  line-height: 1.6;
+}
+.body-m {
+  font-size: var(--text-base);
+  line-height: 1.6;
+}
+.body-s {
+  font-size: var(--text-sm);
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+.caption {
+  font-size: var(--text-xs);
+  line-height: 1.4;
+  color: var(--text-tertiary);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.mono {
+  font-family: var(--font-mono);
+  font-size: 13px;
 }
