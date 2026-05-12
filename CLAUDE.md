@@ -16,7 +16,7 @@ Empresas que querem rodar avaliações 360 esbarram em duas opções ruins:
 ### A solução
 Sonar é uma plataforma desenvolvida pela **Serraggio Consultoria e Serviços Ltda** (minha empresa), que atende empresas como **operadora de dados terceira**. O modelo de negócio cria a separação que torna o anonimato genuíno: a Serraggio é contratada pela empresa-cliente sob contrato com cláusula penal anticorrupção que pune financeiramente qualquer pedido de quebra de anonimato.
 
-A Jobin (cliente atual via contrato de PJ que mantenho com eles) é o primeiro cliente. Outras empresas podem usar depois.
+**Multi-tenant desde V1**: uma instância do Sonar hospeda múltiplas empresas simultaneamente, com isolamento absoluto entre elas (helper `getCompanyContext()` + RLS no Postgres — ver `ANONYMITY.md` §3.8). A Jobin (cliente atual via contrato de PJ que mantenho com eles) é o primeiro cliente; novas empresas onboardam sem deploy adicional.
 
 ### Por que open source
 Anonimato técnico absoluto não existe quando uma única entidade controla a infra. O que existe é **anonimato auditável**: qualquer cético — funcionário, cliente, jornalista — pode clonar o repositório, ler o schema, conferir os endpoints e validar que o sistema é honesto. Isso é mais forte do que qualquer promessa de fornecedor pago. Concorrentes não te mostram o código.
@@ -32,12 +32,12 @@ Estes existem antes de qualquer código. Toda decisão técnica precisa respeit�
 
 ### 2.1 Anonimato por arquitetura, não por promessa
 - O schema do banco **nunca** persiste vínculo direto entre `response` e `evaluator_id`.
-- A tabela `responses` armazena `evaluatee_id`, `cycle_id`, `evaluator_role` (peer/leader/manager/self), `question_id`, `score` — e nada mais que identifique o respondente.
-- A tabela `assignments` controla quem deve avaliar quem e o status de conclusão, mas **nunca compartilha chave que reconstrua o vínculo** com `responses`.
-- IDs em `responses` são UUID v4 (não serial), pra não permitir reconstrução por ordem de inserção.
-- Submissões passam por **buffer + embaralhamento**: respostas vão pra um buffer (Redis ou tabela `pending_submissions`), um worker diário embaralha e grava em batch em `responses`, eliminando correlação por timestamp.
+- A tabela `responses` armazena `evaluatee_id`, `cycle_id`, `evaluator_role` (peer/leader/manager/self/**aggregated**), `question_id`, `score`, `comment_per_question` (nullable) — e nada mais que identifique o respondente. Comentários finais ficam em tabela própria `response_final_comments`, mesma filosofia.
+- A tabela `assignments` controla quem deve avaliar quem, registra `evaluator_role_original` e `effective_role_for_report` (este último congelado no "Iniciar ciclo"), mas **nunca compartilha chave que reconstrua o vínculo** com `responses` ou `response_final_comments`.
+- IDs em `responses` e `response_final_comments` são UUID v4 (não serial), pra não permitir reconstrução por ordem de inserção.
+- Submissões passam por **buffer + embaralhamento**: respostas vão pra um buffer no **Redis (Upstash)** — infra separada do Postgres, ver `ANONYMITY.md` §3.3 — e um worker diário embaralha e grava em batch nas tabelas de resposta, eliminando correlação por timestamp.
 - Logs da aplicação **nunca** registram conjuntamente identidade do respondente + conteúdo da resposta. Em rotas de submissão, logging é mínimo.
-- Relatórios agregados por categoria (peer/leader/manager) só são exibidos se houver **N ≥ 2 respondentes** naquela categoria; abaixo disso, joga no agregado geral.
+- Relatórios aplicam regra de agrupamento de classes em 3 cenários (todas as classes ≥2 / uma classe ≥2 e resto singular / qualquer outra config) — detalhe em `ANONYMITY.md` §3.5. O role efetivo é **congelado** em `assignments.effective_role_for_report` no momento "Iniciar ciclo" pra estabilidade e simplicidade de read-time.
 
 ### 2.2 Honestidade sobre limites
 - Nunca prometer "100% anônimo". Sempre comunicar como "anonimato auditável" com escopo claro.
@@ -72,7 +72,8 @@ Reutilizando o que já domino bem (SharpStack):
 - **Auth**: Auth.js (NextAuth v5) com **provider de credenciais** (login + senha — sem magic link, decisão da diretoria)
 - **Banco**: PostgreSQL no Neon
 - **ORM**: Drizzle ORM
-- **Buffer de submissões**: Redis (Upstash) ou tabela `pending_submissions` (decisão pendente — ver §6)
+- **Isolamento multi-tenant**: helper `getCompanyContext()` em `src/lib/auth/context.ts` (camada de aplicação) + Row-Level Security no Postgres (`SET app.current_company_id` por conexão). Ver `ANONYMITY.md` §3.8.
+- **Buffer de submissões**: Redis (Upstash) — `@upstash/redis` (cliente) + `@upstash/ratelimit` (rate limit em rotas sensíveis). Persistência em disco obrigatória, TTL 48h. Ver `ANONYMITY.md` §3.3.
 - **E-mail transacional**: Resend
 - **Hospedagem**: Vercel
 - **Deploy**: GitHub → Vercel automático
@@ -108,11 +109,12 @@ sonar/
 │   │   └── (admin)/      # área admin (cadastros, criação de ciclos)
 │   ├── components/       # componentes React (espelham o design system)
 │   ├── db/
-│   │   ├── schema.ts     # Drizzle schema — auditado pra anonimato
-│   │   └── migrations/
+│   │   ├── schema/       # Drizzle schema (uma tabela por arquivo) — auditado pra anonimato
+│   │   ├── migrations/   # geradas por drizzle-kit, versionadas em git
+│   │   └── index.ts      # client Neon HTTP (db); dbPool via Pool quando precisar transação
 │   ├── lib/
-│   │   ├── auth.ts       # config Auth.js
-│   │   ├── anonymity/    # buffer, shuffle worker, validações
+│   │   ├── auth/         # config Auth.js + getCompanyContext() (multi-tenant)
+│   │   ├── anonymity/    # buffer Redis, shuffle worker, validações
 │   │   └── ...
 │   └── styles/
 │       └── globals.css   # tokens do design system
@@ -143,18 +145,13 @@ Isso é planejado, **não existe ainda**. Hoje só temos a pasta + `design-syste
 
 Estas afetam arquitetura. Quando uma surgir como bloqueio, levanta na conversa antes de assumir um caminho:
 
-1. **Buffer de submissões: Redis (Upstash) ou tabela `pending_submissions`?**
-   - Redis: mais rápido, separação física boa, custo baixo, dependência extra.
-   - Tabela: zero infra adicional, transação atômica nativa, mas mistura "dados anônimos" e "buffer com identidade" no mesmo banco.
-   - Inclinação atual: **tabela**, com truncamento agressivo após o worker rodar.
+1. **Serviço de logging externo**: Better Stack vs Axiom vs Logtail.
 
-2. **Serviço de logging externo**: Better Stack vs Axiom vs Logtail.
+2. **Como expor o "hash do schema em produção"**: endpoint `/audit/schema-hash` calculado em runtime, ou commit do hash no repo a cada deploy?
 
-3. **Como expor o "hash do schema em produção"**: endpoint `/audit/schema-hash` calculado em runtime, ou commit do hash no repo a cada deploy?
+3. **Licença final**: AGPL-3.0 (mais protetiva) vs MIT (mais permissiva). Inclinação: AGPL-3.0.
 
-4. **Licença final**: AGPL-3.0 (mais protetiva) vs MIT (mais permissiva). Inclinação: AGPL-3.0.
-
-5. **Onde o worker de shuffle roda**: Vercel Cron (limite de 60s no plano hobby) ou serviço externo (GitHub Actions agendado, Inngest)?
+4. **Onde o worker de shuffle roda**: Vercel Cron (limite de 60s no plano hobby) ou serviço externo (GitHub Actions agendado, Inngest).
 
 ---
 
@@ -180,9 +177,11 @@ Estas afetam arquitetura. Quando uma surgir como bloqueio, levanta na conversa a
 - Modo dark via `data-theme="dark"` em `<html>`. Nunca usar `dark:` do Tailwind diretamente — sempre via CSS variables.
 
 ### Banco / Drizzle
-- Toda alteração de schema passa por migration explícita. **Nunca** `db push` em produção.
+- Toda alteração de schema passa por migration explícita (`drizzle-kit generate` → revisar SQL → `drizzle-kit migrate`). **Nunca** `drizzle-kit push`, nem em produção nem em dev.
+- Schema é uma **pasta** (`src/db/schema/*.ts`), uma tabela ou tabelas-de-um-bloco por arquivo. Re-exports centralizados em `src/db/schema/index.ts`.
 - Comentários SQL no schema explicando *por que* uma decisão foi tomada (especialmente nas tabelas relacionadas a anonimato).
-- Antes de mergear qualquer mudança em `schema.ts`, revisar o diff com lupa pra anonimato.
+- Toda tabela com escopo de empresa carrega `company_id` (FK pra `companies`) e tem RLS habilitado. `super_admin` opera transversal — sem `company_id`.
+- Antes de mergear qualquer mudança em `src/db/schema/`, revisar o diff com lupa pra anonimato e pra isolamento multi-tenant.
 
 ### Logging
 - Logger central em `src/lib/logger.ts` que **filtra automaticamente** rotas sensíveis.
