@@ -398,7 +398,181 @@ try {
         );
       }
 
-      // 4p. Intentional ROLLBACK — sonar-dev stays clean.
+      // ---------- cycle structure (M0006) ----------
+      // sections + questions + templates + template_questions. Tests
+      // include direct cross-tenant rejections AND the explicit RLS
+      // recursiva cases (ANONYMITY.md §3.8.1) — admin trying to write
+      // via a cross-tenant parent reference (section_id of another
+      // company, or question_id of another company in a junction row).
+
+      const SECTION_A = "cccc1111-1111-4111-8ccc-111111111111";
+      const SECTION_B = "dddd1111-1111-4111-8ddd-111111111111";
+      const QUESTION_A = "cccc2222-2222-4222-8ccc-222222222222";
+      const QUESTION_B = "dddd2222-2222-4222-8ddd-222222222222";
+      const TEMPLATE_A = "cccc3333-3333-4333-8ccc-333333333333";
+      const TEMPLATE_B = "dddd3333-3333-4333-8ddd-333333333333";
+
+      // Helper — rejects with a SAVEPOINT so the failing INSERT
+      // doesn't abort the surrounding transaction.
+      let spCounter = 0;
+      const expectRejected = async (label, sql, params) => {
+        spCounter += 1;
+        const sp = `sp_${spCounter}`;
+        await client.query(`SAVEPOINT ${sp}`);
+        let rejected = false;
+        try {
+          await client.query(sql, params);
+        } catch {
+          rejected = true;
+          await client.query(`ROLLBACK TO SAVEPOINT ${sp}`);
+        }
+        if (!rejected) {
+          throw new Error(`${label}: query should have been rejected`);
+        }
+      };
+
+      const expectCount = async (label, table, expected) => {
+        const r = await client.query(
+          `SELECT count(*)::int AS n FROM "${table}"`,
+        );
+        if (r.rows[0].n !== expected) {
+          throw new Error(
+            `${label}: SELECT ${table} returned ${r.rows[0].n} (expected ${expected})`,
+          );
+        }
+      };
+
+      // 4p. Seed under super_admin (still set from 4n).
+      await client.query(
+        "SELECT set_config('app.current_user_role', $1, true)",
+        ["super_admin"],
+      );
+      await client.query(
+        `INSERT INTO sections (id, company_id, name) VALUES
+           ($1, $3, 'Sect A'),
+           ($2, $4, 'Sect B')`,
+        [SECTION_A, SECTION_B, COMPANY_A, COMPANY_B],
+      );
+      await client.query(
+        `INSERT INTO questions (id, section_id, text) VALUES
+           ($1, $3, 'Q A'),
+           ($2, $4, 'Q B')`,
+        [QUESTION_A, QUESTION_B, SECTION_A, SECTION_B],
+      );
+      await client.query(
+        `INSERT INTO templates (id, company_id, name) VALUES
+           ($1, $3, 'T A'),
+           ($2, $4, 'T B')`,
+        [TEMPLATE_A, TEMPLATE_B, COMPANY_A, COMPANY_B],
+      );
+      await client.query(
+        `INSERT INTO template_questions (template_id, question_id, position) VALUES
+           ($1, $3, 100),
+           ($2, $4, 100)`,
+        [TEMPLATE_A, TEMPLATE_B, QUESTION_A, QUESTION_B],
+      );
+
+      // 4q. super_admin sees all 4 tables × 2 rows each.
+      for (const tbl of ["sections", "questions", "templates", "template_questions"]) {
+        await expectCount("super_admin", tbl, 2);
+      }
+
+      // 4r. admin@A — SELECTs each table, sees 1 row (own company).
+      await client.query(
+        "SELECT set_config('app.current_user_role', $1, true)",
+        ["admin"],
+      );
+      await client.query(
+        "SELECT set_config('app.current_company_id', $1, true)",
+        [COMPANY_A],
+      );
+      for (const tbl of ["sections", "questions", "templates", "template_questions"]) {
+        await expectCount("admin@A", tbl, 1);
+      }
+
+      // 4s. admin@A direct cross-tenant INSERT rejected (sections / templates
+      //     carry company_id, so the WITH CHECK with company_id comparison
+      //     fails directly — no subquery needed).
+      await expectRejected(
+        "admin@A cross-tenant INSERT sections",
+        "INSERT INTO sections (company_id, name) VALUES ($1, 'x')",
+        [COMPANY_B],
+      );
+      await expectRejected(
+        "admin@A cross-tenant INSERT templates",
+        "INSERT INTO templates (company_id, name) VALUES ($1, 'x')",
+        [COMPANY_B],
+      );
+
+      // 4t. EXPLICIT RLS recursiva tests — the property §3.8.1 promises.
+      //
+      // 4t.1: admin@A INSERT question with section_id from B. The
+      // WITH CHECK runs EXISTS(SELECT 1 FROM sections WHERE id=NEW.section_id
+      // AND ...company A...); the inner sections SELECT is RLS-filtered
+      // to admin@A's company, so SECTION_B is invisible and EXISTS is
+      // false → rejected.
+      await expectRejected(
+        "admin@A recursive cross-tenant: question with section of B",
+        "INSERT INTO questions (section_id, text) VALUES ($1, 'x')",
+        [SECTION_B],
+      );
+
+      // 4t.2: admin@A INSERT template_question(template_A, question_B).
+      // template_id check passes (template_A is admin's), but the
+      // questions subquery in the policy fails — QUESTION_B is not
+      // visible via questions' own RLS → rejected. This case was the
+      // reason the policy was strengthened to include the questions
+      // EXISTS clause.
+      await expectRejected(
+        "admin@A recursive cross-tenant: template_question with question of B",
+        `INSERT INTO template_questions (template_id, question_id, position)
+         VALUES ($1, $2, 200)`,
+        [TEMPLATE_A, QUESTION_B],
+      );
+
+      // 4t.3: admin@A INSERT template_question(template_B, question_A).
+      // template_id check fails directly — TEMPLATE_B not visible →
+      // rejected. (Symmetric to 4t.2 but on the template axis.)
+      await expectRejected(
+        "admin@A recursive cross-tenant: template_question with template of B",
+        `INSERT INTO template_questions (template_id, question_id, position)
+         VALUES ($1, $2, 200)`,
+        [TEMPLATE_B, QUESTION_A],
+      );
+
+      // 4u. member@A SELECT — also sees 1 of each (member policy admits).
+      await client.query(
+        "SELECT set_config('app.current_user_role', $1, true)",
+        ["member"],
+      );
+      for (const tbl of ["sections", "questions", "templates", "template_questions"]) {
+        await expectCount("member@A", tbl, 1);
+      }
+
+      // 4v. member@A INSERT rejected for all four — no member INSERT policy.
+      await expectRejected(
+        "member@A INSERT sections",
+        "INSERT INTO sections (company_id, name) VALUES ($1, 'x')",
+        [COMPANY_A],
+      );
+      await expectRejected(
+        "member@A INSERT questions",
+        "INSERT INTO questions (section_id, text) VALUES ($1, 'x')",
+        [SECTION_A],
+      );
+      await expectRejected(
+        "member@A INSERT templates",
+        "INSERT INTO templates (company_id, name) VALUES ($1, 'x')",
+        [COMPANY_A],
+      );
+      await expectRejected(
+        "member@A INSERT template_questions",
+        `INSERT INTO template_questions (template_id, question_id, position)
+         VALUES ($1, $2, 200)`,
+        [TEMPLATE_A, QUESTION_A],
+      );
+
+      // 4w. Intentional ROLLBACK — sonar-dev stays clean.
       await client.query("ROLLBACK");
 
       console.log("RLS isolation OK:");
@@ -413,6 +587,13 @@ try {
       console.log("  - super_admin DELETE company_changes rejected (append-only)");
       console.log("  - super_admin INSERT onboarding_tokens rejected (SECURITY DEFINER only)");
       console.log("  - admin@A INSERT onboarding_tokens rejected");
+      console.log("  - cycle structure (sections, questions, templates, template_questions):");
+      console.log("      super_admin sees 2 of each; admin@A and member@A see 1 of each");
+      console.log("      admin@A cross-tenant INSERT (sections, templates) rejected");
+      console.log("      admin@A recursive RLS: question with cross-tenant section rejected");
+      console.log("      admin@A recursive RLS: template_question with cross-tenant question rejected");
+      console.log("      admin@A recursive RLS: template_question with cross-tenant template rejected");
+      console.log("      member@A INSERT (all 4 tables) rejected");
     } finally {
       client.release();
     }
@@ -449,14 +630,18 @@ try {
     //       users              → SELECT, INSERT, UPDATE, DELETE (4)
     //       onboarding_tokens  → SELECT                          (1, paranoide via M0005 REVOKE)
     //       company_changes    → SELECT, INSERT                  (2, append-only via M0005 REVOKE)
-    //                                                       total 11
+    //       sections           → SELECT, INSERT, UPDATE, DELETE (4)
+    //       questions          → SELECT, INSERT, UPDATE, DELETE (4)
+    //       templates          → SELECT, INSERT, UPDATE, DELETE (4)
+    //       template_questions → SELECT, INSERT, UPDATE, DELETE (4)
+    //                                                       total 27
     const grants = await pool.query(
       `SELECT table_name, privilege_type
        FROM information_schema.table_privileges
        WHERE grantee = 'sonar_app' AND table_schema = 'public'
        ORDER BY table_name, privilege_type`,
     );
-    const EXPECTED_GRANT_COUNT = 11;
+    const EXPECTED_GRANT_COUNT = 27;
     if (grants.rows.length !== EXPECTED_GRANT_COUNT) {
       throw new Error(
         `expected ${EXPECTED_GRANT_COUNT} grants for sonar_app on public.*, got ${grants.rows.length}: ${JSON.stringify(grants.rows)}`,
@@ -466,7 +651,7 @@ try {
     console.log("post-migration role state OK:");
     console.log(`  - current_user: ${rolname}, rolbypassrls=${rolbypassrls}`);
     console.log(
-      `  - sonar_app grants on public: ${grants.rows.length} rows (4 companies + 4 users + 1 onboarding_tokens + 2 company_changes)`,
+      `  - sonar_app grants on public: ${grants.rows.length} rows (4+4 base + 1+2 restrictive + 4×4 cycle structure)`,
     );
   }
 } catch (err) {

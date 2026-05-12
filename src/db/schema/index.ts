@@ -35,3 +35,7 @@ export * from "./companies";
 export * from "./users";
 export * from "./onboarding_tokens";
 export * from "./company_changes";
+export * from "./sections";
+export * from "./questions";
+export * from "./templates";
+export * from "./template_questions";

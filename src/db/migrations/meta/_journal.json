@@ -43,6 +43,13 @@
       "when": 1778611778157,
       "tag": "0005_revoke_default_excess_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1778612712680,
+      "tag": "0006_quick_fantastic_four",
+      "breakpoints": true
     }
   ]
 }

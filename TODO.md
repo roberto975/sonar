@@ -61,6 +61,22 @@ trocar `GRANT SELECT ON users TO sonar_app` por
 TO sonar_app` — sem `password_hash`. A função `SECURITY DEFINER` do
 login continua acessando o hash via privilégio elevado.
 
+### `template_questions.position` — migrar pra `numeric` se reordenar virar dor
+
+Hoje `position` é `integer` sem UNIQUE, com convenção de inserir
+espaçado (100, 200, 300, ...) — admite intercalação como 150 sem
+renumerar nada. Funciona enquanto a UI consegue achar gaps razoáveis.
+
+Quando ficar apertado (sequência longa, inserções aleatórias frequentes,
+ou usuário arrastando reordenamento freneticamente), migrar pra
+`numeric` e usar midpoints float: "entre 100 e 200" vira literalmente
+150.0, "entre 100 e 150" vira 125.0, e assim por diante. Reordenamento
+nunca mais precisa de UPDATE em N linhas.
+
+Custo de adiar: zero hoje (V1 vai criar templates com 5-30 perguntas,
+admin reordena uma vez). Custo de adotar quando precisar: 1 migration
+ALTER COLUMN TYPE.
+
 ### Login via `SECURITY DEFINER` function — implementar na Sprint 1
 
 Pré-autenticação não tem contexto pra setar `app.current_*`, então as

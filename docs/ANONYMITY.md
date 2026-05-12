@@ -176,6 +176,12 @@ Detalhes que importam:
 
 Verificação automática: o 5º check de `scripts/check-db.mjs` confirma que a conexão da app (via `DATABASE_URL`) está com `rolbypassrls = false`. Erro de setup vira erro vermelho.
 
+**RLS recursiva via subqueries**
+
+Algumas tabelas (`questions`, `template_questions`, `onboarding_tokens`) derivam company scope via subquery em tabelas parent (`sections`, `templates`, `users`). Como essas tabelas parent também têm RLS habilitada, a `EXISTS` na subquery é ela própria filtrada pela RLS — isolamento se aplica recursivamente.
+
+Consequência prática: mesmo se uma policy de subquery fosse escrita errado, a defesa de tenant ainda valeria pela RLS da tabela-pai. Propriedade emergente da arquitetura, não característica deliberada de cada policy individual — mas vale registrar porque é o tipo de coisa que auditor lendo policies isoladamente nunca veria.
+
 **`SET LOCAL`, nunca `SET`**
 
 O Pool **reutiliza conexões**. `SET` (sem `LOCAL`) persiste a variável na conexão depois do commit — o próximo request, possivelmente de outro tenant, herda. Vazamento clássico. `SET LOCAL` escopa à transação atual; ao commit/rollback, Postgres limpa.

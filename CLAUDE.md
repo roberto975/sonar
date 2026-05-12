@@ -182,6 +182,7 @@ Estas afetam arquitetura. Quando uma surgir como bloqueio, levanta na conversa a
 - Comentários SQL no schema explicando *por que* uma decisão foi tomada (especialmente nas tabelas relacionadas a anonimato).
 - Toda tabela com escopo de empresa carrega `company_id` (FK pra `companies`) e tem RLS habilitado. `super_admin` opera transversal — sem `company_id`.
 - Antes de mergear qualquer mudança em `src/db/schema/`, revisar o diff com lupa pra anonimato e pra isolamento multi-tenant.
+- **Soft-delete via `is_active`** em toda tabela tenant-scoped referenciável por dado histórico (`responses`, audit logs, assignments futuros, etc.). Hard-delete quebra integridade referencial e auditoria; UI trata `is_active = false` como "arquivado", não deletado. Tabelas de junction (`template_questions`, etc.) **não** precisam — deletar a linha desfaz vínculo sem perda histórica.
 
 ### Banco — Regras de RLS (não-negociáveis)
 - Toda tabela com policies recebe `ENABLE` **e** `FORCE ROW LEVEL SECURITY` na mesma migration. `ENABLE` sem `FORCE` é considerado bug — code review rejeita.
