@@ -130,12 +130,55 @@ Isso transforma uma regra escondida no backend em decisão consciente do admin. 
 
 O Sonar hospeda múltiplas empresas no mesmo deploy. Isolamento entre elas é tratado em duas camadas:
 
-- **Aplicação**: helper centralizado `getCompanyContext()` em `src/lib/auth/context.ts` é obrigatoriamente chamado em toda rota autenticada. Toda query filtra explicitamente por `company_id`.
-- **Banco**: Row-Level Security (RLS) ativado em todas as tabelas com `company_id`. Cada conexão autenticada faz `SET app.current_company_id = '...'` antes de qualquer query. Postgres rejeita queries que tentem acessar linhas de outra empresa, mesmo que o código aplicação peça.
+- **Aplicação**: helper `getCompanyContext()` em `src/lib/auth/context.ts` lê a sessão autenticada e devolve `{ companyId, userId, role }`. Toda rota autenticada acessa o banco através de `withTenant(ctx, fn)`, que abre uma transação Postgres e executa `SET LOCAL` das variáveis de sessão (`app.current_company_id` e `app.current_user_role`) antes de qualquer query. Fora de `withTenant` não há acesso a tabelas tenant-scoped.
+- **Banco**: Row-Level Security (RLS) ativado em todas as tabelas tenant-scoped. As policies casam `company_id` com `current_setting('app.current_company_id', true)` em modo fail-closed — se a variável não foi setada, a comparação retorna NULL e a query devolve zero linhas em vez de erro.
 
-Defesa em profundidade: helper protege contra erro humano comum, RLS protege contra erros que escapam do code review.
+Defesa em profundidade: o helper protege contra esquecimento (você não recebe o `tx` sem ter chamado `withTenant`); a RLS protege contra erros que escapam do code review (qualquer query a tabela tenant-scoped sem `SET LOCAL` em vigor retorna vazio).
 
-`super_admin` (Serraggio) opera transversal — não tem `company_id` e pode acessar dados de qualquer empresa pra suporte/investigação. Acesso de super_admin é registrado em logs externos.
+`super_admin` (Serraggio) opera transversal — pode acessar dados de qualquer empresa pra suporte/investigação. Implementação: a transação **não seta** `app.current_company_id`, apenas `app.current_user_role = 'super_admin'`; as policies casam o role como bypass. Acesso de super_admin é registrado em logs externos.
+
+Detalhes de implementação (driver, sanitização, fail-closed, separação de rotas públicas) ficam em §3.8.1.
+
+#### 3.8.1 Implementação técnica do isolamento
+
+Esta subseção documenta as escolhas de implementação que tornam o isolamento descrito acima honesto. São decisões pequenas com efeito grande, todas auditáveis no código aberto.
+
+**Driver: WebSocket Pool**
+
+A conexão com o Postgres é via `Pool` do `@neondatabase/serverless` sobre WebSocket, não HTTP request-per-query. Motivo: `SET LOCAL` precisa de uma transação Postgres real pra escopar a variável de sessão, e isso é natural com Pool (`db.transaction(...)`) e indireto com HTTP (toda query precisaria virar uma transação batched explícita). Pool abre transação, seta as variáveis, roda queries, commita.
+
+**`SET LOCAL`, nunca `SET`**
+
+O Pool **reutiliza conexões**. `SET` (sem `LOCAL`) persiste a variável na conexão depois do commit — o próximo request, possivelmente de outro tenant, herda. Vazamento clássico. `SET LOCAL` escopa à transação atual; ao commit/rollback, Postgres limpa.
+
+Isso é não-negociável. Code review de qualquer mudança em `src/db/` checa que SET é LOCAL.
+
+**Sanitização de `SET LOCAL`**
+
+Postgres **não suporta parameter binding** em `SET LOCAL` — o valor é interpolado no SQL. UUIDs v4 (formato de `company_id`) são regex-validáveis e não contêm caractere perigoso, mas a validação é explícita antes da interpolação. O `userRole` é checado contra o enum (`'super_admin' | 'admin' | 'member'`) antes de ir pro SET. Qualquer valor fora desses lança erro antes de qualquer SQL ser executado.
+
+**`current_setting(..., true)` — fail-closed**
+
+As policies de RLS usam `current_setting('app.current_company_id', true)`. O segundo argumento `true` significa "se a variável não foi setada, retorne NULL em vez de levantar erro". Combinado com a comparação `=`, isso é **fail-closed**: NULL = qualquer coisa retorna falso, então a policy filtra tudo.
+
+Resultado prático: se alguém esquece de chamar `withTenant`, a query a tabela tenant-scoped retorna **zero linhas** — loud o suficiente pra ser notado em desenvolvimento (a tela quebra), silencioso o suficiente pra não vazar metadata pra um atacante em produção (não revela existência ou estrutura).
+
+**super_admin via ausência**
+
+A policy de cada tabela tem a forma:
+
+```sql
+USING (
+  current_setting('app.current_user_role', true) = 'super_admin'
+  OR company_id::text = current_setting('app.current_company_id', true)
+)
+```
+
+Pra super_admin, o helper seta **apenas** `app.current_user_role`, não `app.current_company_id`. A primeira disjunção do USING é satisfeita, acesso passa. Nenhum valor mágico (`'*'`, `null`, sentinela qualquer) precisa de tratamento especial no código aplicação ou em policies subsequentes — a ausência é o sinal.
+
+**Rotas sem tenant**
+
+Rotas pré-autenticação (`/login`, `/onboarding?token=...`) e rotas de auditoria pública (`/audit/schema-hash`) não têm contexto de tenant. Elas usam um cliente separado `dbPublic` exportado de `src/db/index.ts`, documentado por comentário-âncora deixando explícito que **não tem acesso a tabelas com RLS habilitada** — qualquer tentativa retorna vazio. A lista de rotas que podem usar `dbPublic` é curta e revisada por code review.
 
 ---
 
