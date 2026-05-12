@@ -7,6 +7,16 @@
 
 ## Dívidas técnicas
 
+### Drizzle não rastreia objetos não-tabela (functions, triggers, RLS)
+
+Drizzle não rastreia funções/triggers/policies/RLS — só tabelas e
+colunas. Toda lógica não-tabela (`set_updated_at`, max_users trigger,
+RLS policies, etc.) vive como SQL manual escrito direto nas migrations
+geradas. Quando acumular ~3 itens manuais, considerar reorganizar:
+talvez um marcador no nome do arquivo (`0002_users_with_trigger.sql`)
+ou um diretório separado pra SQL manual versionado fora do Drizzle.
+Decidir depois — sistema atual funciona.
+
 ### 6 vulnerabilidades moderate em devDependencies (`drizzle-kit`)
 
 Detectadas no `npm install` de `drizzle-kit` em 12/05/2026. Vêm dos pacotes
