@@ -15,6 +15,13 @@
       "when": 1778605845727,
       "tag": "0001_cold_joseph",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1778607426038,
+      "tag": "0002_force_rls",
+      "breakpoints": true
     }
   ]
 }

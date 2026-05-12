@@ -147,6 +147,20 @@ Esta subseção documenta as escolhas de implementação que tornam o isolamento
 
 A conexão com o Postgres é via `Pool` do `@neondatabase/serverless` sobre WebSocket, não HTTP request-per-query. Motivo: `SET LOCAL` precisa de uma transação Postgres real pra escopar a variável de sessão, e isso é natural com Pool (`db.transaction(...)`) e indireto com HTTP (toda query precisaria virar uma transação batched explícita). Pool abre transação, seta as variáveis, roda queries, commita.
 
+**`FORCE ROW LEVEL SECURITY`**
+
+`ENABLE ROW LEVEL SECURITY` no Postgres ativa policies, mas **não as aplica ao role dono da tabela**. Como a aplicação conecta com o role dono via `DATABASE_URL`, sem providência adicional, as policies ficam inertes — toda query bypassa.
+
+Cada tabela com policies recebe também:
+
+```sql
+ALTER TABLE <tabela> FORCE ROW LEVEL SECURITY;
+```
+
+`FORCE` aplica policies inclusive pro role dono. Sem isso, toda a defesa em profundidade descrita acima é só configuração: existe no banco, mas não atua na conexão real.
+
+Foi exatamente isso que o teste de RLS em `scripts/check-db.mjs` pegou ao ser introduzido — o que valida a postura do projeto: configuração sem teste é teatro.
+
 **`SET LOCAL`, nunca `SET`**
 
 O Pool **reutiliza conexões**. `SET` (sem `LOCAL`) persiste a variável na conexão depois do commit — o próximo request, possivelmente de outro tenant, herda. Vazamento clássico. `SET LOCAL` escopa à transação atual; ao commit/rollback, Postgres limpa.
