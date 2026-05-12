@@ -104,3 +104,22 @@ runtime RLS enforcement`.
 
 Resíduo: GRANT col-level pra esconder `password_hash` continua na
 seção "Dívidas técnicas" acima.
+
+### Armadilha: senha com `/` e `=` quebra parse de DSN — resolvido em 12/05/2026
+
+Senha gerada pro `sonar_app` continha `/` e `=` (caracteres comuns em
+base64), o que quebrou o parse de URL no `@neondatabase/serverless` e
+vazou no stderr durante debug do `npm run db:check`. Senha rotacionada
+pra alfanumérica pura; `.env.example` ganhou aviso explícito sobre o
+requisito (`A-Za-z0-9`, `openssl rand -hex 32` ou gerador alfanumérico).
+
+Lição: senhas em connection strings têm requisitos diferentes de
+senhas em formulário. Mesmo que ferramentas padrão (password managers,
+gerador do SO) produzam base64 por default, conexões via URL exigem
+URL-safe — caracteres como `/`, `=`, `+` precisam ser URL-encoded ou
+evitados. Detectar isso depois de a senha vazar no stderr é dor; o
+aviso no template fecha a porta pro próximo desenvolvedor.
+
+Registrado porque projeto auditável documenta tropeços de configuração
+junto com sucessos. Evidência de que o setup é exercitado de verdade,
+não só desenhado.
