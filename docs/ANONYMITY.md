@@ -182,7 +182,24 @@ Pra super_admin, o helper seta **apenas** `app.current_user_role`, não `app.cur
 
 **Rotas sem tenant**
 
-Rotas pré-autenticação (`/login`, `/onboarding?token=...`) e rotas de auditoria pública (`/audit/schema-hash`) não têm contexto de tenant. Elas usam um cliente separado `dbPublic` exportado de `src/db/index.ts`, documentado por comentário-âncora deixando explícito que **não tem acesso a tabelas com RLS habilitada** — qualquer tentativa retorna vazio. A lista de rotas que podem usar `dbPublic` é curta e revisada por code review.
+Rotas pré-autenticação (`/login`, `/onboarding?token=...`) e rotas de auditoria pública (`/audit/schema-hash`) não têm contexto de tenant. Elas usam um cliente separado `dbPublic` exportado de `src/db/index.ts`, documentado por comentário-âncora deixando explícito que **não tem acesso direto a tabelas com RLS habilitada** — pelo mecanismo fail-closed acima, qualquer `SELECT` direto retorna vazio.
+
+Quando uma dessas rotas precisa de fato ler dado em tabela RLS-protegida — o caso óbvio é o login, que precisa achar o usuário pelo email *antes* de saber a qual empresa ele pertence — o acesso passa por uma função `SECURITY DEFINER` específica e estreita. `dbPublic` por si só nunca lê dado tenant-scoped; toda exceção é nomeada, restrita em campos retornados, e auditável. A próxima subseção documenta a única exceção desse tipo prevista em V1.
+
+**Login: bypass controlado via `SECURITY DEFINER`**
+
+O login é a única exceção arquitetural ao padrão "tudo passa por `withTenant`". Razão: pré-autenticação, a aplicação só tem o email fornecido pelo usuário — não sabe ainda a qual empresa ele pertence, portanto não pode setar `app.current_company_id` antes da query. Não setar nada deixa as policies em fail-closed e o login falha por "usuário não encontrado" mesmo pra credenciais válidas.
+
+A saída é uma função Postgres marcada como `SECURITY DEFINER` que roda com privilégios do dono da tabela `users` e portanto **bypassa RLS**. Característica importante: a função é uma **porta**, não uma janela. Ela:
+
+- Aceita apenas o email como argumento, sem flexibilidade.
+- Filtra rigorosamente por email (com parameter binding na invocação).
+- Retorna **apenas** os campos necessários pra autenticação e decisão de redirecionamento: `id`, `password_hash`, `role`, `company_id`, `is_active` do usuário, e `is_active` da empresa correspondente (pra implementar PRODUCT.md §3.8 — admin bloqueado, member livre).
+- Não expõe outros campos de `users` nem permite query arbitrária.
+
+Implementação: Sprint 1, junto com o wiring do Auth.js credentials provider. A Migration 2 prepara apenas a infra (tabela `users` com RLS habilitada); a função `SECURITY DEFINER` vem com a migration de Auth.js.
+
+Reforço: essa é a **única** porta de bypass de RLS no sistema. Toda outra rota autenticada passa por `withTenant`. Auditor que vir uma segunda `SECURITY DEFINER` aparecer no código tem sinal pra pedir justificativa explícita.
 
 ---
 
