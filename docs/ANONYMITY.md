@@ -161,6 +161,21 @@ ALTER TABLE <tabela> FORCE ROW LEVEL SECURITY;
 
 Foi exatamente isso que o teste de RLS em `scripts/check-db.mjs` pegou ao ser introduzido — o que valida a postura do projeto: configuração sem teste é teatro.
 
+**Separação de roles**
+
+`FORCE ROW LEVEL SECURITY` aplica policies ao role dono da tabela — mas só se esse role não tiver `BYPASSRLS`. No Neon, o role default `neondb_owner` tem `rolbypassrls = true` na plataforma, e o cliente **não pode revogar** esse atributo (`ALTER ROLE neondb_owner NOBYPASSRLS` retorna `permission denied`). Mesmo com `ENABLE + FORCE`, queries que conectam como `neondb_owner` continuam ignorando as policies.
+
+A defesa é estrutural: a aplicação conecta como um role separado, `sonar_app`, criado sem `BYPASSRLS`. Migrations e ferramentas administrativas continuam usando `neondb_owner` via `DATABASE_URL_UNPOOLED` (DDL não passa por RLS). Runtime da aplicação usa `sonar_app` via `DATABASE_URL`.
+
+Detalhes que importam:
+
+- **Criação do role**: pelo SQL Editor do Neon, com `CREATE ROLE sonar_app LOGIN PASSWORD '...';`. **NÃO pela UI do Neon** — a UI cria roles que herdam de `neon_superuser`, que traz `BYPASSRLS` embutido (pegadinha sutil que invalida tudo). É a única peça operacional do setup que sai do código; documentada também em `.env.example`.
+- **Privilégios**: `sonar_app` recebe `SELECT/INSERT/UPDATE/DELETE` nas tabelas via migration 0003, mais `EXECUTE` nas funções e `USAGE` no schema. Sem DDL, sem `CREATEROLE`, sem `CREATEDB`.
+- **`PUBLIC` revogado**: o privilégio default que Postgres dá a todos os roles no schema `public` é removido na 0003 (`REVOKE ALL ON SCHEMA public FROM PUBLIC`, etc.). Roles criados por engano no futuro não herdam acesso.
+- **`ALTER DEFAULT PRIVILEGES`**: GRANTs implícitos pra `sonar_app` em tabelas/funções futuras criadas pelo `neondb_owner`. Rede de segurança — `GRANT` explícito por tabela continua sendo regra nas migrations seguintes (CLAUDE.md §7).
+
+Verificação automática: o 5º check de `scripts/check-db.mjs` confirma que a conexão da app (via `DATABASE_URL`) está com `rolbypassrls = false`. Erro de setup vira erro vermelho.
+
 **`SET LOCAL`, nunca `SET`**
 
 O Pool **reutiliza conexões**. `SET` (sem `LOCAL`) persiste a variável na conexão depois do commit — o próximo request, possivelmente de outro tenant, herda. Vazamento clássico. `SET LOCAL` escopa à transação atual; ao commit/rollback, Postgres limpa.

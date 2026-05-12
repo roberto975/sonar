@@ -52,11 +52,14 @@ Mitigado em V1 por disciplina: Drizzle nunca consulta `password_hash`
 exceto via `dbPublic` na rota de login, que vai por função
 `SECURITY DEFINER` (ANONYMITY.md §3.8.1).
 
-V1.1: criar role Postgres separada (ex.: `sonar_app`) com
-`GRANT SELECT (id, name, email, role, company_id, is_active) ON users`
-— sem `password_hash` na lista. A função `SECURITY DEFINER` continua
-acessando o hash via privilégio elevado. Combinar com revisão das
-policies pra confirmar consistência.
+Status (12/05): a separação de roles foi feita antes do previsto em
+Migration 0003 — `sonar_app` agora é o role da conexão da aplicação.
+O `GRANT` em 0003 é table-level (todas as colunas, inclusive
+`password_hash`), então essa dívida específica continua aberta. V1.1:
+trocar `GRANT SELECT ON users TO sonar_app` por
+`GRANT SELECT (id, name, email, role, company_id, is_active) ON users
+TO sonar_app` — sem `password_hash`. A função `SECURITY DEFINER` do
+login continua acessando o hash via privilégio elevado.
 
 ### Login via `SECURITY DEFINER` function — implementar na Sprint 1
 
@@ -83,3 +86,21 @@ aqui com contexto suficiente pra retomada futura.
 
 Quando um item for resolvido, remova-o ou mova-o pra uma seção
 "Resolvidos" no fim do arquivo com a data e o commit que resolveu.
+
+---
+
+## Resolvidos
+
+### Separação de roles (sonar_app) — resolvido em M0003 (12/05/2026)
+
+`DATABASE_URL` da aplicação agora conecta como `sonar_app`, role
+criado no SQL Editor do Neon (NÃO pela UI, pra evitar herança de
+`neon_superuser` que traz `BYPASSRLS`). Verificado em `pg_roles`:
+`rolbypassrls = false`. `neondb_owner` permanece como role de
+migrations e ferramentas administrativas via `DATABASE_URL_UNPOOLED`.
+Privilégios concedidos via Migration 0003; `PUBLIC` revogado no
+schema `public`. Commit: `fix(db): introduce sonar_app role for
+runtime RLS enforcement`.
+
+Resíduo: GRANT col-level pra esconder `password_hash` continua na
+seção "Dívidas técnicas" acima.

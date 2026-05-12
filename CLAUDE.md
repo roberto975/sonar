@@ -183,6 +183,12 @@ Estas afetam arquitetura. Quando uma surgir como bloqueio, levanta na conversa a
 - Toda tabela com escopo de empresa carrega `company_id` (FK pra `companies`) e tem RLS habilitado. `super_admin` opera transversal — sem `company_id`.
 - Antes de mergear qualquer mudança em `src/db/schema/`, revisar o diff com lupa pra anonimato e pra isolamento multi-tenant.
 
+### Banco — Regras de RLS (não-negociáveis)
+- Toda tabela com policies recebe `ENABLE` **e** `FORCE ROW LEVEL SECURITY` na mesma migration. `ENABLE` sem `FORCE` é considerado bug — code review rejeita.
+- O role da aplicação (`DATABASE_URL`) é `sonar_app`, **sem `BYPASSRLS`**. `neondb_owner` é usado apenas por migrations e ferramentas administrativas via `DATABASE_URL_UNPOOLED`. Setup detalhado em `docs/ANONYMITY.md` §3.8.1.
+- Toda tabela nova requer `GRANT SELECT, INSERT, UPDATE, DELETE ... TO sonar_app` explícito na mesma migration que a cria. `ALTER DEFAULT PRIVILEGES` (0003) é rede de segurança; o `GRANT` explícito fica no SQL pra clareza de revisão.
+- Migrations que façam DML (seeds, defaults, INSERT/UPDATE/DELETE de dados) precisam `set_config` das session variables antes do DML, porque `sonar_app` está sujeito a RLS. DDL puro (`CREATE TABLE`, `ALTER TABLE`, etc.) não precisa — DDL não passa por RLS.
+
 ### Logging
 - Logger central em `src/lib/logger.ts` que **filtra automaticamente** rotas sensíveis.
 - Em rotas de submissão de resposta: log apenas `{ event: "response_submitted", cycle_id, evaluatee_role }` — nunca evaluator_id ou conteúdo.
