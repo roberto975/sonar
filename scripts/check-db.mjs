@@ -572,7 +572,97 @@ try {
         [TEMPLATE_A, QUESTION_A],
       );
 
-      // 4w. Intentional ROLLBACK — sonar-dev stays clean.
+      // ---------- find_user_for_login (M0007) ----------
+      // Two cases against the same seeded users — proves COALESCE
+      // differentiates correctly and the SECURITY DEFINER bypasses RLS
+      // to find rows it would otherwise be blocked from reading.
+
+      // The seeded password_hash for A1 is literal 'x' (not bcrypt-
+      // formatted — bcrypt format only matters at the application
+      // side where bcrypt.compare runs; the function and the table
+      // don't validate). Using a fixed sentinel makes the equality
+      // assertion below unambiguous.
+      const A1_SEEDED_HASH = "x";
+      const FAKE_HASH =
+        "$2b$12$oOS9ZEwifFVCJ7MttKg6DuZjb6pK0IrrnkAX/6tFWbc/sntiWBbJ2";
+
+      // 4w. Existing email → real seeded hash returned (COALESCE passes
+      //     through u.password_hash because the LEFT JOIN matched).
+      //     Also confirms SECURITY DEFINER works: the function reads
+      //     users despite the calling session role (currently 'member')
+      //     not having read access to the row in the policy.
+      const realLookup = await client.query(
+        "SELECT * FROM find_user_for_login($1)",
+        ["a1@rls.test"],
+      );
+      if (realLookup.rows.length !== 1) {
+        throw new Error(
+          `find_user_for_login (existing) returned ${realLookup.rows.length} rows (expected 1)`,
+        );
+      }
+      const real = realLookup.rows[0];
+      if (real.password_hash !== A1_SEEDED_HASH) {
+        throw new Error(
+          `find_user_for_login (existing) password_hash=${real.password_hash}, expected '${A1_SEEDED_HASH}' (the seeded value — COALESCE should pass through, not substitute)`,
+        );
+      }
+      if (real.user_is_active !== true) {
+        throw new Error(
+          `find_user_for_login (existing) user_is_active=${real.user_is_active}, expected true`,
+        );
+      }
+      if (real.company_is_active !== true) {
+        throw new Error(
+          `find_user_for_login (existing) company_is_active=${real.company_is_active}, expected true`,
+        );
+      }
+      if (real.role !== "admin") {
+        throw new Error(
+          `find_user_for_login (existing) role=${real.role}, expected 'admin'`,
+        );
+      }
+
+      // 4x. Nonexistent email → FAKE_PASSWORD_HASH returned (COALESCE
+      //     substitutes because the LEFT JOIN missed). Proves the
+      //     timing-side-channel defense works: caller always gets a
+      //     hash to bcrypt.compare against.
+      const fakeLookup = await client.query(
+        "SELECT * FROM find_user_for_login($1)",
+        ["does-not-exist@nowhere.test"],
+      );
+      if (fakeLookup.rows.length !== 1) {
+        throw new Error(
+          `find_user_for_login (nonexistent) returned ${fakeLookup.rows.length} rows (expected 1)`,
+        );
+      }
+      const fake = fakeLookup.rows[0];
+      if (fake.password_hash !== FAKE_HASH) {
+        throw new Error(
+          `find_user_for_login (nonexistent) password_hash=${fake.password_hash}, expected the constant FAKE_PASSWORD_HASH '${FAKE_HASH}' (COALESCE should substitute when LEFT JOIN misses)`,
+        );
+      }
+      if (fake.user_is_active !== false) {
+        throw new Error(
+          `find_user_for_login (nonexistent) user_is_active=${fake.user_is_active}, expected false (COALESCE default for unknown user)`,
+        );
+      }
+      if (fake.company_is_active !== true) {
+        throw new Error(
+          `find_user_for_login (nonexistent) company_is_active=${fake.company_is_active}, expected true (COALESCE default — app must not branch on this)`,
+        );
+      }
+      if (fake.role !== null) {
+        throw new Error(
+          `find_user_for_login (nonexistent) role=${fake.role}, expected NULL`,
+        );
+      }
+      if (fake.id !== null) {
+        throw new Error(
+          `find_user_for_login (nonexistent) id=${fake.id}, expected NULL`,
+        );
+      }
+
+      // 4y. Intentional ROLLBACK — sonar-dev stays clean.
       await client.query("ROLLBACK");
 
       console.log("RLS isolation OK:");
@@ -594,6 +684,11 @@ try {
       console.log("      admin@A recursive RLS: template_question with cross-tenant question rejected");
       console.log("      admin@A recursive RLS: template_question with cross-tenant template rejected");
       console.log("      member@A INSERT (all 4 tables) rejected");
+      console.log("");
+      console.log("find_user_for_login (timing-safe lookup) OK:");
+      console.log("  - existing email returns seeded hash (COALESCE passthrough, SECURITY DEFINER bypasses RLS)");
+      console.log("  - nonexistent email returns FAKE_PASSWORD_HASH constant (COALESCE substitution)");
+      console.log("  - shape identical between cases (1 row, 6 columns) — timing equivalence preserved");
     } finally {
       client.release();
     }

@@ -225,16 +225,29 @@ Quando uma dessas rotas precisa de fato ler dado em tabela RLS-protegida — o c
 
 O login é a única exceção arquitetural ao padrão "tudo passa por `withTenant`". Razão: pré-autenticação, a aplicação só tem o email fornecido pelo usuário — não sabe ainda a qual empresa ele pertence, portanto não pode setar `app.current_company_id` antes da query. Não setar nada deixa as policies em fail-closed e o login falha por "usuário não encontrado" mesmo pra credenciais válidas.
 
-A saída é uma função Postgres marcada como `SECURITY DEFINER` que roda com privilégios do dono da tabela `users` e portanto **bypassa RLS**. Característica importante: a função é uma **porta**, não uma janela. Ela:
+A saída é a função `find_user_for_login(p_email text)`, criada em migration 0007. Marcada como `SECURITY DEFINER`, roda com privilégios do dono da tabela `users` (`neondb_owner`, que tem `BYPASSRLS`) e portanto bypassa as policies. Característica importante: a função é uma **porta**, não uma janela. Ela:
 
 - Aceita apenas o email como argumento, sem flexibilidade.
 - Filtra rigorosamente por email (com parameter binding na invocação).
-- Retorna **apenas** os campos necessários pra autenticação e decisão de redirecionamento: `id`, `password_hash`, `role`, `company_id`, `is_active` do usuário, e `is_active` da empresa correspondente (pra implementar PRODUCT.md §3.8 — admin bloqueado, member livre).
+- Retorna **apenas** os campos necessários pra autenticação e decisão de redirecionamento: `id`, `password_hash`, `role`, `company_id`, `user_is_active`, `company_is_active` (esse último pra implementar PRODUCT.md §3.8 — admin bloqueado quando empresa suspensa, member sempre passa).
 - Não expõe outros campos de `users` nem permite query arbitrária.
+- Adiciona `SET search_path = public` como defesa contra schema-shadowing attacks (atacante criando uma tabela `users` em schema arbitrário pra interceptar o lookup).
 
-Implementação: Sprint 1, junto com o wiring do Auth.js credentials provider. A Migration 2 prepara apenas a infra (tabela `users` com RLS habilitada); a função `SECURITY DEFINER` vem com a migration de Auth.js.
+A função sempre retorna **exatamente uma linha**, mesmo quando o email não existe — propriedade necessária pra estratégia de timing-side-channel descrita na próxima subseção.
 
-Reforço: essa é a **única** porta de bypass de RLS no sistema. Toda outra rota autenticada passa por `withTenant`. Auditor que vir uma segunda `SECURITY DEFINER` aparecer no código tem sinal pra pedir justificativa explícita.
+Reforço: essa é a **única** porta de bypass de RLS no sistema em V1. Toda outra rota autenticada passa por `withTenant`. Auditor que vir uma segunda `SECURITY DEFINER` aparecer no código tem sinal pra pedir justificativa explícita.
+
+**Timing-side-channel em login**
+
+Quando o email não existe, retornar mais rápido que "email existe + senha errada" vaza a informação "este email é cadastrado" — vetor clássico de enumeração de usuários. A defesa do Sonar é estrutural, em duas camadas que se reforçam:
+
+**No banco** (`find_user_for_login`): a função sempre retorna uma linha, mesmo quando o email não existe (`LEFT JOIN` partindo do input). Quando o user é NULL, `COALESCE` substitui o `password_hash` por uma constante `FAKE_PASSWORD_HASH` — um hash bcrypt-12 real, gerado uma vez na implementação da migration 0007, do cleartext `"sonar_login_timing_fake_2026"`. O cleartext é público (vive em comentário da própria função); a constância é a defesa.
+
+**No app**: o handler de credentials provider do Auth.js **sempre** roda `bcrypt.compare` no `password_hash` retornado, independente de qualquer outro campo. Bcrypt-12 leva ~250ms; o caso "email existe + senha errada" e o caso "email não existe" consomem o mesmo tempo observável. O app também agrega TODOS os modos de falha (user não encontrado, senha errada, user inativo, empresa suspensa pra admin) numa única resposta com mensagem idêntica.
+
+Sem qualquer um dos dois lados, o outro fica inútil: SQL sem a função sempre-1-row + fake hash deixa o app sem o que comparar; app que faz early-return em `user_is_active=false` antes do `bcrypt.compare` desfaz a equivalência de timing. O `COMMENT ON FUNCTION find_user_for_login` lista esse contrato explicitamente pra fechar o ciclo de auditabilidade.
+
+Implicação importante pra future-proofing: regenerar a constante `FAKE_PASSWORD_HASH` por deploy, mover pra env var ou tornar dependente de ambiente **quebra** a defesa porque introduz variância. A constância é intencional, hardcoded por design — o comentário inline na própria função reforça isso pra quem ler o SQL futuramente.
 
 ---
 

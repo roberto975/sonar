@@ -50,6 +50,13 @@
       "when": 1778612712680,
       "tag": "0006_quick_fantastic_four",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1778615135272,
+      "tag": "0007_find_user_for_login",
+      "breakpoints": true
     }
   ]
 }
