@@ -721,22 +721,25 @@ try {
     //     was caught here once already, see M0005.
     //
     //     Expected:
-    //       companies          → SELECT, INSERT, UPDATE, DELETE (4)
-    //       users              → SELECT, INSERT, UPDATE, DELETE (4)
-    //       onboarding_tokens  → SELECT                          (1, paranoide via M0005 REVOKE)
-    //       company_changes    → SELECT, INSERT                  (2, append-only via M0005 REVOKE)
-    //       sections           → SELECT, INSERT, UPDATE, DELETE (4)
-    //       questions          → SELECT, INSERT, UPDATE, DELETE (4)
-    //       templates          → SELECT, INSERT, UPDATE, DELETE (4)
-    //       template_questions → SELECT, INSERT, UPDATE, DELETE (4)
-    //                                                       total 27
+    //       companies            → SELECT, INSERT, UPDATE, DELETE (4)
+    //       users                → SELECT, INSERT, UPDATE, DELETE (4)
+    //       onboarding_tokens    → SELECT                          (1, paranoide via M0005 REVOKE)
+    //       company_changes      → SELECT, INSERT                  (2, append-only via M0005 REVOKE)
+    //       sections             → SELECT, INSERT, UPDATE, DELETE (4)
+    //       questions            → SELECT, INSERT, UPDATE, DELETE (4)
+    //       templates            → SELECT, INSERT, UPDATE, DELETE (4)
+    //       template_questions   → SELECT, INSERT, UPDATE, DELETE (4)
+    //       accounts             → SELECT, INSERT, UPDATE, DELETE (4, M0008 adapter)
+    //       sessions             → SELECT, INSERT, UPDATE, DELETE (4, M0008 adapter)
+    //       verification_tokens  → SELECT, INSERT, UPDATE, DELETE (4, M0008 adapter)
+    //                                                       total 39
     const grants = await pool.query(
       `SELECT table_name, privilege_type
        FROM information_schema.table_privileges
        WHERE grantee = 'sonar_app' AND table_schema = 'public'
        ORDER BY table_name, privilege_type`,
     );
-    const EXPECTED_GRANT_COUNT = 27;
+    const EXPECTED_GRANT_COUNT = 39;
     if (grants.rows.length !== EXPECTED_GRANT_COUNT) {
       throw new Error(
         `expected ${EXPECTED_GRANT_COUNT} grants for sonar_app on public.*, got ${grants.rows.length}: ${JSON.stringify(grants.rows)}`,
@@ -746,7 +749,7 @@ try {
     console.log("post-migration role state OK:");
     console.log(`  - current_user: ${rolname}, rolbypassrls=${rolbypassrls}`);
     console.log(
-      `  - sonar_app grants on public: ${grants.rows.length} rows (4+4 base + 1+2 restrictive + 4×4 cycle structure)`,
+      `  - sonar_app grants on public: ${grants.rows.length} rows (4+4 base + 1+2 restrictive + 4×4 cycle structure + 4×3 auth adapter)`,
     );
   }
 } catch (err) {

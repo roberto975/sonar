@@ -215,6 +215,16 @@ USING (
 
 Pra super_admin, o helper seta **apenas** `app.current_user_role`, não `app.current_company_id`. A primeira disjunção do USING é satisfeita, acesso passa. Nenhum valor mágico (`'*'`, `null`, sentinela qualquer) precisa de tratamento especial no código aplicação ou em policies subsequentes — a ausência é o sinal.
 
+**Exceção: tabela `sessions` sem RLS**
+
+Diferente das outras tabelas tenant-scoped, `sessions` (introduzida em migration 0008 pra suportar o database session strategy do Auth.js) **não tem RLS habilitada**. Razão estrutural: o `session_token` é uma string de alta entropia (gerada pelo Auth.js a cada login) e é, ele próprio, o segredo de autorização da sessão. Quem possui o token tem direito à sessão correspondente; não existe "isolamento por empresa" que faça sentido aplicar à tabela, porque sessões pertencem a usuários individuais e o lookup é por token, não por empresa.
+
+Aplicação faz lookup direto via `sonar_app` (que recebe `GRANT SELECT, INSERT, UPDATE, DELETE` na tabela). Auth.js gerencia ciclo de vida — criação no login, leitura por request, expiração automática via `expires`, revogação via `DELETE` na rota de logout (ou via job de cleanup de sessões expiradas, planejado pra Sprint 4).
+
+Tabelas relacionadas do adapter (`accounts`, `verification_tokens`) também ficam sem RLS — não são usadas em V1 (sem OAuth, sem email verification) e existem apenas pra satisfazer a forma esperada pelo `@auth/drizzle-adapter`. Se essas features forem adicionadas no futuro, a decisão de RLS é separada e fica documentada na migration correspondente.
+
+Auditor pode confirmar a ausência de RLS em `sessions` (e nas duas adapter-required) via consulta direta: `SELECT relname, relrowsecurity FROM pg_class WHERE relname IN ('sessions', 'accounts', 'verification_tokens')` — esperado `relrowsecurity = false` nas três. Toda outra tabela com `company_id` (direto ou via parent) deve retornar `true`.
+
 **Rotas sem tenant**
 
 Rotas pré-autenticação (`/login`, `/onboarding?token=...`) e rotas de auditoria pública (`/audit/schema-hash`) não têm contexto de tenant. Elas usam um cliente separado `dbPublic` exportado de `src/db/index.ts`, documentado por comentário-âncora deixando explícito que **não tem acesso direto a tabelas com RLS habilitada** — pelo mecanismo fail-closed acima, qualquer `SELECT` direto retorna vazio.

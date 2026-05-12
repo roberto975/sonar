@@ -62,6 +62,14 @@ export const users = pgTable(
     name: text("name").notNull(),
     role: userRoleEnum("role").notNull(),
     isActive: boolean("is_active").notNull().default(true),
+    // Auth.js adapter compat (added in M0008). Both nullable, both
+    // unused in V1 — Sonar has no email verification flow and no
+    // avatar feature. They exist to satisfy the @auth/drizzle-adapter
+    // contract (the adapter writes to / reads from these columns
+    // during OAuth flows we don't use). If V1.1 ever adds email
+    // verification or avatars, the columns are already there.
+    emailVerified: timestamp("email_verified", { withTimezone: true, mode: "date" }),
+    image: text("image"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

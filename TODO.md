@@ -61,6 +61,25 @@ trocar `GRANT SELECT ON users TO sonar_app` por
 TO sonar_app` — sem `password_hash`. A função `SECURITY DEFINER` do
 login continua acessando o hash via privilégio elevado.
 
+### `users.email_verified` e `users.image` — placeholders pra Auth.js adapter compat
+
+Ambas as colunas existem em `users` (adicionadas em M0008) apenas
+porque o `@auth/drizzle-adapter` espera essas colunas na shape padrão
+do adapter. Nenhuma é setada por V1 — sem fluxo de verificação de
+email, sem feature de avatar.
+
+Custo de tê-las: 2 colunas nullable em uma tabela com volume
+baixíssimo (users de uma empresa). Custo de NÃO tê-las: fork do
+adapter ou monkey-patch da config. Trade-off em favor da compat.
+
+Se decidirmos email verification ou avatar no futuro, as colunas já
+existem — basta wiring de aplicação + adicionar NOT NULL onde fizer
+sentido (probably não fará — ambas são genuinamente opcionais por
+natureza).
+
+Não precisa apertar nada; só está aqui pra que future-Roberto saiba
+que essas colunas não são "esquecidas", são intencionais.
+
 ### `template_questions.position` — migrar pra `numeric` se reordenar virar dor
 
 Hoje `position` é `integer` sem UNIQUE, com convenção de inserir
