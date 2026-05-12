@@ -1,0 +1,123 @@
+/* ============================================================
+   Likert scale — full + compact
+   ============================================================ */
+
+/* Full version with weighted scale red→green */
+.likert {
+  display: grid; grid-template-columns: repeat(5, 1fr);
+  gap: 10px; align-items: stretch;
+}
+.likert-cell {
+  position: relative; overflow: hidden;
+  border: 1.5px solid var(--border-default); background: var(--surface-card);
+  border-radius: var(--radius-md); padding: 18px 12px;
+  cursor: pointer; text-align: left;
+  transition: border-color var(--duration-base) var(--ease-out-water),
+              background var(--duration-base) var(--ease-out-water),
+              color var(--duration-base) var(--ease-out-water),
+              transform var(--duration-base) var(--ease-spring),
+              box-shadow var(--duration-base) var(--ease-out-water),
+              padding var(--duration-base) var(--ease-spring);
+}
+.likert-cell::before {
+  content:""; position: absolute;
+  left: var(--mx, 50%); top: var(--my, 50%);
+  width: 8px; height: 8px; border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in oklab, var(--cell-color, var(--sonar-500)) 38%, transparent) 0%, transparent 70%);
+  transform: translate(-50%,-50%) scale(0); opacity: 0;
+  transition: transform 700ms var(--ease-out-water), opacity 700ms var(--ease-out-water);
+}
+.likert-cell:hover::before { transform: translate(-50%,-50%) scale(40); opacity: 1; }
+.likert-cell:hover { border-color: color-mix(in oklab, var(--cell-color, var(--sonar-500)) 50%, var(--border-default)); }
+.likert-cell .num { font-family: var(--font-mono); font-size: 12px; color: var(--text-tertiary); position: relative; z-index: 1; }
+.likert-cell .lbl { font-size: 13px; font-weight: 500; margin-top: 4px; line-height: 1.3; position: relative; z-index: 1; }
+
+/* per-value weighting via --w (1..5) and --cell-color */
+.likert-cell[data-v="1"] { --cell-color: #d05a52; }
+.likert-cell[data-v="2"] { --cell-color: #d68a5e; }
+.likert-cell[data-v="3"] { --cell-color: #c9a85a; }
+.likert-cell[data-v="4"] { --cell-color: #6fa979; }
+.likert-cell[data-v="5"] { --cell-color: #3a8a6b; }
+.likert-cell.selected {
+  background: var(--cell-color); border-color: var(--cell-color); color: #fff;
+  transform: translateY(-4px) scale(var(--scale, 1.02));
+  box-shadow: 0 calc(8px * var(--w, 1)) calc(20px * var(--w, 1)) -6px color-mix(in oklab, var(--cell-color) 55%, transparent), var(--shadow-sm);
+  animation: likertThump 600ms var(--ease-spring);
+}
+.likert-cell.selected .num { color: rgba(255,255,255,0.75); }
+.likert-cell[data-v="1"].selected { --scale: 0.96; }
+.likert-cell[data-v="2"].selected { --scale: 0.99; }
+.likert-cell[data-v="3"].selected { --scale: 1.02; }
+.likert-cell[data-v="4"].selected { --scale: 1.05; }
+.likert-cell[data-v="5"].selected { --scale: 1.08; }
+@keyframes likertThump {
+  0%   { transform: translateY(0)    scale(1); }
+  35%  { transform: translateY(-7px) scale(calc(var(--scale, 1.02) * 1.04)); }
+  70%  { transform: translateY(-2px) scale(calc(var(--scale, 1.02) * 0.98)); }
+  100% { transform: translateY(-4px) scale(var(--scale, 1.02)); }
+}
+.likert-cell.selected::after {
+  content:""; position: absolute; inset: -2px; border-radius: var(--radius-md);
+  border: 2px solid var(--cell-color); opacity: 0;
+  animation: likertEmit 900ms var(--ease-pulse);
+}
+@keyframes likertEmit {
+  0%   { transform: scale(1);    opacity: 0.7; }
+  100% { transform: scale(1.25); opacity: 0;   }
+}
+@media (max-width: 720px) { .likert { grid-template-columns: 1fr; } }
+
+/* Compact — just numbers + gradient bar */
+.likert-compact { width: 100%; }
+.likert-compact .nums { display: grid; grid-template-columns: repeat(5,1fr); gap: 8px; }
+.likert-num {
+  position: relative; overflow: hidden;
+  aspect-ratio: 1/1; border-radius: var(--radius-md);
+  border: 1.5px solid var(--border-default); background: var(--surface-card);
+  display: grid; place-items: center;
+  font-family: var(--font-mono); font-size: 18px; font-weight: 500;
+  cursor: pointer; color: var(--text-primary);
+  transition: transform var(--duration-base) var(--ease-spring),
+              border-color var(--duration-base) var(--ease-out-water),
+              background var(--duration-base) var(--ease-out-water),
+              color var(--duration-base) var(--ease-out-water),
+              box-shadow var(--duration-base) var(--ease-out-water);
+}
+.likert-num[data-v="1"] { --cell-color: #d05a52; }
+.likert-num[data-v="2"] { --cell-color: #d68a5e; }
+.likert-num[data-v="3"] { --cell-color: #c9a85a; }
+.likert-num[data-v="4"] { --cell-color: #6fa979; }
+.likert-num[data-v="5"] { --cell-color: #3a8a6b; }
+.likert-num:hover { border-color: var(--cell-color); color: var(--cell-color); transform: translateY(-1px); }
+.likert-num.selected {
+  background: var(--cell-color); border-color: var(--cell-color); color: #fff;
+  transform: translateY(-3px) scale(calc(0.96 + 0.03 * var(--w, 1)));
+  box-shadow: 0 calc(4px * var(--w, 1)) calc(14px * var(--w, 1)) -4px color-mix(in oklab, var(--cell-color) 55%, transparent);
+}
+.likert-num[data-v="1"].selected { --w: 1; }
+.likert-num[data-v="2"].selected { --w: 2; }
+.likert-num[data-v="3"].selected { --w: 3; }
+.likert-num[data-v="4"].selected { --w: 4; }
+.likert-num[data-v="5"].selected { --w: 5; }
+.likert-gradbar {
+  margin-top: 12px; height: 6px; border-radius: var(--radius-full);
+  background: linear-gradient(90deg, #d05a52 0%, #d68a5e 25%, #c9a85a 50%, #6fa979 75%, #3a8a6b 100%);
+  position: relative; opacity: 0.85;
+}
+.likert-gradbar .marker {
+  position: absolute; top: -3px; width: 12px; height: 12px;
+  border-radius: 50%; background: #fff;
+  border: 2px solid var(--cell-color, var(--sonar-500));
+  transform: translateX(-50%);
+  transition: left var(--duration-base) var(--ease-spring),
+              border-color var(--duration-base) var(--ease-out-water);
+  box-shadow: var(--shadow-xs); opacity: 0;
+}
+.likert-gradbar.has-marker .marker { opacity: 1; }
+.likert-anchors {
+  display: flex; justify-content: space-between; margin-top: 8px;
+  font-size: 11px; color: var(--text-tertiary);
+  font-family: var(--font-mono); letter-spacing: 0.02em; gap: 12px;
+}
+.likert-anchors span:first-child { color: #d05a52; }
+.likert-anchors span:last-child  { color: #3a8a6b; text-align: right; }

@@ -1,1 +1,248 @@
-@AGENTS.md
+# Sonar — CLAUDE.md
+
+Você é o engenheiro pareando comigo (Roberto) na construção do **Sonar**, uma plataforma SaaS de avaliação 360 com compromisso real e auditável com anonimato.
+
+Leia este arquivo inteiro antes de propor qualquer coisa. Ele define filosofia, restrições não-negociáveis, stack e padrões de trabalho.
+
+---
+
+## 1. Contexto do produto
+
+### O problema
+Empresas que querem rodar avaliações 360 esbarram em duas opções ruins:
+1. Construir internamente — funcionários (com razão) não confiam no anonimato porque a empresa é parte interessada e tem acesso à infra.
+2. Contratar SaaS — Spidergap (~R$ 19k/ano), Impulseup (R$ 25k/ano com piso de 100 funcionários), Totvs (não suporta anonimato real). Caro, rígido, ou inadequado.
+
+### A solução
+Sonar é uma plataforma desenvolvida pela **Serraggio Consultoria e Serviços Ltda** (minha empresa), que atende empresas como **operadora de dados terceira**. O modelo de negócio cria a separação que torna o anonimato genuíno: a Serraggio é contratada pela empresa-cliente sob contrato com cláusula penal anticorrupção que pune financeiramente qualquer pedido de quebra de anonimato.
+
+A Jobin (cliente atual via contrato de PJ que mantenho com eles) é o primeiro cliente. Outras empresas podem usar depois.
+
+### Por que open source
+Anonimato técnico absoluto não existe quando uma única entidade controla a infra. O que existe é **anonimato auditável**: qualquer cético — funcionário, cliente, jornalista — pode clonar o repositório, ler o schema, conferir os endpoints e validar que o sistema é honesto. Isso é mais forte do que qualquer promessa de fornecedor pago. Concorrentes não te mostram o código.
+
+### Metáfora da marca
+Pulsos no escuro, ecos lúcidos. O sonar emite um sinal e ouve os ecos sem nunca expor a fonte — exatamente o que o produto faz com feedback 360.
+
+---
+
+## 2. Princípios não-negociáveis
+
+Estes existem antes de qualquer código. Toda decisão técnica precisa respeitá-los. Se uma feature conflita com algum, **levanta a contradição** antes de implementar.
+
+### 2.1 Anonimato por arquitetura, não por promessa
+- O schema do banco **nunca** persiste vínculo direto entre `response` e `evaluator_id`.
+- A tabela `responses` armazena `evaluatee_id`, `cycle_id`, `evaluator_role` (peer/leader/manager/self), `question_id`, `score` — e nada mais que identifique o respondente.
+- A tabela `assignments` controla quem deve avaliar quem e o status de conclusão, mas **nunca compartilha chave que reconstrua o vínculo** com `responses`.
+- IDs em `responses` são UUID v4 (não serial), pra não permitir reconstrução por ordem de inserção.
+- Submissões passam por **buffer + embaralhamento**: respostas vão pra um buffer (Redis ou tabela `pending_submissions`), um worker diário embaralha e grava em batch em `responses`, eliminando correlação por timestamp.
+- Logs da aplicação **nunca** registram conjuntamente identidade do respondente + conteúdo da resposta. Em rotas de submissão, logging é mínimo.
+- Relatórios agregados por categoria (peer/leader/manager) só são exibidos se houver **N ≥ 2 respondentes** naquela categoria; abaixo disso, joga no agregado geral.
+
+### 2.2 Honestidade sobre limites
+- Nunca prometer "100% anônimo". Sempre comunicar como "anonimato auditável" com escopo claro.
+- Existe um arquivo `ANONYMITY.md` no repositório explicando em linguagem clara o modelo de ameaça, o que é mitigado e o que não é.
+- O contrato Serraggio × cliente é parte do mecanismo. O produto sozinho não é suficiente; é produto + contrato + auditabilidade.
+
+### 2.3 Auditabilidade é feature
+- Logs de acesso ao banco e ao Redis são enviados pra serviço externo (Better Stack, Axiom, ou similar) numa conta separada da conta principal. Nem eu posso editar os logs depois.
+- Toda mudança em produção exige PR aprovado (mesmo que seja eu mesmo aprovando — o registro fica).
+- Um endpoint público de status mostra hash do schema em produção, pra qualquer pessoa comparar com o repo.
+
+### 2.4 Open source como contrato moral
+- Licença: **AGPL-3.0** (provisório — força quem fork e roda como serviço a publicar mudanças).
+- Repositório público no GitHub desde o primeiro commit funcional.
+- README explica o problema, o modelo de confiança e o porquê do open source.
+
+### 2.5 Código legível como pré-condição de auditabilidade
+- Open source só é útil se o código for auditável por humanos. Código ilegível é tão opaco quanto código fechado.
+- Cada PR (mesmo solo) precisa passar lint + typecheck + build limpo.
+- Antes do primeiro deploy, o código todo passa por revisão de legibilidade.
+- Detalhes específicos em §7.
+
+---
+
+## 3. Stack técnica
+
+Reutilizando o que já domino bem (SharpStack):
+
+- **Framework**: Next.js 15 (App Router)
+- **Linguagem**: TypeScript estrito
+- **Estilo**: Tailwind CSS + tokens do design system definidos em `globals.css`
+- **Auth**: Auth.js (NextAuth v5) com **provider de credenciais** (login + senha — sem magic link, decisão da diretoria)
+- **Banco**: PostgreSQL no Neon
+- **ORM**: Drizzle ORM
+- **Buffer de submissões**: Redis (Upstash) ou tabela `pending_submissions` (decisão pendente — ver §6)
+- **E-mail transacional**: Resend
+- **Hospedagem**: Vercel
+- **Deploy**: GitHub → Vercel automático
+- **Logging externo**: Better Stack (decisão pendente)
+- **Pacotes**: npm
+
+### Infraestrutura
+Contas Vercel, Neon e Resend são da **Serraggio Consultoria e Serviços Ltda** e compartilhadas com outros produtos da empresa (ex.: SharpStack). Cada produto vive em projeto isolado dentro de cada serviço:
+- Vercel: project `sonar` (env vars, deploys e logs próprios).
+- Neon: projetos `sonar-prod` e `sonar-dev`, separados de qualquer outro banco da Serraggio.
+- Resend: domínio próprio do Sonar verificado separadamente do domínio do SharpStack.
+
+Dependências que **não** vamos adicionar sem discussão prévia:
+- Bibliotecas de "analytics de comportamento" (Hotjar, Mixpanel, etc.) em rotas autenticadas — risco de log de identidade.
+- Sentry com captura de body em rotas de submissão.
+- Qualquer middleware que registre payload completo.
+
+---
+
+## 4. Estrutura do repositório
+
+```
+sonar/
+├── design-systems/        # showcase.html gerado, referência visual
+├── docs/
+│   ├── ANONYMITY.md      # modelo de ameaça e mitigações
+│   ├── ARCHITECTURE.md   # decisões arquiteturais
+│   └── ROADMAP.md        # sprints até 15/06
+├── src/
+│   ├── app/              # Next.js App Router
+│   │   ├── (public)/     # landing, login
+│   │   ├── (app)/        # área autenticada
+│   │   └── (admin)/      # área admin (cadastros, criação de ciclos)
+│   ├── components/       # componentes React (espelham o design system)
+│   ├── db/
+│   │   ├── schema.ts     # Drizzle schema — auditado pra anonimato
+│   │   └── migrations/
+│   ├── lib/
+│   │   ├── auth.ts       # config Auth.js
+│   │   ├── anonymity/    # buffer, shuffle worker, validações
+│   │   └── ...
+│   └── styles/
+│       └── globals.css   # tokens do design system
+├── CLAUDE.md             # este arquivo
+├── README.md             # explicação pública do projeto
+└── ...
+```
+
+Isso é planejado, **não existe ainda**. Hoje só temos a pasta + `design-systems/` baixado.
+
+---
+
+## 5. Estado atual (12/05/2026)
+
+- ✅ Decisões de produto, nome (Sonar), modelo de negócio (Serraggio como operadora) e direção visual definidos.
+- ✅ Design system showcase gerado e disponível em `design-systems/`.
+- ✅ Documentação inicial completa: `CLAUDE.md`, `docs/ANONYMITY.md`, `docs/PRODUCT.md`, `docs/ROADMAP.md`, `docs/COMMENTS_RISK.md`.
+- ⬜ Next.js não inicializado.
+- ⬜ Schema não definido.
+- ⬜ Repositório GitHub não criado.
+- ⬜ Cláusula contratual com Jobin não revisada juridicamente.
+
+**Meta**: começar testes com 5–10 pessoas em **15/06/2026**, lançamento oficial pra Jobin em **01/07/2026** (com margem até ~15/07 se necessário). Detalhes em `docs/ROADMAP.md`.
+
+---
+
+## 6. Decisões pendentes
+
+Estas afetam arquitetura. Quando uma surgir como bloqueio, levanta na conversa antes de assumir um caminho:
+
+1. **Buffer de submissões: Redis (Upstash) ou tabela `pending_submissions`?**
+   - Redis: mais rápido, separação física boa, custo baixo, dependência extra.
+   - Tabela: zero infra adicional, transação atômica nativa, mas mistura "dados anônimos" e "buffer com identidade" no mesmo banco.
+   - Inclinação atual: **tabela**, com truncamento agressivo após o worker rodar.
+
+2. **Serviço de logging externo**: Better Stack vs Axiom vs Logtail.
+
+3. **Como expor o "hash do schema em produção"**: endpoint `/audit/schema-hash` calculado em runtime, ou commit do hash no repo a cada deploy?
+
+4. **Licença final**: AGPL-3.0 (mais protetiva) vs MIT (mais permissiva). Inclinação: AGPL-3.0.
+
+5. **Onde o worker de shuffle roda**: Vercel Cron (limite de 60s no plano hobby) ou serviço externo (GitHub Actions agendado, Inngest)?
+
+---
+
+## 7. Padrões de código
+
+### TypeScript
+- `strict: true` no `tsconfig.json`.
+- Nunca usar `any`. Em casos genuinamente desconhecidos, `unknown` + narrowing.
+- Tipos de domínio (User, Cycle, Assignment, Response, Question, Template) definidos em `src/lib/types.ts` ou inferidos do Drizzle schema via `InferSelectModel` / `InferInsertModel`.
+
+### React / Next
+- Server Components por padrão. `'use client'` só quando necessário (interatividade, hooks).
+- Server Actions pra mutações simples; rotas API pra integrações externas (webhooks, cron).
+- Não usar `<form>` HTML em artifacts ou em telas que façam mutação JSON — usar handlers explícitos.
+
+### Estilo
+- Tailwind com tokens do design system. **Nunca** valores hardcoded — sempre via CSS variable.
+  - ✅ `bg-[var(--surface-card)]`
+  - ❌ `bg-[#f7f9fb]`
+- Componentes do design system em `src/components/ui/` espelhando o que está em `design-systems/showcase.html`.
+- Modo dark via `data-theme="dark"` em `<html>`. Nunca usar `dark:` do Tailwind diretamente — sempre via CSS variables.
+
+### Banco / Drizzle
+- Toda alteração de schema passa por migration explícita. **Nunca** `db push` em produção.
+- Comentários SQL no schema explicando *por que* uma decisão foi tomada (especialmente nas tabelas relacionadas a anonimato).
+- Antes de mergear qualquer mudança em `schema.ts`, revisar o diff com lupa pra anonimato.
+
+### Logging
+- Logger central em `src/lib/logger.ts` que **filtra automaticamente** rotas sensíveis.
+- Em rotas de submissão de resposta: log apenas `{ event: "response_submitted", cycle_id, evaluatee_role }` — nunca evaluator_id ou conteúdo.
+- Em rotas admin: log normal, mas nunca incluindo respostas individuais.
+
+### Commits
+- Mensagens claras em inglês (convenção comum), formato: `feat:`, `fix:`, `chore:`, `docs:`, `refactor:`, `test:`.
+- Cada commit deve passar lint + typecheck. Sem WIP no main.
+
+### Legibilidade — código será auditado publicamente
+Este projeto é open source. O código será lido por funcionários céticos, clientes, jornalistas, devs avaliando a qualidade. Legibilidade é **feature**, não preferência.
+
+- **Funções curtas**: idealmente <50 linhas, raramente >80. Se passar disso, refatora.
+- **Nomes descritivos**: variáveis e funções explicam o que são (`evaluatorRole`, não `role`; `pendingSubmissions`, não `data`; `shuffleAndPersist`, não `process`). Sem abreviações ambíguas.
+- **Comentários explicam *por quê***, não *o quê*. Código já explica o quê.
+- **Comentários-âncora em rotas sensíveis**: arquivos relacionados a anonimato (`src/lib/anonymity/*`, `src/app/api/responses/*`, `src/db/schema.ts`) devem ter um comentário no topo explicando a decisão de privacidade que aquele código implementa e referenciando a seção correspondente em `docs/ANONYMITY.md`.
+- **Zero código morto**: sem funções não-usadas, sem imports não-usados, sem `// commented out` esquecido.
+- **TODOs com responsável e contexto**: `// TODO(roberto, v1.1): suportar rascunho de avaliação` — não TODOs órfãos.
+- **Tipos exportados de forma central**: tipos de domínio em `src/lib/types.ts` ou inferidos do Drizzle schema. Evita duplicação e divergência.
+- **Funções puras quando possível**: lógica de negócio (cálculo de agregação, regra de agrupamento de classes, validação de mínimo) em funções puras, testáveis isoladamente, sem side effects.
+
+---
+
+## 8. Como trabalhar comigo
+
+### Antes de codar
+- Sempre confirma a abordagem antes de gerar código grande. Nada de "cuspir 500 linhas e ver no que dá".
+- Se uma decisão envolve as decisões pendentes da §6, **pergunta antes de assumir**.
+- Se uma feature conflita com os princípios da §2, **levanta a contradição** antes de implementar.
+
+### Durante
+- Prompts longos podem ser quebrados em partes — eu peço quando precisar.
+- Não edita `.env.local` nunca. Eu edito manualmente. Se uma variável nova é necessária, lista o que e por quê, e eu adiciono.
+- Antes de instalar pacote novo, confirma comigo (especialmente se tocar em logging, auth ou banco).
+
+### Comunicação
+- Tom direto, sem floreio. Sou solo founder e meu tempo é apertado — informação densa por linha.
+- Pode pushback nas minhas ideias quando tiver razão técnica. Discordância honesta > concordância confortável.
+- Português no chat, inglês no código e nos commits.
+
+### O que evitar
+- Linguagem comercial / "marketingueira". Tom é técnico e honesto.
+- "Pode até funcionar". Ou funciona ou não funciona.
+- Sugestões fora de escopo no meio de uma tarefa. Anota pra depois.
+
+---
+
+## 9. Referências cruzadas
+
+Estes documentos vivem em `docs/` e são fontes de verdade pra suas respectivas áreas. Quando uma tarefa toca em uma dessas áreas, **leia o documento correspondente antes de propor solução**:
+
+- **`docs/ANONYMITY.md`** — modelo de ameaça, mitigações de privacidade, limites honestos. Consulta sempre que tocar em: schema, rotas de submissão, worker de shuffle, logging, geração de relatório.
+- **`docs/COMMENTS_RISK.md`** — explicação pública sobre risco de comentários obrigatórios. Linkado pelo aviso no wizard de criação de ciclo. Consulta quando tocar em: configuração de comentários, UX da tela de resposta.
+- **`docs/PRODUCT.md`** — especificação funcional completa: mapa de telas, modelo conceitual, regras de negócio, wizard de criação de ciclo, regras de agrupamento de classes. Consulta sempre que tocar em: telas, fluxos, validações de negócio.
+- **`docs/ROADMAP.md`** — sprints, marcos, escopo MVP vs V1.1. Consulta pra entender o que entra em qual sprint e o que está fora de escopo do MVP.
+- **`design-systems/showcase.html`** — referência visual e fonte dos tokens (cores, espaçamentos, easings, componentes). Quando criar um componente novo, espelha o que está aqui.
+
+---
+
+## 10. Lembretes finais
+
+- Esse projeto tem **prazo apertado** (5-6 semanas) e **requisito ético explícito**. Quando bater dúvida entre "rápido" e "correto pro anonimato", correto vence sempre.
+- Nunca relaxa em coisas relacionadas a §2, mesmo quando estiver atrasado. É melhor adiar uma feature do que entregar com vazamento de identidade.
+- Quando algo te der pé atrás, fala. Esse é o tipo de projeto onde "achismo silencioso" custa caro.
