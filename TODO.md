@@ -28,6 +28,51 @@ de migrations local / CI), nunca em runtime de produção.
 Próxima ação: rodar `npm audit` quando o `drizzle-kit` liberar versão que
 substitua o `esbuild-kit` por `tsx`. Sem ação imediata.
 
+### `enforce_max_users` sem `FOR UPDATE` — race em ±1
+
+O trigger conta usuários ativos sem lock na linha de `companies`. Dois
+INSERTs simultâneos podem ambos passar pelo check `count < cap` e
+estourar o limite em 1. V1 tem volume baixíssimo e único admin
+escrevendo, então aceitável.
+
+Apertar quando criação de users em massa (importação CSV da Sprint 1)
+for usada concorrentemente. Solução: trocar
+`SELECT max_users FROM companies WHERE id = NEW.company_id`
+por `SELECT max_users FROM companies WHERE id = NEW.company_id FOR UPDATE`
+— serializa via row lock na empresa enquanto a transação está aberta.
+
+### `users.password_hash` exposto via SELECT pela policy de member
+
+A policy `users_member_read_company` permite SELECT em `users` da
+própria empresa pra que membros possam ver colegas (necessário pra
+tela de "você está avaliando: Fulano"). O `password_hash` entra junto
+na superfície.
+
+Mitigado em V1 por disciplina: Drizzle nunca consulta `password_hash`
+exceto via `dbPublic` na rota de login, que vai por função
+`SECURITY DEFINER` (ANONYMITY.md §3.8.1).
+
+V1.1: criar role Postgres separada (ex.: `sonar_app`) com
+`GRANT SELECT (id, name, email, role, company_id, is_active) ON users`
+— sem `password_hash` na lista. A função `SECURITY DEFINER` continua
+acessando o hash via privilégio elevado. Combinar com revisão das
+policies pra confirmar consistência.
+
+### Login via `SECURITY DEFINER` function — implementar na Sprint 1
+
+Pré-autenticação não tem contexto pra setar `app.current_*`, então as
+policies de RLS bloqueiam tudo (fail-closed por design). Solução
+documentada em ANONYMITY.md §3.8.1: função `find_user_for_login(p_email)`
+`SECURITY DEFINER` que bypassa RLS e retorna apenas os campos
+necessários (`id`, `password_hash`, `role`, `company_id`, `is_active`,
+`company_is_active`).
+
+Implementar na Sprint 1 junto com o wiring do Auth.js credentials
+provider. Migration própria dedicada à função; código de aplicação
+importa via `dbPublic` apenas na rota `/api/auth/...` (NextAuth).
+Auditor que vir uma segunda `SECURITY DEFINER` no repo deve pedir
+justificativa explícita — essa é a única prevista.
+
 ---
 
 ## Como usar este arquivo
