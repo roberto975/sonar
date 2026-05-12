@@ -61,6 +61,23 @@ trocar `GRANT SELECT ON users TO sonar_app` por
 TO sonar_app` — sem `password_hash`. A função `SECURITY DEFINER` do
 login continua acessando o hash via privilégio elevado.
 
+### Migrar `next-auth` pra versão stable quando sair de beta
+
+Atualmente pinado em `5.0.0-beta.31` (pin exato, não caret — Auth.js
+v5 tem histórico real de breaking changes entre betas). Quando a
+versão stable v5.0.0 sair, atualizar com revisão consciente:
+
+1. Ler release notes pra mudanças necessárias.
+2. Bump em `package.json` (manter pin exato até confirmarmos
+   estabilidade pós-stable, depois trocar pra `^5.0.0`).
+3. Rodar `npm run build` + `npm run db:check` + smoke test do login.
+4. Atualizar este TODO entry (mover pra "Resolvidos" com a data e o
+   commit que fechou).
+
+Provável que sem dor — a API v5 está madura e usada em produção por
+projetos grandes mesmo em beta. Mas é o tipo de upgrade que vale ler
+release notes antes de só bumpar.
+
 ### `users.email_verified` e `users.image` — placeholders pra Auth.js adapter compat
 
 Ambas as colunas existem em `users` (adicionadas em M0008) apenas
