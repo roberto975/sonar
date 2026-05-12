@@ -36,6 +36,13 @@
       "when": 1778610946602,
       "tag": "0004_premium_agent_zero",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1778611778157,
+      "tag": "0005_revoke_default_excess_grants",
+      "breakpoints": true
     }
   ]
 }

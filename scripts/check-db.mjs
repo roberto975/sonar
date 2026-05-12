@@ -436,29 +436,27 @@ try {
       );
     }
 
-    // 5b. GRANT survival — sonar_app holds the union of explicit GRANTs
-    //     in each migration plus the SELECT/INSERT/UPDATE/DELETE that
-    //     ALTER DEFAULT PRIVILEGES (M0003) auto-grants on every new
-    //     table. M0004 intended paranoide on onboarding_tokens (SELECT
-    //     only) and company_changes (SELECT+INSERT only) via explicit
-    //     GRANT, but the default chain layers all 4 DML on top — so the
-    //     actual count is 16, not the reduced caps the explicit GRANTs
-    //     described. This discrepancy is visible here and will be
-    //     reconciled in a follow-up migration with explicit REVOKEs.
+    // 5b. GRANT survival — sonar_app holds exactly the privileges the
+    //     migrations granted, no more and no less. Drift here means
+    //     a REVOKE somewhere ate a GRANT, or a future migration added
+    //     a table without granting (silent app-level break), or a
+    //     future migration relied on `GRANT` to restrict when in fact
+    //     the M0003 default chain still layers all 4 DML — the latter
+    //     was caught here once already, see M0005.
     //
-    //     Expected (post-M0004, default chain still in effect):
+    //     Expected:
     //       companies          → SELECT, INSERT, UPDATE, DELETE (4)
     //       users              → SELECT, INSERT, UPDATE, DELETE (4)
-    //       onboarding_tokens  → SELECT, INSERT, UPDATE, DELETE (4, default chain)
-    //       company_changes    → SELECT, INSERT, UPDATE, DELETE (4, default chain)
-    //                                                       total 16
+    //       onboarding_tokens  → SELECT                          (1, paranoide via M0005 REVOKE)
+    //       company_changes    → SELECT, INSERT                  (2, append-only via M0005 REVOKE)
+    //                                                       total 11
     const grants = await pool.query(
       `SELECT table_name, privilege_type
        FROM information_schema.table_privileges
        WHERE grantee = 'sonar_app' AND table_schema = 'public'
        ORDER BY table_name, privilege_type`,
     );
-    const EXPECTED_GRANT_COUNT = 16;
+    const EXPECTED_GRANT_COUNT = 11;
     if (grants.rows.length !== EXPECTED_GRANT_COUNT) {
       throw new Error(
         `expected ${EXPECTED_GRANT_COUNT} grants for sonar_app on public.*, got ${grants.rows.length}: ${JSON.stringify(grants.rows)}`,
@@ -468,7 +466,7 @@ try {
     console.log("post-migration role state OK:");
     console.log(`  - current_user: ${rolname}, rolbypassrls=${rolbypassrls}`);
     console.log(
-      `  - sonar_app grants on public: ${grants.rows.length} rows (4 companies + 4 users + 4 onboarding_tokens + 4 company_changes — default chain not yet reconciled)`,
+      `  - sonar_app grants on public: ${grants.rows.length} rows (4 companies + 4 users + 1 onboarding_tokens + 2 company_changes)`,
     );
   }
 } catch (err) {
