@@ -29,6 +29,13 @@
       "when": 1778608449478,
       "tag": "0003_sonar_app_role",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1778610946602,
+      "tag": "0004_premium_agent_zero",
+      "breakpoints": true
     }
   ]
 }
