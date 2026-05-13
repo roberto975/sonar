@@ -17,6 +17,11 @@
  *      onboarding_tokens, only the rejection behavior is checked (no
  *      role has INSERT policy; seeding-and-asserting will land in
  *      Sprint 1 when the SECURITY DEFINER functions exist). The
+ *      block also exercises both SECURITY DEFINER auth functions —
+ *      `find_user_for_login` (M0007) for the existing/nonexistent
+ *      cases with shape equivalence, and `find_session_user` (M0009)
+ *      for the existing/nonexistent cases plus a structural assertion
+ *      that the function does not leak `password_hash`. The
  *      transaction ends with ROLLBACK so sonar-dev stays untouched.
  *   5. Post-migration role state — confirms that DATABASE_URL connects
  *      as a role without BYPASSRLS, and that the GRANTs from
@@ -662,6 +667,102 @@ try {
         );
       }
 
+      // ---------- find_session_user (M0009) ----------
+      // Two cases against a seeded session row — proves the function
+      // joins sessions ↔ users correctly under SECURITY DEFINER
+      // (sessions has no RLS but users does; the JOIN would be
+      // blocked without the bypass) and returns 0 rows when the
+      // token is unknown.
+
+      const SESSION_TOKEN_A = "session-token-a1-fixed-for-testing";
+      const SESSION_EXPIRES = new Date(Date.now() + 24 * 60 * 60 * 1000);
+
+      // Switch to super_admin so we can INSERT into sessions
+      // without leaning on adapter-shaped writes. sessions has no
+      // RLS (per src/db/schema/sessions.ts), but sonar_app needs the
+      // DML grant — confirmed by 5b's grant count.
+      await client.query(
+        "SELECT set_config('app.current_user_role', $1, true)",
+        ["super_admin"],
+      );
+      await client.query(
+        `INSERT INTO sessions (session_token, user_id, expires)
+         VALUES ($1, $2, $3)`,
+        [SESSION_TOKEN_A, A1_ID, SESSION_EXPIRES],
+      );
+
+      // 4z. Existing session token → 1 row with joined session +
+      //     user fields. Confirms SECURITY DEFINER bypasses RLS:
+      //     even though the calling session role here is super_admin
+      //     (which would see users anyway), the test still proves
+      //     the JOIN works — and the production path runs with
+      //     dbPublic having no tenant context at all, which is
+      //     where RLS would otherwise drop rows.
+      const sessionLookup = await client.query(
+        "SELECT * FROM find_session_user($1)",
+        [SESSION_TOKEN_A],
+      );
+      if (sessionLookup.rows.length !== 1) {
+        throw new Error(
+          `find_session_user (existing) returned ${sessionLookup.rows.length} rows (expected 1)`,
+        );
+      }
+      const session = sessionLookup.rows[0];
+      if (session.session_token !== SESSION_TOKEN_A) {
+        throw new Error(
+          `find_session_user (existing) session_token=${session.session_token}, expected '${SESSION_TOKEN_A}'`,
+        );
+      }
+      if (session.user_id !== A1_ID) {
+        throw new Error(
+          `find_session_user (existing) user_id=${session.user_id}, expected '${A1_ID}'`,
+        );
+      }
+      if (session.user_email !== "a1@rls.test") {
+        throw new Error(
+          `find_session_user (existing) user_email=${session.user_email}, expected 'a1@rls.test'`,
+        );
+      }
+      if (session.user_role !== "admin") {
+        throw new Error(
+          `find_session_user (existing) user_role=${session.user_role}, expected 'admin'`,
+        );
+      }
+      if (session.user_company_id !== COMPANY_A) {
+        throw new Error(
+          `find_session_user (existing) user_company_id=${session.user_company_id}, expected '${COMPANY_A}'`,
+        );
+      }
+      if (session.user_is_active !== true) {
+        throw new Error(
+          `find_session_user (existing) user_is_active=${session.user_is_active}, expected true`,
+        );
+      }
+      // No password_hash column — the function returns the narrow
+      // hydration shape, not the full user record. This assertion
+      // is structural (a SELECT * surfaces every column the function
+      // returns).
+      if ("password_hash" in session) {
+        throw new Error(
+          "find_session_user (existing) leaked password_hash — function shape must stay narrow",
+        );
+      }
+
+      // 4aa. Nonexistent token → 0 rows (not 1 row of NULLs — this
+      //      is INNER JOIN behavior, distinct from find_user_for_login
+      //      which always returns one row by design). No timing
+      //      defense here: session tokens are unguessable, so 0-vs-1
+      //      timing leak is not a meaningful threat.
+      const missingLookup = await client.query(
+        "SELECT * FROM find_session_user($1)",
+        ["nonexistent-token"],
+      );
+      if (missingLookup.rows.length !== 0) {
+        throw new Error(
+          `find_session_user (nonexistent) returned ${missingLookup.rows.length} rows (expected 0)`,
+        );
+      }
+
       // 4y. Intentional ROLLBACK — sonar-dev stays clean.
       await client.query("ROLLBACK");
 
@@ -689,6 +790,11 @@ try {
       console.log("  - existing email returns seeded hash (COALESCE passthrough, SECURITY DEFINER bypasses RLS)");
       console.log("  - nonexistent email returns FAKE_PASSWORD_HASH constant (COALESCE substitution)");
       console.log("  - shape identical between cases (1 row, 6 columns) — timing equivalence preserved");
+      console.log("");
+      console.log("find_session_user (session hydration) OK:");
+      console.log("  - existing session token returns 1 row with joined session + user fields");
+      console.log("  - shape is narrow (no password_hash) — SELECT * surfaces every returned column");
+      console.log("  - nonexistent token returns 0 rows (INNER JOIN, no fake row by design)");
     } finally {
       client.release();
     }

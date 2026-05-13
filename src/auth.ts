@@ -41,6 +41,7 @@
 import { DrizzleAdapter } from "@auth/drizzle-adapter";
 import { sql } from "drizzle-orm";
 import NextAuth from "next-auth";
+import type { Adapter, AdapterUser } from "next-auth/adapters";
 import Credentials from "next-auth/providers/credentials";
 
 import { dbPublic } from "@/db";
@@ -81,13 +82,93 @@ async function findUserForLogin(
   return result.rows[0] as unknown as FindUserForLoginRow;
 }
 
-export const { handlers, auth, signIn, signOut } = NextAuth({
-  adapter: DrizzleAdapter(dbPublic, {
+/**
+ * Shape returned by the `find_session_user(text)` SQL function (M0009).
+ * Empty result (no row) means the session token does not exist; the
+ * adapter override below converts that to `null` per the Auth.js
+ * adapter contract.
+ */
+type FindSessionUserRow = {
+  session_token: string;
+  expires: Date;
+  user_id: string;
+  user_email: string;
+  user_name: string;
+  user_role: UserRole;
+  user_company_id: string | null;
+  user_is_active: boolean;
+};
+
+/**
+ * Drizzle adapter with `getSessionAndUser` overridden to call the
+ * `find_session_user` SECURITY DEFINER function (M0009). All other
+ * adapter methods retain the default implementation, which uses
+ * `dbPublic` directly. Methods that read `users` (e.g.,
+ * `getUserByEmail`, `getUserByAccount`) are not exercised in V1 — no
+ * OAuth, no email verification flows reach them. If some future
+ * code path invokes one of those unexpectedly, RLS on `users`
+ * blocks it and the failure is loud rather than silent.
+ *
+ * Why this override exists: `getSessionAndUser` runs on EVERY
+ * authenticated request to resolve the session cookie, BEFORE the
+ * app has any tenant context to set on session variables. Without
+ * the SECURITY DEFINER bypass, RLS returns zero rows and
+ * middleware/layouts silently treat every request as anonymous.
+ * Full rationale in docs/ANONYMITY.md §3.8.1, subsection
+ * "Hidratação de sessão: segunda porta SECURITY DEFINER".
+ */
+const sonarAdapter: Adapter = (() => {
+  const base = DrizzleAdapter(dbPublic, {
     usersTable: schema.users,
     accountsTable: schema.accounts,
     sessionsTable: schema.sessions,
     verificationTokensTable: schema.verificationTokens,
-  }),
+  });
+
+  return {
+    ...base,
+    async getSessionAndUser(sessionToken: string) {
+      const result = await dbPublic.execute(
+        sql`SELECT session_token, expires, user_id, user_email, user_name, user_role, user_company_id, user_is_active FROM find_session_user(${sessionToken})`,
+      );
+      const row = result.rows[0] as unknown as
+        | FindSessionUserRow
+        | undefined;
+      if (!row) return null;
+
+      // The extras (role, companyId, isActive) extend AdapterUser
+      // and are read by getCompanyContext() in passo 4. The type
+      // augmentation for the User interface lands alongside that
+      // helper; until then the assertion at the boundary is the
+      // contract.
+      const user = {
+        id: row.user_id,
+        email: row.user_email,
+        name: row.user_name,
+        emailVerified: null,
+        role: row.user_role,
+        companyId: row.user_company_id,
+        isActive: row.user_is_active,
+      } as AdapterUser & {
+        role: UserRole;
+        companyId: string | null;
+        isActive: boolean;
+      };
+
+      return {
+        session: {
+          sessionToken: row.session_token,
+          userId: row.user_id,
+          expires: row.expires,
+        },
+        user,
+      };
+    },
+  };
+})();
+
+export const { handlers, auth, signIn, signOut } = NextAuth({
+  adapter: sonarAdapter,
   session: { strategy: "database" },
   pages: { signIn: "/login" },
   // Trust the Host header behind Vercel's proxy. Without this NextAuth

@@ -245,7 +245,28 @@ A saída é a função `find_user_for_login(p_email text)`, criada em migration 
 
 A função sempre retorna **exatamente uma linha**, mesmo quando o email não existe — propriedade necessária pra estratégia de timing-side-channel descrita na próxima subseção.
 
-Reforço: essa é a **única** porta de bypass de RLS no sistema em V1. Toda outra rota autenticada passa por `withTenant`. Auditor que vir uma segunda `SECURITY DEFINER` aparecer no código tem sinal pra pedir justificativa explícita.
+Reforço: essa é a **primeira de duas** portas de bypass de RLS previstas em V1. A segunda (`find_session_user`, descrita logo abaixo) cobre o passo seguinte do ciclo de autenticação — hidratação de sessão. Toda outra rota autenticada passa por `withTenant`. Auditor que vir uma **terceira** `SECURITY DEFINER` aparecer no código tem sinal pra pedir justificativa explícita.
+
+**Hidratação de sessão: segunda porta `SECURITY DEFINER`**
+
+Depois do login, cada request autenticado precisa resolver o cookie de sessão pra saber quem é o user e qual é a empresa dele. O `DrizzleAdapter` do Auth.js faz isso via `getSessionAndUser(token)`, que internamente é um `SELECT FROM sessions INNER JOIN users WHERE session_token = $1`. Esse JOIN tem o mesmo problema do login: antes de descobrir o user, a aplicação não tem como setar `app.current_company_id` — e sem ele, a RLS em `users` derruba o JOIN pra zero linhas. Sem mitigação, hidratação devolve `null`, middleware/layouts tratam todo request como anônimo, e a aplicação fica em loop de "não autenticado" mesmo com sessão válida.
+
+A saída é a função `find_session_user(p_session_token text)`, criada na migration 0009. Marcada como `SECURITY DEFINER`, mesmas características da porta de login:
+
+- Aceita apenas o session_token como argumento, sem flexibilidade.
+- Filtra rigorosamente por token (parameter binding na invocação).
+- Retorna **apenas** os campos necessários pra montar `session.user` no Auth.js + popular `getCompanyContext()` em seguida: `session_token`, `expires`, `user_id`, `user_email`, `user_name`, `user_role`, `user_company_id`, `user_is_active`. **Não retorna** `password_hash`, `created_at`, `updated_at` — esses não fazem parte do ciclo de hidratação, e mantê-los fora da função é parte do princípio "porta, não janela".
+- `INNER JOIN` (não LEFT JOIN): uma sessão cujo `user_id` não casa em `users` é estado corrompido. `sessions.user_id` tem `ON DELETE CASCADE`, então essa situação não deveria existir; retornar zero linhas nela é o comportamento correto.
+- Adiciona `SET search_path = public` pela mesma razão da função de login.
+
+Diferença importante em relação ao login: **não há defesa de timing-side-channel aqui**. O input do login (email) é guessable e enumeração é o vetor a defender; o input da hidratação é um session token de 32 bytes random gerado pelo Auth.js a cada login. Um atacante com capacidade de enumerar session tokens já venceu por outras vias; timing diferencial nesse lookup não é ameaça meaningful. Por isso `find_session_user` não tem fake row, não tem COALESCE, não tem return-1-always — é um lookup direto que retorna 0 ou 1 linha conforme a realidade do banco.
+
+Contrato com a app (espelha M0007 e está documentado no `COMMENT ON FUNCTION`):
+
+1. A app **não** filtra `expires` no SQL. NextAuth core verifica expiração no lado consumidor, e o adapter precisa ver a linha pra deletar nos paths de refresh/cleanup.
+2. A app **não** ramifica em `user_is_active` dentro do adapter. Quem decide o que fazer com um user inativo é o middleware (Sprint 0 passo 5) — manter a política num lugar só evita decisões duplicadas.
+
+Implementação cliente: `src/auth.ts` substitui o `DrizzleAdapter` padrão por um wrapper que delega tudo pro adapter original **exceto** `getSessionAndUser`, que é redirecionado pra `find_session_user`. Outros métodos do adapter (`getUserByEmail`, `getUserByAccount`) continuam batendo em `dbPublic` direto; em V1 não são exercitados (sem OAuth, sem email verification), e se algum fluxo inesperado os invocar a RLS bloqueia e a falha fica loud — sinal pra decidir, não silêncio que vaza.
 
 **Timing-side-channel em login**
 

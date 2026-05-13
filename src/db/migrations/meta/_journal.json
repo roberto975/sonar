@@ -64,6 +64,13 @@
       "when": 1778615814025,
       "tag": "0008_careful_adam_destine",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1778700000000,
+      "tag": "0009_find_session_user",
+      "breakpoints": true
     }
   ]
 }
