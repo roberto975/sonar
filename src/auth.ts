@@ -136,12 +136,12 @@ const sonarAdapter: Adapter = (() => {
         | undefined;
       if (!row) return null;
 
-      // The extras (role, companyId, isActive) extend AdapterUser
-      // and are read by getCompanyContext() in passo 4. The type
-      // augmentation for the User interface lands alongside that
-      // helper; until then the assertion at the boundary is the
-      // contract.
-      const user = {
+      // role, companyId and isActive are required on AdapterUser via
+      // the module augmentation in `src/lib/auth/context.ts`. The
+      // adapter populates all three on every authenticated request;
+      // getCompanyContext() at the read end re-asserts the shape
+      // and throws if anything drifts.
+      const user: AdapterUser = {
         id: row.user_id,
         email: row.user_email,
         name: row.user_name,
@@ -149,10 +149,6 @@ const sonarAdapter: Adapter = (() => {
         role: row.user_role,
         companyId: row.user_company_id,
         isActive: row.user_is_active,
-      } as AdapterUser & {
-        role: UserRole;
-        companyId: string | null;
-        isActive: boolean;
       };
 
       return {
