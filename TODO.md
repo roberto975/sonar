@@ -150,6 +150,50 @@ importa via `dbPublic` apenas na rota `/api/auth/...` (NextAuth).
 Auditor que vir uma segunda `SECURITY DEFINER` no repo deve pedir
 justificativa explícita — essa é a única prevista.
 
+### Logging atual vai pra conta principal da Vercel — migrar pra conta separada
+
+`src/lib/auth/events.ts` emite via `console.log` por enquanto, o que
+significa que os eventos ficam visíveis nos logs da Vercel (e da Neon,
+pra queries) — ambos sob a conta principal da Serraggio. Filosofia do
+projeto (CLAUDE.md §2.3) prevê serviço de logs externos em **conta
+separada, com permissões restritas onde nem eu (Roberto) consigo
+editar** — essa é a propriedade auditável.
+
+Quando definir o serviço (CLAUDE.md §6.1: Better Stack vs Axiom vs
+Logtail), substituir a função `emit` em `src/lib/auth/events.ts` por
+chamada ao client do serviço escolhido. Callsites não mudam. Provisionar
+o serviço numa conta separada da principal (ou ao menos com IAM que
+impeça edição/exclusão de logs por mim) e documentar o acesso em
+`ANONYMITY.md`.
+
+Ação pendente nesta sprint ou na Sprint 2 antes do primeiro deploy
+produtivo. Até lá, `console.log` é aceitável (escopo: dev local +
+preview deploys; nenhum dado real de funcionário em produção ainda).
+
+### Configurar vitest + testes iniciais
+
+Projeto ainda não tem test runner. Quando configurar:
+
+1. Adicionar `vitest` + `@vitest/ui` em devDeps. Config mínima
+   (`vitest.config.ts`) com alias `@/` espelhando o do `tsconfig.json`.
+2. Script `test` no `package.json`.
+3. Primeiros testes:
+   - `src/lib/auth/events.test.ts`:
+     - `redactEmail`: casos malformados (sem `@`, local vazio,
+       domínio vazio, email com múltiplos `@`, string vazia, só `@`).
+     - `authLog.event`: verificar em runtime que campos extras
+       passados via `as any` cast são droppados pelo switch e não
+       aparecem no JSON emitido (capturar `console.log` com spy).
+     - `authLog.event`: `login_failure` emite `level: "warn"`,
+       outros eventos emitem `level: "info"`.
+   - `src/lib/auth/hash.ts`: round-trip hash/verify, plaintext vazio,
+     plaintext em 72-byte boundary.
+4. CI roda `test` junto com `lint` + `tsc --noEmit` + `db:check`.
+
+Antes de Sprint 3 (Etapa C / submissão anônima), test runner DEVE
+estar no lugar — testes do worker de shuffle são listados como
+entrega obrigatória do sprint.
+
 ---
 
 ## Como usar este arquivo
