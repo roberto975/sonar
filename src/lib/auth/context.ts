@@ -48,7 +48,12 @@
  * access rules beyond shape sanity.
  */
 
+import { eq } from "drizzle-orm";
+import { redirect } from "next/navigation";
+
 import { auth } from "@/auth";
+import { withTenant } from "@/db";
+import { companies } from "@/db/schema";
 
 export type UserRole = "super_admin" | "admin" | "member";
 
@@ -103,12 +108,62 @@ export async function getCompanyContext(): Promise<CompanyContext> {
   return { role: user.role, userId: user.id, companyId: user.companyId };
 }
 
+/**
+ * Block admin access while their company is suspended
+ * (`companies.is_active = false`).
+ *
+ * Per PRODUCT.md §3.8 the policy is asymmetric:
+ *   - admin: blocked when the company is suspended.
+ *   - member: keeps access to in-flight cycles even on a suspended
+ *     company. This function returns early for them.
+ *   - super_admin: transversal access; companyId is null on the
+ *     context and this function returns early on that signal.
+ *
+ * Signature note: the function takes the full `CompanyContext`, not
+ * a bare `companyId`. Reason: the only meaningful question this
+ * function answers is "is the company that THIS REQUEST belongs to
+ * currently active?" Passing companyId separately would let a
+ * caller hand in a value inconsistent with the caller's own role,
+ * which is at best a confusing API and at worst a footgun
+ * (an admin caller passing some other company's id would query
+ * under their own RLS context, return 0 rows, and trigger the
+ * "suspended" redirect — wrong reason). Taking `ctx` makes the
+ * inconsistent-input case unrepresentable in the type system.
+ *
+ * On suspension we `redirect()` to `/login?error=company_suspended`
+ * instead of throwing. The reason flag is consumed by the /login
+ * page (passo 7) and shown to the user as "Company suspended.
+ * Contact Serraggio support." This mirrors the middleware's
+ * redirect-with-reason pattern for `user_inactive` so the UX is
+ * consistent across both checks. (`invalid_credentials` stays
+ * generic per the M0007 contract — that path has its own
+ * indistinguishability requirement.)
+ */
 export async function assertCompanyActive(
-  _companyId: string,
+  ctx: CompanyContext,
 ): Promise<void> {
-  throw new Error(
-    "assertCompanyActive() not implemented — depends on companies table (Etapa B).",
+  if (ctx.role === "super_admin") return;
+  if (ctx.role === "member") return;
+  // ctx.role === "admin": ctx.companyId is a string here (narrowed
+  // by the discriminated union; super_admin would have null).
+
+  const rows = await withTenant(ctx, async (tx) =>
+    tx
+      .select({ isActive: companies.isActive })
+      .from(companies)
+      .where(eq(companies.id, ctx.companyId))
+      .limit(1),
   );
+
+  if (!rows[0]?.isActive) {
+    // `rows[0]` undefined means the JOIN under the admin's own RLS
+    // returned nothing — only possible if the company row was hard
+    // deleted (not a flow in V1). When the row exists, isActive ===
+    // false means the company has been suspended. Both go through
+    // the same reason flag; the admin only needs to know "talk to
+    // support".
+    redirect("/login?error=company_suspended");
+  }
 }
 
 export async function assertCanAddUser(_companyId: string): Promise<void> {
