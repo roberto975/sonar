@@ -166,6 +166,7 @@ Estas afetam arquitetura. Quando uma surgir como bloqueio, levanta na conversa a
 - Server Components por padrão. `'use client'` só quando necessário (interatividade, hooks).
 - Server Actions pra mutações simples; rotas API pra integrações externas (webhooks, cron).
 - Não usar `<form>` HTML em artifacts ou em telas que façam mutação JSON — usar handlers explícitos.
+- O `src/middleware.ts` cobre **apenas rotas de página**. Rotas `/api/*` são deliberadamente excluídas do matcher e validam sessão **internamente** via `await auth()` no início de cada handler que precisa de autenticação. Razão: APIs frequentemente têm necessidades de validação custom (webhooks com assinatura, integrações com tokens próprios, endpoints com autenticação opcional) que um middleware genérico não consegue expressar uniformemente sem virar uma árvore de exceções. Manter a validação local também deixa cada handler legível isoladamente — quem audita uma rota não precisa cruzar com o middleware pra entender o que ela aceita.
 
 ### Estilo
 - Tailwind v4 com tokens do design system mapeados via `@theme inline` em `globals.css`. **Nunca** valores hardcoded.

@@ -246,6 +246,28 @@ arquitetural: hoje são DUAS funções `SECURITY DEFINER`. Uma terceira
 aparecer exige discussão arquitetural explícita
 (CLAUDE.md §7, atualizada no mesmo commit da M0009).
 
+### Middleware roda em Node runtime — revisitar quando/se migrar pra JWT
+
+`src/middleware.ts` declara `export const runtime = "nodejs"`. Razão:
+o `auth()` no middleware resolve a sessão chamando
+`adapter.getSessionAndUser`, que vai por `dbPublic`. `src/db/index.ts`
+importa `ws` (Node-only) pra polyfillar o WebSocket do Neon
+serverless Pool — esse import não bunda em Edge runtime.
+
+Trade-off aceito: cold start mais pesado e perda de geo-distribuição
+do middleware. Pra um SaaS B2B com tráfego previsível como o Sonar,
+isso é irrelevante; pra um produto público de alto volume seria caro.
+
+Quando revisitar: se migrarmos pra JWT session strategy (entrada
+"Plano B para Credentials + database session" acima), o adapter call
+desaparece, a dependência de WS some, e este arquivo pode voltar a
+rodar em Edge (default). Custo de revisitar: 1 linha removida +
+re-deploy.
+
+Não é dívida prioritária — funciona como está. Anota só pra não
+esquecer que a escolha de runtime é consequência da escolha de
+session strategy, não preferência independente.
+
 ---
 
 ## Como usar este arquivo
