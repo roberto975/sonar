@@ -194,6 +194,58 @@ Antes de Sprint 3 (Etapa C / submissão anônima), test runner DEVE
 estar no lugar — testes do worker de shuffle são listados como
 entrega obrigatória do sprint.
 
+### Plano B para Credentials + `session: { strategy: "database" }` em NextAuth v5
+
+NextAuth v5 historicamente rejeitou Credentials com database sessions
+("Credentials provider does not support database sessions"). Beta 31
+PODE ter aliviado essa restrição, mas só temos certeza testando em
+runtime. `src/auth.ts` deixa `session: { strategy: "database" }` por
+enquanto.
+
+Se quebrar quando `/login` rodar pela primeira vez (passo 7 da
+Sprint 0):
+
+1. Trocar pra `session: { strategy: "jwt" }` em `src/auth.ts`.
+2. Callback `jwt`: enriquecer o token com `userId`, `role`,
+   `companyId` lidos do retorno do `authorize()` (que vem do
+   `find_user_for_login`).
+3. Callback `session`: copiar esses campos do token pro
+   `session.user`, pra que `getCompanyContext()` (passo 4) consiga
+   ler diretamente sem ida ao banco.
+4. Setar `jwt.maxAge: 60 * 60` (1h). Perde revogação instantânea
+   (não dá pra `DELETE FROM sessions WHERE user_id = X` invalidar
+   imediatamente), mas o TTL curto limita o blast radius.
+   Logout no app remove o cookie no cliente; a sessão persiste no
+   token até expirar.
+5. Atualizar CLAUDE.md §3 (stack) refletindo a estratégia adotada.
+
+Vai estourar no passo 7 se quebrar; Plano B preparado.
+
+### Adapter Auth.js + RLS em `users` — endereçado em M0009
+
+O `DrizzleAdapter` chama `getSessionAndUser(token)` a cada request
+autenticado via `dbPublic` (sem tenant context). RLS forçado em
+`users` (M0004) bloqueia essas reads. Sem mitigação, o NextAuth não
+consegue hidratar sessão pós-login e middleware/layouts protegidos
+quebram silenciosamente.
+
+Solução adotada na M0009 (commit imediatamente após este): segunda
+função `SECURITY DEFINER`, `find_session_user(p_session_token)`,
+análoga a `find_user_for_login`. Adapter customizado em `src/auth.ts`
+delega ao `DrizzleAdapter` padrão mas sobrescreve `getSessionAndUser`
+pra usar a nova função.
+
+Demais métodos do adapter (`getUserByEmail`, `getUserByAccount`,
+etc.) não são exercitados em V1 — sem OAuth, sem email verification.
+Se algum fluxo inesperado os invocar, decidir caso a caso: pode
+virar M0010 com mais funções `SECURITY DEFINER`, ou pode ser que o
+adapter nunca chame essas funções em fluxos que a gente usa.
+
+Entrada permanece aqui pós-resolução como registro da decisão
+arquitetural: hoje são DUAS funções `SECURITY DEFINER`. Uma terceira
+aparecer exige discussão arquitetural explícita
+(CLAUDE.md §7, atualizada no mesmo commit da M0009).
+
 ---
 
 ## Como usar este arquivo
