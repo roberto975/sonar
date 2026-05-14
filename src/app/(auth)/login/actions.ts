@@ -80,12 +80,19 @@ export async function loginAction(
 
   // Open-redirect guard. `from.startsWith("/")` alone passes
   // protocol-relative URLs like "//evil.com" which browsers
-  // resolve off-site after a 302; the extra `!from.startsWith("//")`
-  // check closes that hole. Falls back to /dashboard otherwise.
+  // resolve off-site after a 302; the `!from.startsWith("//")`
+  // check closes that hole. The `from !== "/"` clause rejects
+  // the bare root — / is the server-side router entry
+  // (src/app/page.tsx), not a destination, so honoring it
+  // would land the user on a page whose only job is to bounce
+  // them to /dashboard anyway. Skipping the hop is cleaner and
+  // avoids the brief flash of the router page mid-redirect.
+  // Falls back to /dashboard in every other malformed case.
   const safeFrom =
     typeof from === "string" &&
     from.startsWith("/") &&
-    !from.startsWith("//")
+    !from.startsWith("//") &&
+    from !== "/"
       ? from
       : "/dashboard";
 
