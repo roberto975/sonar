@@ -88,6 +88,84 @@
   --duration-fast: 150ms;
   --duration-base: 300ms;
   --duration-slow: 500ms;
+
+  /* Component dimensions — derived from design-system/showcase.html.
+     Live here so component-scale numbers stay token-named instead of
+     scattering as 46px / 9px / 17px literals across screens. The
+     spacing scale (--space-*) is for layout rhythm; these are
+     component-specific. Add new entries on the same principle:
+     name the dimension, point to the showcase line of origin. */
+  --btn-lg-height: 46px;          /* showcase .btn-lg height */
+  --input-py: 9px;                /* showcase .input padding-y */
+  --input-px: 12px;               /* showcase .input padding-x */
+  --wordmark-fs: 17px;            /* showcase .wordmark (nav context) */
+  /* Hero/login splash wordmark — scales with viewport between mobile
+     and desktop. 36px floor keeps it legible on the mobile stack
+     (where the identity strip is min-h-[260px]); 56px ceiling caps
+     the impact on large monitors so the form panel doesn't feel
+     dwarfed. 6vw is the preferred value across the middle range. */
+  --wordmark-hero-fs: clamp(36px, 6vw, 56px);
+}
+
+/* Dark theme — applies when EITHER the user explicitly opts in via
+   `<html data-theme="dark">` OR the OS reports `prefers-color-scheme:
+   dark` AND no opposite explicit theme is set. The @media block
+   duplicates the values verbatim from `[data-theme="dark"]` below
+   (CSS does not let us share a declaration block across a selector
+   and a media query without a preprocessor). Keep the two blocks in
+   sync; a discrepancy will surface as "site looks different in dark
+   based on whether the user toggled or the OS auto-applied".
+
+   A Sprint 1 toggle (TODO.md) will write `data-theme="light"` or
+   `data-theme="dark"` to <html> via a cookie so user-side overrides
+   beat the OS setting; the `:not([data-theme="light"])` predicate
+   below makes sure the @media auto-application yields to that. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --neutral-0: #0c1118;
+    --neutral-50: #10161f;
+    --neutral-100: #161d27;
+    --neutral-200: #1f2733;
+    --neutral-300: #2a3340;
+    --neutral-400: #3d4858;
+    --neutral-500: #6b7689;
+    --neutral-600: #8a94a5;
+    --neutral-700: #aab3c2;
+    --neutral-800: #c8cfdb;
+    --neutral-900: #e4e8ef;
+    --neutral-1000: #f3f5f8;
+
+    --sonar-50: #0a3038;
+    --sonar-100: #0d4754;
+    --sonar-300: #2e8a9c;
+    --sonar-500: #3eb1c3;
+    --sonar-700: #7fcddb;
+    --sonar-900: #c5e6ed;
+
+    --color-success: #5cb38f;
+    --color-warning: #e0a957;
+    --color-danger: #e07d76;
+    --color-info: #5cc0d1;
+
+    --surface-shallow: #0c1118;
+    --surface-card: #10161f;
+    --surface-deep: #161d27;
+    --surface-translucent: rgba(16, 22, 31, 0.72);
+
+    --border-subtle: #1a212c;
+    --border-default: #222b38;
+    --border-strong: #2c3645;
+
+    --text-primary: #e4e8ef;
+    --text-secondary: #aab3c2;
+    --text-tertiary: #8a94a5;
+    --text-on-accent: #06181d;
+
+    --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.35);
+    --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.4), 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-md: 0 6px 16px rgba(0, 0, 0, 0.45), 0 2px 4px rgba(0, 0, 0, 0.3);
+    --shadow-lg: 0 18px 40px rgba(0, 0, 0, 0.55), 0 6px 12px rgba(0, 0, 0, 0.35);
+  }
 }
 
 [data-theme="dark"] {
@@ -285,4 +363,28 @@ body {
 .mono {
   font-family: var(--font-mono);
   font-size: 13px;
+}
+
+/* SonarCanvas opacity — mirrors design-system/showcase.html lines
+   444-445 (the global #sonarCanvas rule). Light theme sits at 0.42,
+   dark at 0.55. The component sets these as a class instead of an
+   inline style so the dark-theme variant tracks the data attribute
+   on <html> reactively, matching how the rest of the design system
+   handles theme switches. */
+.sonar-canvas {
+  opacity: 0.42;
+}
+[data-theme="dark"] .sonar-canvas {
+  opacity: 0.55;
+}
+
+/* Spinner rotation — mirrors design-system/showcase.html line 222.
+   Used by the loading state of the login submit button. The
+   showcase nests three rings driven by this single keyframe at
+   different durations and directions; the keyframe itself is
+   trivial. */
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
