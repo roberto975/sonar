@@ -48,7 +48,7 @@
  * design-system value. Tracked in TODO.md.
  */
 
-import { useActionState, useEffect, useRef } from "react";
+import { Suspense, useActionState, useEffect, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 
 import { useSonar } from "@/components/SonarCanvas";
@@ -75,7 +75,11 @@ const ERROR_MESSAGES: Record<string, string> = {
 
 const INITIAL_STATE: LoginActionState = { status: "idle" };
 
-export default function LoginPage() {
+// Renamed from LoginPage and wrapped below. useSearchParams() and
+// useRouter() bail out of static prerender; Next 15+ requires them
+// under an explicit Suspense boundary so the build can isolate the
+// CSR fallback to this subtree instead of erroring on the route.
+function LoginContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { emitPulse } = useSonar();
@@ -213,5 +217,21 @@ export default function LoginPage() {
         <SubmitButton>Entrar</SubmitButton>
       </form>
     </div>
+  );
+}
+
+/**
+ * Suspense wrapper for `LoginContent`. The left panel (canvas +
+ * wordmark, rendered in `src/app/(auth)/layout.tsx`) sits outside
+ * this boundary and keeps animating during the brief client
+ * hydration, so `fallback={null}` only blanks the form column for
+ * a few frames — a skeleton would add complexity without visible
+ * benefit on a login surface that hydrates in <200ms.
+ */
+export default function LoginPage() {
+  return (
+    <Suspense fallback={null}>
+      <LoginContent />
+    </Suspense>
   );
 }
