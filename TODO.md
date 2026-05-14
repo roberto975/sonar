@@ -194,32 +194,62 @@ Antes de Sprint 3 (Etapa C / submissão anônima), test runner DEVE
 estar no lugar — testes do worker de shuffle são listados como
 entrega obrigatória do sprint.
 
-### Plano B para Credentials + `session: { strategy: "database" }` em NextAuth v5
+### Plano B para Credentials + `session: { strategy: "database" }` — APLICADO (13/05/2026)
 
-NextAuth v5 historicamente rejeitou Credentials com database sessions
-("Credentials provider does not support database sessions"). Beta 31
-PODE ter aliviado essa restrição, mas só temos certeza testando em
-runtime. `src/auth.ts` deixa `session: { strategy: "database" }` por
-enquanto.
+Smoke test do `/login` no passo 7 da Sprint 0 confirmou: NextAuth v5
+beta 31 ainda lança `UnsupportedStrategy` pra Credentials + database
+sessions. Plano B aplicado no commit que introduz o `/login` page.
 
-Se quebrar quando `/login` rodar pela primeira vez (passo 7 da
-Sprint 0):
+Mudanças aplicadas:
+1. `src/auth.ts`: `session: { strategy: "jwt", maxAge: 60 * 60 }`.
+2. `src/auth.ts`: `callbacks.jwt` enriquece token com `role`,
+   `companyId`, `isActive` na primeira chamada (post-`authorize`).
+3. `src/auth.ts`: `callbacks.session` projeta token → `session.user`
+   pra que `getCompanyContext()` leia do shape estável.
+4. `src/auth.ts`: `authorize()` retorna o user completo
+   (`id`, `email`, `role`, `companyId`, `isActive`), não mais o
+   `{ id, email }` mínimo — JWT mode precisa de tudo no primeiro
+   shot porque não há adapter hydration depois.
+5. `src/lib/auth/context.ts`: augmentations adicionadas pra `User`
+   (na minha decisão anterior, eu não tinha augmentado — JWT força
+   a mão porque `authorize` retorna esse shape agora) e pra `JWT`.
+6. `src/auth.ts`: comentário no adapter override marca a função
+   como standby (`find_session_user` da M0009 fica viva mas não é
+   chamada — espera o flip de volta pra `database`).
+7. CLAUDE.md §3, docs/ANONYMITY.md §3.8.1, este TODO atualizados.
 
-1. Trocar pra `session: { strategy: "jwt" }` em `src/auth.ts`.
-2. Callback `jwt`: enriquecer o token com `userId`, `role`,
-   `companyId` lidos do retorno do `authorize()` (que vem do
-   `find_user_for_login`).
-3. Callback `session`: copiar esses campos do token pro
-   `session.user`, pra que `getCompanyContext()` (passo 4) consiga
-   ler diretamente sem ida ao banco.
-4. Setar `jwt.maxAge: 60 * 60` (1h). Perde revogação instantânea
-   (não dá pra `DELETE FROM sessions WHERE user_id = X` invalidar
-   imediatamente), mas o TTL curto limita o blast radius.
-   Logout no app remove o cookie no cliente; a sessão persiste no
-   token até expirar.
-5. Atualizar CLAUDE.md §3 (stack) refletindo a estratégia adotada.
+Trade-off honesto: revogação não é instantânea — user desativado
+mantém token válido até `maxAge` (1h) expirar. Mitigação aceita pelo
+threat model atual (funcionários, não público geral). Ver entrada
+seguinte ("Migrar pra database session...") sobre quando reverter.
 
-Vai estourar no passo 7 se quebrar; Plano B preparado.
+### Migrar pra database session quando Auth.js v5 stable sair
+
+A infraestrutura pra database sessions já está pronta — só não está
+ativa enquanto o Plano B acima durar. Quando o v5 stable resolver a
+restrição de `UnsupportedStrategy` (ou se decidirmos investir no
+workaround de JWT-com-sessão-fake-em-DB, que rejeitamos por ora):
+
+1. `src/auth.ts`: trocar `session: { strategy: "jwt", maxAge: 60 * 60 }`
+   por `session: { strategy: "database" }`.
+2. `src/auth.ts`: remover (ou manter inertes) os callbacks `jwt` e
+   `session` — em `database` mode o adapter override hidrata via
+   `find_session_user` e o callback `session` recebe o `user`
+   correto direto do adapter. Não precisa de cópia token→session.
+3. `src/auth.ts`: opcional — `authorize()` pode voltar a retornar
+   só `{ id, email }`; o adapter re-le os campos extras.
+4. `src/lib/auth/context.ts`: o augmentation de JWT vira inútil
+   mas inofensivo; pode remover ou manter como infra dormente.
+5. CLAUDE.md §3 e ANONYMITY.md §3.8.1: reverter notas de standby.
+
+Ganhos da migração: revogação instantânea via `DELETE FROM sessions
+WHERE user_id = ...`, e `getSessionAndUser` via M0009 que já é
+auditada e testada (`db:check` 4z/4aa). A `find_session_user` é
+basicamente "se sente em casa esperando o convite".
+
+Não é prioridade — JWT funciona pro V1. Quando o stable sair, vale
+ver se o resolve veio com mudanças de API; caso sim, atualizar o
+plano aqui.
 
 ### Adapter Auth.js + RLS em `users` — endereçado em M0009
 
@@ -246,27 +276,112 @@ arquitetural: hoje são DUAS funções `SECURITY DEFINER`. Uma terceira
 aparecer exige discussão arquitetural explícita
 (CLAUDE.md §7, atualizada no mesmo commit da M0009).
 
-### Middleware roda em Node runtime — revisitar quando/se migrar pra JWT
+### Proxy roda em Node runtime — constraint do import chain
 
-`src/middleware.ts` declara `export const runtime = "nodejs"`. Razão:
-o `auth()` no middleware resolve a sessão chamando
-`adapter.getSessionAndUser`, que vai por `dbPublic`. `src/db/index.ts`
-importa `ws` (Node-only) pra polyfillar o WebSocket do Neon
-serverless Pool — esse import não bunda em Edge runtime.
+`src/proxy.ts` (renomeado de `middleware.ts` no Next.js 16) roda em
+Node.js por padrão. O Next 16 não aceita `runtime` config em
+arquivos `proxy.ts` — Node é o único runtime aceito automaticamente,
+então o `export const runtime = "nodejs"` que existia em Next 15
+foi removido no commit do passo 5 da Sprint 0.
+
+A constraint subjacente persiste: o `auth()` no proxy precisa
+importar `@/auth`, que importa `@/db`, que faz `import ws from "ws"`
+pra polyfillar o WebSocket do Neon serverless Pool — `ws` é
+Node-only e não bunda em Edge. Mesmo que o Next 16 aceitasse Edge
+runtime em proxies, este projeto não poderia usar sem antes
+restruturar o import chain.
 
 Trade-off aceito: cold start mais pesado e perda de geo-distribuição
-do middleware. Pra um SaaS B2B com tráfego previsível como o Sonar,
-isso é irrelevante; pra um produto público de alto volume seria caro.
+do proxy. Pra um SaaS B2B com tráfego previsível como o Sonar, isso
+é irrelevante; pra um produto público de alto volume seria caro.
 
 Quando revisitar: se migrarmos pra JWT session strategy (entrada
-"Plano B para Credentials + database session" acima), o adapter call
-desaparece, a dependência de WS some, e este arquivo pode voltar a
-rodar em Edge (default). Custo de revisitar: 1 linha removida +
-re-deploy.
+"Plano B" aplicada em 13/05/2026), o adapter call do `auth()`
+desaparece — mas o IMPORT chain via `@/db` continua eager, então
+mesmo em JWT o `ws` ainda é puxado. Pra desbloquear Edge, precisa
+de uma de duas mudanças: (a) lazy-load do `@/db` no `@/auth` (split
+em path proxy vs path data); (b) usar o driver HTTP do Neon em vez
+do Pool WebSocket nas rotas que o proxy toca.
 
 Não é dívida prioritária — funciona como está. Anota só pra não
-esquecer que a escolha de runtime é consequência da escolha de
-session strategy, não preferência independente.
+esquecer que a escolha de runtime é consequência do shape do import
+chain, não preferência independente.
+
+### Sprint 1: toggle de tema persistente via cookie
+
+Login atual só detecta tema do SO via `@media (prefers-color-scheme:
+dark)` em `src/app/globals.css`. Não há toggle visual, não há
+persistência. Cliente que prefere light em SO dark (ou vice-versa)
+fica preso no que o SO diz.
+
+Quando construirmos a nav real do sistema na Sprint 1:
+
+- Adicionar toggle visual no top-right do nav. Referência:
+  `design-system/showcase.html` `.theme-toggle` (linhas 169-171),
+  com o `.pulse` em sonar-500 que dispara `tpulse` (animation 700ms,
+  `--ease-pulse`) no clique.
+- Persistir preferência via cookie `sonar-theme` (`light` / `dark`).
+  **Não usar localStorage** — gera flash de tema errado no SSR
+  porque só está disponível após hidratação. Server lê o cookie via
+  `cookies()` de `next/headers` e aplica `data-theme="light"` ou
+  `data-theme="dark"` no `<html>` antes do HTML sair, sem flash.
+- Primeira visita (sem cookie): `prefers-color-scheme` é o default.
+  Toggle escreve o cookie; visitas subsequentes usam o cookie.
+- O predicate `:root:not([data-theme="light"])` na @media existente
+  no globals.css garante que o cookie/data-theme sempre vence o
+  OS-level preference. Conferir que ainda funciona quando o cookie
+  for adicionado.
+
+### Ampliar `@theme inline` em globals.css pra cobrir tipografia
+
+Hoje o bloco `@theme inline` do Tailwind v4 em `src/app/globals.css`
+expõe colors, surfaces, borders, text-colors, radii, shadows e
+easings — mas **não** os tokens de tipografia (`--text-xs`,
+`--text-sm`, `--text-base`, `--text-lg`, etc.). Consequência:
+classes Tailwind `text-sm` / `text-base` usam os defaults do
+framework (14px / 16px), que **não batem** com nossos tokens
+(13px / 15px).
+
+A tela `/login` (Sprint 0 passo 7) resolve isso com
+`style={{ fontSize: "var(--text-*)" }}` inline — funciona, mas é
+verboso e força um header explicativo em cada arquivo que usa o
+padrão.
+
+Solução: adicionar `--text-xs: var(--text-xs)` (e família) ao
+bloco `@theme inline`, permitindo `<input className="text-base">`
+sem drift. Custo: ~10 linhas. Benefício: elimina o `style={}`
+inline em casos de tipografia e o header explicativo associado.
+
+Quando aplicar: na próxima vez que uma tela nova for criada com
+tipografia tokenizada, ou como passo isolado de polish. Migração
+das telas existentes é busca-e-substitui simples.
+
+---
+
+## Pendências de deploy
+
+Itens que **devem** ser feitos antes do primeiro deploy produtivo
+no Vercel. Diferente das dívidas técnicas acima, estes são bloqueios
+de lançamento — não podem ser empurrados pra V1.1.
+
+### `AUTH_SECRET` no Vercel project environment variables
+
+Antes do primeiro deploy, configurar `AUTH_SECRET` nas environment
+variables do projeto `sonar` no Vercel. **Gerar fresh** com
+`openssl rand -hex 32` no console local — **nunca reutilizar** o
+valor de `.env.local` (esse vive na máquina do Roberto e tem
+audiência diferente).
+
+Razão da geração separada: o secret assina e verifica o cookie de
+sessão do Auth.js. Compartilhar entre dev e prod significa que
+sessões geradas em dev seriam válidas em prod (e vice-versa) — bom
+no laboratório, péssimo em qualquer modelo de ameaça realista.
+
+Quando rotacionar o secret em produção: invalida todas as sessões
+ativas instantaneamente — comportamento intencional pra resposta a
+incidentes (key compromise, employee offboarding em massa).
+
+Documentado também em `.env.example` (seção Auth.js v5).
 
 ---
 

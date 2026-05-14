@@ -268,6 +268,13 @@ Contrato com a app (espelha M0007 e está documentado no `COMMENT ON FUNCTION`):
 
 Implementação cliente: `src/auth.ts` substitui o `DrizzleAdapter` padrão por um wrapper que delega tudo pro adapter original **exceto** `getSessionAndUser`, que é redirecionado pra `find_session_user`. Outros métodos do adapter (`getUserByEmail`, `getUserByAccount`) continuam batendo em `dbPublic` direto; em V1 não são exercitados (sem OAuth, sem email verification), e se algum fluxo inesperado os invocar a RLS bloqueia e a falha fica loud — sinal pra decidir, não silêncio que vaza.
 
+**Status atual em V1: standby.** O NextAuth v5 beta 31 rejeita a combinação `Credentials provider + session.strategy = "database"` com `UnsupportedStrategy` (descoberto no smoke test do passo 7 da Sprint 0, 13/05/2026). Em vez de implementar o workaround de "JWT-com-sessão-fake-em-DB" — que dobra o código de auth e adiciona uma camada de indireção que enfraquece a auditabilidade —, optamos pelo Plano B documentado no `TODO.md`: `session.strategy = "jwt"` com `maxAge = 1h`. O token assinado carrega `userId`, `role`, `companyId`, `isActive`; `getCompanyContext()` lê desse shape sem precisar de query por request.
+
+Consequências pra esta seção:
+- `find_session_user` **continua criada e versionada** no banco (M0009 não é removida) e o adapter override em `src/auth.ts` **continua no código**. Os dois ficam dormentes — esperam o dia em que o flip de `"jwt"` → `"database"` no `session` config seja tudo que precisa pra ativá-los.
+- A "segunda porta `SECURITY DEFINER`" descrita acima é **infraestrutura pronta**, não código morto. Auditor que veja ela hoje, sem chamada associada, deve ler esta nota e o `TODO.md` (entradas "Plano B para Credentials + database session" + "Migrar pra database session quando Auth.js v5 stable sair").
+- Trade-off honesto: enquanto estivermos em JWT, **revogação não é instantânea**. Um user desativado mantém token válido até o `maxAge` (1h) expirar. Mitigação aceita pelo modelo de ameaça atual (funcionários, não público geral); um ataque de "user demitido continua entrando" tem janela de no máximo 1h. Em produção real, monitorar se 1h é tolerável conforme tráfego — se não for, reduzir `maxAge` ou implementar lista de revogação custom no JWT callback.
+
 **Timing-side-channel em login**
 
 Quando o email não existe, retornar mais rápido que "email existe + senha errada" vaza a informação "este email é cadastrado" — vetor clássico de enumeração de usuários. A defesa do Sonar é estrutural, em duas camadas que se reforçam:

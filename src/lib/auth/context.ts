@@ -132,12 +132,12 @@ export async function getCompanyContext(): Promise<CompanyContext> {
  *
  * On suspension we `redirect()` to `/login?error=company_suspended`
  * instead of throwing. The reason flag is consumed by the /login
- * page (passo 7) and shown to the user as "Company suspended.
- * Contact Serraggio support." This mirrors the middleware's
- * redirect-with-reason pattern for `user_inactive` so the UX is
- * consistent across both checks. (`invalid_credentials` stays
- * generic per the M0007 contract — that path has its own
- * indistinguishability requirement.)
+ * page (passo 7) and shown to the user as "Acesso administrativo
+ * suspenso. Entre em contato com o suporte do sistema." This
+ * mirrors the proxy's redirect-with-reason pattern for
+ * `user_inactive` so the UX is consistent across both checks.
+ * (`invalid_credentials` stays generic per the M0007 contract —
+ * that path has its own indistinguishability requirement.)
  */
 export async function assertCompanyActive(
   ctx: CompanyContext,
@@ -187,14 +187,21 @@ export async function assertCanAddUser(_companyId: string): Promise<void> {
  * if any of them are ever missing at runtime, that is a contract
  * violation and `getCompanyContext()` surfaces it as a thrown error.
  *
- * Side note on `User` (the type returned from `authorize()`): we
- * intentionally do NOT augment that interface. `authorize()`
- * returns the minimum `{ id, email }` needed to identify the row;
- * the adapter hydrates the rest. Forcing role/companyId/isActive
- * onto `User` would require returning them from `authorize()` for
- * no benefit (the adapter just overwrites them on the next read).
+ * Note on `User`: under JWT session strategy (the Plan B path active
+ * in V1), `authorize()` MUST return role/companyId/isActive because
+ * the JWT callback consumes them directly — no adapter hydration
+ * happens between authorize() and the token. Augmenting `User` here
+ * makes that return type-safe without an inline cast. Under the
+ * future `database` session strategy the fields are duplicative
+ * (the adapter override re-reads them via find_session_user), but
+ * harmless — the augmentation costs nothing at runtime.
  */
 declare module "next-auth" {
+  interface User {
+    role: UserRole;
+    companyId: string | null;
+    isActive: boolean;
+  }
   interface Session {
     user: {
       id: string;
@@ -210,6 +217,28 @@ declare module "next-auth" {
 
 declare module "next-auth/adapters" {
   interface AdapterUser {
+    role: UserRole;
+    companyId: string | null;
+    isActive: boolean;
+  }
+}
+
+/**
+ * JWT augmentation — required under `session: { strategy: "jwt" }`
+ * (Plan B in V1). The `jwt()` callback in src/auth.ts copies
+ * authorize()'s return onto the token; the `session()` callback
+ * projects the token back onto `session.user`. Without this
+ * augmentation those reads/writes would either need inline casts
+ * or accept `any`.
+ *
+ * The augmentation targets `@auth/core/jwt` (the source module)
+ * rather than `next-auth/jwt` (which is a thin re-export); doing
+ * it at the source makes both import paths see the augmented
+ * shape. `sub` is the standard JWT subject claim (the user id) and
+ * lives on the base `JWT` interface there — not re-declared here.
+ */
+declare module "@auth/core/jwt" {
+  interface JWT {
     role: UserRole;
     companyId: string | null;
     isActive: boolean;

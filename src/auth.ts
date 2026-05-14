@@ -102,20 +102,25 @@ type FindSessionUserRow = {
 /**
  * Drizzle adapter with `getSessionAndUser` overridden to call the
  * `find_session_user` SECURITY DEFINER function (M0009). All other
- * adapter methods retain the default implementation, which uses
- * `dbPublic` directly. Methods that read `users` (e.g.,
- * `getUserByEmail`, `getUserByAccount`) are not exercised in V1 — no
- * OAuth, no email verification flows reach them. If some future
- * code path invokes one of those unexpectedly, RLS on `users`
- * blocks it and the failure is loud rather than silent.
+ * adapter methods retain the default implementation.
  *
- * Why this override exists: `getSessionAndUser` runs on EVERY
- * authenticated request to resolve the session cookie, BEFORE the
- * app has any tenant context to set on session variables. Without
- * the SECURITY DEFINER bypass, RLS returns zero rows and
- * middleware/layouts silently treat every request as anonymous.
- * Full rationale in docs/ANONYMITY.md §3.8.1, subsection
- * "Hidratação de sessão: segunda porta SECURITY DEFINER".
+ * STANDBY in V1: the session strategy below is `jwt`, not `database`,
+ * because NextAuth v5 beta 31 throws `UnsupportedStrategy` for
+ * Credentials + database sessions (smoke-tested 13/05/2026, see
+ * TODO.md). With JWT, NextAuth never calls `getSessionAndUser` —
+ * session data lives in the signed cookie, not in the `sessions`
+ * table. The override is kept in place anyway, ready to activate the
+ * moment we flip `session.strategy` back to `"database"` (when the
+ * v5 stable release lifts the restriction, or earlier if we decide
+ * to invest in the custom-session workaround).
+ *
+ * Why the override exists at all: when `database` strategy IS used,
+ * `getSessionAndUser` runs on EVERY authenticated request to resolve
+ * the session cookie, BEFORE the app has any tenant context to set
+ * on the session variables. Without the SECURITY DEFINER bypass, RLS
+ * returns zero rows and proxy/layouts silently treat every request
+ * as anonymous. Full rationale in docs/ANONYMITY.md §3.8.1,
+ * subsection "Hidratação de sessão: segunda porta SECURITY DEFINER".
  */
 const sonarAdapter: Adapter = (() => {
   const base = DrizzleAdapter(dbPublic, {
@@ -165,11 +170,50 @@ const sonarAdapter: Adapter = (() => {
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   adapter: sonarAdapter,
-  session: { strategy: "database" },
+  // JWT strategy as Plan B: Credentials + database sessions throws
+  // UnsupportedStrategy in v5 beta 31 (smoke-tested 13/05/2026).
+  // Trade-off: revocation is not instantaneous — a deactivated user
+  // keeps a valid token until `maxAge` elapses. The 1h ceiling
+  // bounds that window to a value acceptable for V1 (employees, not
+  // public users); a forced logout via session sweep is therefore
+  // unnecessary in the current threat model. When the upstream
+  // restriction lifts, flip `strategy` back to `"database"` and the
+  // adapter override above takes over without further code changes.
+  session: { strategy: "jwt", maxAge: 60 * 60 },
   pages: { signIn: "/login" },
   // Trust the Host header behind Vercel's proxy. Without this NextAuth
   // can reject the request host in production.
   trustHost: true,
+  callbacks: {
+    // `user` is populated only on the first call (right after
+    // authorize() returns). On subsequent requests `user` is
+    // undefined and `token` carries the values we copy here. The
+    // module augmentation in src/lib/auth/context.ts (declare module
+    // "next-auth/jwt") makes these fields typed on `token`.
+    async jwt({ token, user }) {
+      if (user) {
+        token.role = user.role;
+        token.companyId = user.companyId;
+        token.isActive = user.isActive;
+      }
+      return token;
+    },
+    // Project the token onto `session.user` so the rest of the app
+    // (getCompanyContext, proxy, layouts) reads from a stable shape
+    // regardless of whether we are on JWT today or database sessions
+    // tomorrow. `token.sub` is the standard JWT subject claim, set
+    // by NextAuth to the user id — guaranteed at runtime; `!` is the
+    // type-level acknowledgement.
+    async session({ session, token }) {
+      if (session.user) {
+        session.user.id = token.sub!;
+        session.user.role = token.role;
+        session.user.companyId = token.companyId;
+        session.user.isActive = token.isActive;
+      }
+      return session;
+    },
+  },
   providers: [
     Credentials({
       credentials: {
@@ -242,12 +286,23 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           companyId: row.company_id,
         });
 
-        // Database session strategy + adapter: NextAuth identifies
-        // the user by `id` and hydrates the rest via the adapter on
-        // subsequent requests. Only the identifying fields go here.
+        // JWT strategy: this object is what jwt() receives as `user`
+        // on the first callback invocation. We need role / companyId
+        // / isActive on the token from here forward, so authorize
+        // returns the full hydrated shape. Under database strategy
+        // (the standby path), the adapter would re-read these fields
+        // on every request via find_session_user — but in JWT mode
+        // the cookie is the only source. `isActive: true` is hard-
+        // coded because we already failed-closed above on
+        // !row.user_is_active; reaching here implies an active user
+        // at login time. Mid-session deactivation is bounded by
+        // `session.maxAge` (1h) — see the config below.
         return {
           id: row.id,
           email,
+          role: row.role,
+          companyId: row.company_id,
+          isActive: true,
         };
       },
     }),

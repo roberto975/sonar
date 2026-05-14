@@ -69,7 +69,7 @@ Reutilizando o que já domino bem (SharpStack):
 - **Framework**: Next.js 16.2.6 (App Router)
 - **Linguagem**: TypeScript estrito
 - **Estilo**: Tailwind CSS + tokens do design system definidos em `globals.css`
-- **Auth**: Auth.js (NextAuth v5) com **provider de credenciais** (login + senha — sem magic link, decisão da diretoria)
+- **Auth**: Auth.js (NextAuth v5) com **provider de credenciais** (login + senha — sem magic link, decisão da diretoria). Session strategy é **JWT com `maxAge = 1h`** como Plano B até o v5 stable resolver a limitação `UnsupportedStrategy` de Credentials + database sessions (TODO.md). A função `find_session_user` (M0009) e o adapter override em `src/auth.ts` ficam em standby — a migração de volta pra database é flip de uma flag.
 - **Banco**: PostgreSQL no Neon
 - **ORM**: Drizzle ORM
 - **Isolamento multi-tenant**: helper `getCompanyContext()` em `src/lib/auth/context.ts` (camada de aplicação) + Row-Level Security no Postgres (`SET app.current_company_id` por conexão). Ver `ANONYMITY.md` §3.8.
@@ -166,7 +166,7 @@ Estas afetam arquitetura. Quando uma surgir como bloqueio, levanta na conversa a
 - Server Components por padrão. `'use client'` só quando necessário (interatividade, hooks).
 - Server Actions pra mutações simples; rotas API pra integrações externas (webhooks, cron).
 - Não usar `<form>` HTML em artifacts ou em telas que façam mutação JSON — usar handlers explícitos.
-- O `src/middleware.ts` cobre **apenas rotas de página**. Rotas `/api/*` são deliberadamente excluídas do matcher e validam sessão **internamente** via `await auth()` no início de cada handler que precisa de autenticação. Razão: APIs frequentemente têm necessidades de validação custom (webhooks com assinatura, integrações com tokens próprios, endpoints com autenticação opcional) que um middleware genérico não consegue expressar uniformemente sem virar uma árvore de exceções. Manter a validação local também deixa cada handler legível isoladamente — quem audita uma rota não precisa cruzar com o middleware pra entender o que ela aceita.
+- O `src/proxy.ts` cobre **apenas rotas de página**. Rotas `/api/*` são deliberadamente excluídas do matcher e validam sessão **internamente** via `await auth()` no início de cada handler que precisa de autenticação. Razão: APIs frequentemente têm necessidades de validação custom (webhooks com assinatura, integrações com tokens próprios, endpoints com autenticação opcional) que um proxy genérico não consegue expressar uniformemente sem virar uma árvore de exceções. Manter a validação local também deixa cada handler legível isoladamente — quem audita uma rota não precisa cruzar com o `proxy.ts` pra entender o que ela aceita. (Next.js 16 renomeou a convenção de `middleware.ts` pra `proxy.ts` pra desambiguar do middleware estilo Express; é o mesmo conceito.)
 
 ### Estilo
 - Tailwind v4 com tokens do design system mapeados via `@theme inline` em `globals.css`. **Nunca** valores hardcoded.
@@ -197,6 +197,23 @@ Estas afetam arquitetura. Quando uma surgir como bloqueio, levanta na conversa a
 - Logger central em `src/lib/logger.ts` que **filtra automaticamente** rotas sensíveis.
 - Em rotas de submissão de resposta: log apenas `{ event: "response_submitted", cycle_id, evaluatee_role }` — nunca evaluator_id ou conteúdo.
 - Em rotas admin: log normal, mas nunca incluindo respostas individuais.
+
+### Credenciais e segredos
+Geração de credenciais (passwords, secrets, tokens, chaves API) é **responsabilidade exclusiva do Roberto**, executada localmente no terminal dele. Claude Code **nunca** gera, exibe, repete ou armazena credenciais reais em respostas do chat. Mesmo em desenvolvimento. Mesmo "só pra colar". Mesmo se Roberto pedir.
+
+Razão: o chat é um transcript persistente — logado, armazenado, potencialmente exposto a terceiros (suporte, debugging, compliance). Uma credencial que aparece no chat já vazou, independente de ser dev ou produção. O padrão é o que importa; relaxar em dev cria hábito que reaparece em prod.
+
+Quando uma credencial precisa ser configurada, o procedimento correto é:
+
+1. Claude Code documenta no `.env.example` com placeholder e instruções de geração (ex.: `<run: openssl rand -hex 32>`).
+2. Roberto executa o comando no próprio terminal.
+3. Roberto cola o resultado em `.env.local` sem mostrar no chat.
+
+Esta regra vale também pra credenciais já existentes — Claude Code nunca lê `.env.local`, nunca pede pro Roberto colar o valor "só pra confirmar", nunca eco em mensagem. Se uma rota precisa testar conectividade, a verificação acontece via comando que **não imprime** o segredo (`db:check` faz exatamente isso — conecta usando `DATABASE_URL` mas só reporta sucesso/falha).
+
+Incidentes anteriores:
+- 12/05/2026 — senha do `sonar_app` vazou em stderr durante setup do papel; documentado em commit `441aa65`.
+- 13/05/2026 — `AUTH_SECRET` gerado e exibido no chat durante passo 7 da Sprint 0; esta regra foi formalizada em resposta.
 
 ### Commits
 - Mensagens claras em inglês (convenção comum), formato: `feat:`, `fix:`, `chore:`, `docs:`, `refactor:`, `test:`.
