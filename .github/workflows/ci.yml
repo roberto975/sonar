@@ -1,0 +1,65 @@
+name: CI
+
+# Runs on every push to main and every PR targeting main. Three
+# jobs in parallel (lint / typecheck / build) so the slowest job
+# is the floor for total feedback time, not the sum.
+#
+# Intentionally NOT in here yet:
+#   - db:check — would need a CI-dedicated Neon branch separate
+#     from production, tracked in TODO.md. The single-branch
+#     setup means a CI db:check would either skip RLS verification
+#     or touch the production-adjacent schema; neither is OK.
+#   - Tests — no test suite yet. When vitest lands in Sprint 2,
+#     add a `test` job here.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: npm ci
+      - run: npm run lint
+
+  typecheck:
+    name: TypeCheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: npm ci
+      - run: npx tsc --noEmit
+
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: npm ci
+      # The build never executes a query or signs a token — it just
+      # needs both vars to exist so the auth/db modules can be
+      # imported without throwing at module-load time. The placeholders
+      # are deliberately useless: a malformed connection string and a
+      # non-secret marker. Real values come from Vercel's project
+      # environment at deploy time, never from this workflow.
+      - run: npm run build
+        env:
+          AUTH_SECRET: build-time-placeholder-not-a-real-secret
+          DATABASE_URL: postgresql://placeholder:placeholder@localhost/placeholder

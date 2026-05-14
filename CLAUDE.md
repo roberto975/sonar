@@ -231,6 +231,14 @@ Este projeto é open source. O código será lido por funcionários céticos, cl
 - **Tipos exportados de forma central**: tipos de domínio em `src/lib/types.ts` ou inferidos do Drizzle schema. Evita duplicação e divergência.
 - **Funções puras quando possível**: lógica de negócio (cálculo de agregação, regra de agrupamento de classes, validação de mínimo) em funções puras, testáveis isoladamente, sem side effects.
 
+### CI
+
+GitHub Actions roda em push/PR pra `main`: `lint`, `typecheck`, `build` em paralelo. Workflow em `.github/workflows/ci.yml`. Sem secrets — o job `build` injeta placeholders pra `AUTH_SECRET` e `DATABASE_URL` porque a build do Next não conecta no banco nem assina tokens, só precisa que as vars existam em `process.env` quando os módulos forem importados.
+
+`db:check` fica **fora** por enquanto: o setup atual tem branch única no Neon, então um job de CI tocando essa branch é o mesmo que tocar em produção. Quando separarmos `sonar-prod` de `sonar-dev` (entry em `TODO.md`), adiciona job `db:check` apontando pra uma branch dedicada de CI, com a `DATABASE_URL` correspondente como secret no repositório.
+
+Quando vitest entrar (Sprint 2 do roadmap), adiciona job `test` ao mesmo workflow.
+
 ---
 
 ## 8. Como trabalhar comigo
