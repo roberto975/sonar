@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { Topbar } from "@/components/topbar/Topbar";
 import {
   assertCompanyActive,
   getCompanyContext,
@@ -27,8 +28,9 @@ import {
  * role and tenant — no possible mismatch between argument and the
  * RLS context the query runs under.
  *
- * Chrome is intentionally minimal — Sprint 1 adds the admin
- * sidebar / header layout from the design system showcase.
+ * Chrome: the global `<Topbar />` (Sprint 1). The brand link
+ * inside it resolves to /admin for admin/super_admin from the
+ * session role. Admin sidebar is out of scope (see ROADMAP).
  */
 export default async function AdminLayout({
   children,
@@ -37,5 +39,10 @@ export default async function AdminLayout({
 }) {
   const ctx = await getCompanyContext();
   await assertCompanyActive(ctx);
-  return <>{children}</>;
+  return (
+    <>
+      <Topbar />
+      <main className="flex-1">{children}</main>
+    </>
+  );
 }

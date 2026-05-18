@@ -99,6 +99,7 @@
   --input-py: 9px;                /* showcase .input padding-y */
   --input-px: 12px;               /* showcase .input padding-x */
   --wordmark-fs: 17px;            /* showcase .wordmark (nav context) */
+  --topnav-py: 14px;              /* showcase .topnav-inner padding-y (line 137) */
   /* Hero/login splash wordmark — scales with viewport between mobile
      and desktop. 36px floor keeps it legible on the mobile stack
      (where the identity strip is min-h-[260px]); 56px ceiling caps
@@ -386,5 +387,108 @@ body {
 @keyframes spin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+/* Top bar — mirrors design-system/showcase.html: `.topnav` /
+   `.topnav-inner` (lines 130-137), `.logo-mark` / `.lr` /
+   `logoPulse` (154-162), `.wordmark` (163), `.theme-toggle` /
+   `.pulse` / `tpulse` (167-173). Same additive "mirror, don't
+   approximate" precedent as `.sonar-canvas` and `@keyframes spin`
+   above (CLAUDE.md §9). Colors/radii/easing come from tokens so the
+   bar tracks the data-theme swap; the numeric geometry (28px mark,
+   38px toggle, blur, stroke widths) is the showcase's own spec,
+   copied verbatim. No token block was touched. */
+.topnav {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  background: var(--surface-translucent);
+  backdrop-filter: saturate(140%) blur(14px);
+  -webkit-backdrop-filter: saturate(140%) blur(14px);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.topnav-inner {
+  max-width: 1400px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--topnav-py) var(--space-6);
+}
+
+.logo-mark {
+  width: 28px;
+  height: 28px;
+  color: var(--sonar-500);
+  flex-shrink: 0;
+}
+.logo-mark .lr {
+  animation: logoPulse 4.5s var(--ease-pulse) infinite;
+  transform-origin: center;
+}
+.logo-mark .lr:nth-child(2) {
+  animation-delay: 0.7s;
+}
+.logo-mark .lr:nth-child(3) {
+  animation-delay: 1.4s;
+}
+@keyframes logoPulse {
+  0%,
+  80%,
+  100% {
+    opacity: var(--o, 0.9);
+  }
+  40% {
+    opacity: 1;
+  }
+}
+
+.wordmark {
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  font-size: var(--wordmark-fs);
+}
+
+.theme-toggle {
+  width: 38px;
+  height: 38px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border-default);
+  display: grid;
+  place-items: center;
+  background: var(--surface-card);
+  color: var(--text-primary);
+  cursor: pointer;
+  position: relative;
+  overflow: visible;
+  transition: background var(--duration-fast) var(--ease-out-water);
+}
+.theme-toggle:hover {
+  background: var(--neutral-100);
+}
+.theme-toggle:disabled {
+  cursor: progress;
+}
+.theme-toggle .pulse {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 1.5px solid var(--sonar-500);
+  opacity: 0;
+  pointer-events: none;
+}
+.theme-toggle.pulsing .pulse {
+  animation: tpulse 700ms var(--ease-pulse);
+}
+@keyframes tpulse {
+  0% {
+    transform: scale(0.6);
+    opacity: 0.8;
+  }
+  100% {
+    transform: scale(2);
+    opacity: 0;
   }
 }

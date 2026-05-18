@@ -1,5 +1,8 @@
 import type { Metadata } from "next";
 import { Inter, JetBrains_Mono } from "next/font/google";
+
+import { getThemeCookie } from "@/lib/theme/cookie";
+
 import "./globals.css";
 
 const inter = Inter({
@@ -29,14 +32,22 @@ export const metadata: Metadata = {
   description: "Avaliação 360 com anonimato auditável.",
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  // Explicit theme choice from the cookie, applied here so the very
+  // first paint is correct (no flash, no client theme flip). When
+  // absent, the attribute is omitted entirely and globals.css lets
+  // `@media (prefers-color-scheme)` resolve the theme from the OS —
+  // see globals.css lines 110-122 and src/lib/theme/cookie.ts.
+  const theme = await getThemeCookie();
+
   return (
     <html
       lang="pt-BR"
+      data-theme={theme ?? undefined}
       className={`${inter.variable} ${jetbrainsMono.variable} h-full antialiased`}
       // Browser extensions (e.g., color/design tools like Briggs)
       // inject attributes on <html> after the server-rendered HTML

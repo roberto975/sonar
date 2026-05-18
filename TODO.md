@@ -17,6 +17,27 @@ Resolver quando virar fricção real: `gh auth login` no terminal do
 Roberto (Claude nunca toca no token) ou um endpoint/badge de status.
 Não bloqueia roadmap.
 
+### Threading `user.name` através do caminho de auth (Sprint 1 dia 2)
+
+M0007 (`find_user_for_login`) retorna `{id, email, role, companyId,
+isActive}` sem `name`. `authorize`/`jwt`/`session` callbacks não
+threadam `name`. Resultado: `session.user.name === undefined`, então
+a top bar (UserMenu) exibe o e-mail.
+
+Trabalho coordenado pra Sprint 1 dia 2 junto da M0011
+(`create_onboarding_token`):
+- Migration nova ou alteração de M0007 pra incluir `name` no
+  `RETURNS TABLE`
+- `authorize()` em `src/auth.ts` inclui `name` no return
+- Module augmentation em `context.ts` cobre `name` em `Session` e
+  `User`
+- JWT e session callbacks copiam `name`
+- `UserMenu` remove o comment `TODO(M0011)` em `Topbar.tsx` e passa
+  `session.user.name`
+- `db:check` ganha asserção sobre `name`
+
+Bundle natural com outras mudanças de SECURITY DEFINER nessa data.
+
 ### Sprint 1 dia 2: completar testes de `consume_onboarding_token`
 
 3 testes adiados da M0010 entram junto com a M0011

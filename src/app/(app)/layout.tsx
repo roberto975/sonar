@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { Topbar } from "@/components/topbar/Topbar";
 import { getCompanyContext } from "@/lib/auth/context";
 
 /**
@@ -20,12 +21,11 @@ import { getCompanyContext } from "@/lib/auth/context";
  * PRODUCT.md §3.8 members keep access to in-flight cycles even when
  * their company is suspended; this layout is the path for that
  * access. The admin layout (src/app/admin/layout.tsx) is where the
- * company-active check lives. Sprint 1 adds the real navigation
- * (header, sidebar) here; for now we render children unwrapped.
+ * company-active check lives.
  *
- * Chrome is intentionally minimal for now — Sprint 1 adds the real
- * navigation (header, sidebar). Returning the children unwrapped
- * keeps the route tree clean until then.
+ * Chrome: the global `<Topbar />` (Sprint 1). Sidebar/breadcrumbs
+ * are out of scope (see ROADMAP). The brand link inside the bar
+ * resolves to /dashboard for members from the session role.
  */
 export default async function AppLayout({
   children,
@@ -33,5 +33,10 @@ export default async function AppLayout({
   children: ReactNode;
 }) {
   await getCompanyContext();
-  return <>{children}</>;
+  return (
+    <>
+      <Topbar />
+      <main className="flex-1">{children}</main>
+    </>
+  );
 }

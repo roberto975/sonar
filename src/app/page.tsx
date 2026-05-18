@@ -4,8 +4,15 @@ import { auth } from "@/auth";
 
 /**
  * Root route is a server-side router, not a rendered page.
- *   - No session       → /login
- *   - Authenticated    → /dashboard
+ *   - No session                 → /login
+ *   - member                     → /dashboard
+ *   - admin | super_admin        → /admin
+ *
+ * Role-aware so admins reaching / directly land on their home
+ * namespace with no extra hop — same role-routing the proxy
+ * enforces (src/proxy.ts rule 3). Here `auth()` runs on a real
+ * request so the session/role is reliably available (unlike inside
+ * loginAction — see the proxy comment).
  *
  * The proxy (src/proxy.ts) already redirects unauthenticated
  * requests to /login for protected routes, but a user reaching
@@ -27,5 +34,9 @@ export default async function RootPage() {
     redirect("/login");
   }
 
-  redirect("/dashboard");
+  if (session.user.role === "member") {
+    redirect("/dashboard");
+  }
+
+  redirect("/admin");
 }

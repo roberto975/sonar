@@ -78,10 +78,29 @@ export default auth((req) => {
     return NextResponse.redirect(loginUrl);
   }
 
-  // 3) Admin-only path namespace. Members navigating to `/admin/*`
-  //    get bounced to `/dashboard` with a reason flag so the
-  //    redirect isn't silently confusing. super_admin and admin
-  //    pass through this branch.
+  // 3) Role-based namespace routing — two symmetric rules:
+  //
+  //    a. member in /admin/* → /dashboard?error=admin_only. The
+  //       reason flag keeps the bounce from being silently
+  //       confusing. super_admin and admin pass through.
+  //
+  //    b. admin|super_admin on EXACTLY /dashboard → /admin. This
+  //       promotes admins who land on /dashboard via the login
+  //       default: loginAction returns "/dashboard" when no
+  //       safeFrom was provided, because the role is not reliably
+  //       known inside the server action (Auth.js v5: signIn does
+  //       not return the role and the freshly-set session cookie is
+  //       not readable by auth() in the same request). The proxy is
+  //       therefore the single source of truth for role-routing —
+  //       the same place rule (a) already lives.
+  //
+  //    Deep-links are preserved by the exact-path check: an admin
+  //    whose session expired on /admin/funcionarios is sent to
+  //    /login?from=/admin/funcionarios by the auth check above;
+  //    after login safeFrom = /admin/funcionarios (not the
+  //    /dashboard default), so it never hits rule (b). The match is
+  //    `=== "/dashboard"` (not startsWith) so any future
+  //    /dashboard/* an admin legitimately deep-links to is honored.
   if (nextUrl.pathname.startsWith("/admin")) {
     if (session.user.role === "member") {
       const dashboardUrl = new URL("/dashboard", nextUrl.origin);
@@ -89,6 +108,13 @@ export default auth((req) => {
       return NextResponse.redirect(dashboardUrl);
     }
     // super_admin and admin pass through.
+  }
+
+  if (
+    nextUrl.pathname === "/dashboard" &&
+    (session.user.role === "admin" || session.user.role === "super_admin")
+  ) {
+    return NextResponse.redirect(new URL("/admin", nextUrl.origin));
   }
 
   // `company.is_active` is intentionally NOT checked here — that
