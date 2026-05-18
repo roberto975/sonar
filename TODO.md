@@ -7,6 +7,26 @@
 
 ## Dívidas técnicas
 
+### Numeração de migrations (Sprint 1)
+
+- **M0011** = `users.onboarding_completed` flag (hoje, Entregável 3).
+- **M0012** = `create_onboarding_token` SECURITY DEFINER (amanhã,
+  Sprint 1 dia 2 — fluxo de e-mail Resend + tela `/onboarding`).
+  Era reservada como M0011 antes; renumerada porque a flag de
+  onboarding entrou primeiro (migrations são sequenciais por data).
+  Os 3 testes adiados de `consume_onboarding_token` (M0010) e o
+  threading de `user.name` entram junto da M0012.
+
+### "Esqueci minha senha" (Sprint 2/3 — pós-onboarding maduro)
+
+Não existe fluxo de reset de senha. Hoje senha real só é definida no
+onboarding (`consume_onboarding_token`). Reset precisa de um token
+análogo ao de onboarding (provável reuso da mesma máquina: token
+hashed + SECURITY DEFINER de consumo). Fazer **depois** do fluxo de
+onboarding estar maduro e em produção — não antes, pra não desenhar
+duas vezes. Não bloqueia MVP (admin pode reenviar onboarding como
+workaround manual nesse meio-tempo).
+
 ### Tooling: `gh` CLI ausente na máquina de dev
 
 `gh` não está instalado/autenticado localmente, então não dá pra
@@ -24,7 +44,7 @@ isActive}` sem `name`. `authorize`/`jwt`/`session` callbacks não
 threadam `name`. Resultado: `session.user.name === undefined`, então
 a top bar (UserMenu) exibe o e-mail.
 
-Trabalho coordenado pra Sprint 1 dia 2 junto da M0011
+Trabalho coordenado pra Sprint 1 dia 2 junto da M0012
 (`create_onboarding_token`):
 - Migration nova ou alteração de M0007 pra incluir `name` no
   `RETURNS TABLE`
@@ -32,7 +52,8 @@ Trabalho coordenado pra Sprint 1 dia 2 junto da M0011
 - Module augmentation em `context.ts` cobre `name` em `Session` e
   `User`
 - JWT e session callbacks copiam `name`
-- `UserMenu` remove o comment `TODO(M0011)` em `Topbar.tsx` e passa
+- `UserMenu` remove o comment `TODO(M0011)` em `Topbar.tsx`
+  (atualizar pra `TODO(M0012)` quando ajustar) e passa
   `session.user.name`
 - `db:check` ganha asserção sobre `name`
 
@@ -40,7 +61,7 @@ Bundle natural com outras mudanças de SECURITY DEFINER nessa data.
 
 ### Sprint 1 dia 2: completar testes de `consume_onboarding_token`
 
-3 testes adiados da M0010 entram junto com a M0011
+3 testes adiados da M0010 entram junto com a M0012
 (`create_onboarding_token`). Fixture criada pela própria
 `create_onboarding_token` (SECURITY DEFINER que cunha o token,
 rodando como owner) — assim o `db:check` continua operando

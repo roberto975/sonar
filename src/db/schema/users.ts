@@ -63,6 +63,15 @@ export const users = pgTable(
     name: text("name").notNull(),
     role: userRoleEnum("role").notNull(),
     isActive: boolean("is_active").notNull().default(true),
+    // false during "pending onboarding": admin created the user with
+    // a server-side provisional password (password_hash stays NOT
+    // NULL by design — see migration 0011); flips to true when the
+    // user sets a real password via consume_onboarding_token (M0010).
+    // Independent of is_active — a pending user is active (holds a
+    // max_users slot, PRODUCT.md §3.9) but not yet onboarded.
+    onboardingCompleted: boolean("onboarding_completed")
+      .notNull()
+      .default(false),
     // Auth.js adapter compat (added in M0008). Both nullable, both
     // unused in V1 — Sonar has no email verification flow and no
     // avatar feature. They exist to satisfy the @auth/drizzle-adapter

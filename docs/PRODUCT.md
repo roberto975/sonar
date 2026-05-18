@@ -274,6 +274,8 @@ Enforcement em duas camadas:
 - **Aplicação**: função `assertCanAddUser(companyId)` chamada nas rotas de criação (cadastro individual + importação CSV).
 - **Banco**: trigger `BEFORE INSERT ON users` valida `count(*) WHERE company_id = NEW.company_id AND is_active = true < companies.max_users`. Bypass apenas para `super_admin`.
 
+Usuários **pendentes de onboarding contam para o `max_users`**. Um member recém-cadastrado pelo admin é criado `is_active = true` (apenas `onboarding_completed = false` até ele escolher a senha — ver M0011), então o trigger acima já o conta e o limite é enforçado **no cadastro**, não só na ativação. Razão: o pendente é um slot reservado — a decisão administrativa de incluir aquela pessoa já foi tomada; tratá-lo como inexistente até o onboarding permitiria estourar o contrato comercial com cadastros em massa que "não contam ainda". É a postura conservadora que protege o contrato Serraggio × cliente. Nenhuma mudança no trigger M0001 — `WHERE is_active = true` já implementa isso.
+
 Quando o cliente solicita aumento, o super_admin atualiza `max_users` e o sistema registra a mudança em `company_changes` (auditoria).
 
 ---

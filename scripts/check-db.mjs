@@ -38,7 +38,7 @@
 /*
  * NOTE: 3 of 4 planned tests for consume_onboarding_token (M0010) are
  * deferred to Sprint 1 day 2 (terça), when create_onboarding_token
- * (M0011) provides the seeding primitive. As of M0010, only
+ * (M0012) provides the seeding primitive. As of M0010, only
  * invalid_token can be exercised without owner-level fixture writes.
  *
  * This is deliberate: db:check operates exclusively as sonar_app with
@@ -47,7 +47,7 @@
  * guarantee. We accept partial coverage on M0010 in exchange for full
  * audit fidelity.
  *
- * Tests pending M0011:
+ * Tests pending M0012:
  * - consume_onboarding_token success (valid token + inactive user →
  *   user activated, token consumed)
  * - consume_onboarding_token rejects expired tokens
@@ -126,6 +126,53 @@ try {
       }
       console.log("set_config round-trip OK:", row.rows[0].value);
       await client.query("ROLLBACK");
+    } finally {
+      client.release();
+    }
+  }
+
+  // 3b. M0011 structural check — users.onboarding_completed.
+  //     information_schema is not RLS-gated and needs no fixture, so
+  //     this is deterministic and environment-independent (unlike a
+  //     "do the bootstrap rows read true" assertion, which would
+  //     couple the test to live data — see the RLS assertions
+  //     principle at the top of this file; the backfill's correctness
+  //     is verified by SQL review of M0011, not by a recurring
+  //     env-coupled check).
+  {
+    const client = await pool.connect();
+    try {
+      const col = await client.query(
+        `SELECT data_type, is_nullable, column_default
+           FROM information_schema.columns
+          WHERE table_schema = 'public'
+            AND table_name = 'users'
+            AND column_name = 'onboarding_completed'`,
+      );
+      if (col.rows.length !== 1) {
+        throw new Error(
+          "M0011: users.onboarding_completed column is missing",
+        );
+      }
+      const { data_type, is_nullable, column_default } = col.rows[0];
+      if (data_type !== "boolean") {
+        throw new Error(
+          `M0011: onboarding_completed data_type=${data_type}, expected boolean`,
+        );
+      }
+      if (is_nullable !== "NO") {
+        throw new Error(
+          `M0011: onboarding_completed is_nullable=${is_nullable}, expected NO`,
+        );
+      }
+      if (!/false/.test(String(column_default))) {
+        throw new Error(
+          `M0011: onboarding_completed default=${column_default}, expected false`,
+        );
+      }
+      console.log(
+        "M0011 onboarding_completed OK: boolean, NOT NULL, default false",
+      );
     } finally {
       client.release();
     }
@@ -210,6 +257,33 @@ try {
       if (superSees.rows[0].n !== 3) {
         throw new Error(
           `super_admin SELECT users (fixture-scoped) returned ${superSees.rows[0].n} (expected 3)`,
+        );
+      }
+
+      // 4c-bis. M0011 behavioral — onboarding_completed defaults to
+      //     false on INSERT (the seed above does not set it) and is
+      //     writable. Fixture-scoped to the seeded ids, so it asserts
+      //     column semantics without coupling to live bootstrap rows.
+      const pendingDefault = await client.query(
+        "SELECT count(*)::int AS n FROM users WHERE id::text = ANY($1) AND onboarding_completed = false",
+        [[A1_ID, A2_ID, B1_ID]],
+      );
+      if (pendingDefault.rows[0].n !== 3) {
+        throw new Error(
+          `M0011: seeded users with onboarding_completed=false (default) = ${pendingDefault.rows[0].n}, expected 3`,
+        );
+      }
+      await client.query(
+        "UPDATE users SET onboarding_completed = true WHERE id::text = $1",
+        [A1_ID],
+      );
+      const completedOne = await client.query(
+        "SELECT count(*)::int AS n FROM users WHERE id::text = ANY($1) AND onboarding_completed = true",
+        [[A1_ID, A2_ID, B1_ID]],
+      );
+      if (completedOne.rows[0].n !== 1) {
+        throw new Error(
+          `M0011: after flipping one fixture, onboarding_completed=true count = ${completedOne.rows[0].n}, expected 1`,
         );
       }
 
@@ -837,7 +911,7 @@ try {
       //        - the return shape is consistent (user_id NULL, not a
       //          missing column).
       //      The three fixture-bearing tests (success / expired /
-      //      already_used) are deferred to M0011 — see header NOTE.
+      //      already_used) are deferred to M0012 — see header NOTE.
       const consumeInvalid = await client.query(
         "SELECT * FROM consume_onboarding_token($1, $2)",
         ["not-a-real-token", "fake-hash"],
@@ -870,6 +944,7 @@ try {
       console.log("RLS isolation OK:");
       console.log("  - fail-closed (no session vars): users/companies/changes/tokens all 0");
       console.log("  - super_admin sees all 3 seeded users + 2 changes");
+      console.log("  - M0011 onboarding_completed defaults false on INSERT, writable (fixture-scoped)");
       console.log("  - admin@A sees 2 users + 1 change (company A only)");
       console.log("  - admin@A INSERT users into B rejected");
       console.log("  - admin@A INSERT into company_changes rejected (no policy)");
@@ -901,7 +976,7 @@ try {
       console.log("  - invalid token returns exactly 1 row (anchored LEFT JOIN — F4 fix)");
       console.log("  - success=false, error_reason='invalid_token', user_id=null (consistent shape)");
       console.log("  - sonar_app can EXECUTE the SECURITY DEFINER (M0010 GRANT works)");
-      console.log("  - success/expired/already_used deferred to M0011 (need create_onboarding_token fixture)");
+      console.log("  - success/expired/already_used deferred to M0012 (need create_onboarding_token fixture)");
     } finally {
       client.release();
     }
