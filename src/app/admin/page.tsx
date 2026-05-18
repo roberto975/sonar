@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import { auth } from "@/auth";
 import { getCompanyContext } from "@/lib/auth/context";
 
@@ -46,22 +48,33 @@ export default async function AdminHomePage() {
         </h2>
         <ul className="mt-4 flex flex-col gap-3">
           {[
-            "Funcionários",
-            "Perguntas e seções",
-            "Templates",
-          ].map((label) => (
+            { label: "Funcionários", href: "/admin/funcionarios" },
+            { label: "Perguntas e seções" },
+            { label: "Templates" },
+          ].map(({ label, href }) => (
             <li
               key={label}
               className="flex items-center justify-between border-b border-border-subtle pb-3 last:border-0 last:pb-0 text-text-secondary"
               style={{ fontSize: "var(--text-sm)" }}
             >
-              <span className="text-text-primary">{label}</span>
-              <span
-                className="rounded-[var(--radius-sm)] bg-surface-shallow px-2 py-1 text-text-tertiary"
-                style={{ fontSize: "var(--text-xs)" }}
-              >
-                em construção
-              </span>
+              {href ? (
+                <Link
+                  href={href}
+                  className="text-sonar-500 underline-offset-2 hover:underline"
+                >
+                  {label}
+                </Link>
+              ) : (
+                <span className="text-text-primary">{label}</span>
+              )}
+              {!href && (
+                <span
+                  className="rounded-[var(--radius-sm)] bg-surface-shallow px-2 py-1 text-text-tertiary"
+                  style={{ fontSize: "var(--text-xs)" }}
+                >
+                  em construção
+                </span>
+              )}
             </li>
           ))}
         </ul>

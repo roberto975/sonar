@@ -27,6 +27,25 @@ onboarding estar maduro e em produção — não antes, pra não desenhar
 duas vezes. Não bloqueia MVP (admin pode reenviar onboarding como
 workaround manual nesse meio-tempo).
 
+### Funcionários CRUD — melhorias deferidas (Sprint 4+)
+
+Levantadas no Gate 3A do Entregável 3, nenhuma bloqueia o MVP:
+
+- **Índice em `users.company_id`.** `listMembers` filtra por
+  `company_id` (sempre, explícito p/ super_admin). Sem índice hoje;
+  volume V1 é trivial, mas adicionar índice quando o número de
+  funcionários por empresa crescer. Migration simples quando
+  justificar.
+- **Persistir empresa selecionada do super_admin via cookie.** Hoje
+  o default do filtro é "primeira empresa por nome", que muda
+  inesperadamente quando uma 2ª empresa entra. UX melhor: lembrar a
+  escolha por super_admin (cookie). Comment `TODO` em
+  `EmpresaFilter.tsx`.
+- **`unaccent` para busca com acentos.** `listMembers` usa ILIKE
+  simples (accent-sensitive): "joão" não casa "joao". Adicionar a
+  extension `unaccent` + índice funcional quando o volume justificar.
+  Comment `TODO` em `actions.ts` (`listMembers`).
+
 ### Tooling: `gh` CLI ausente na máquina de dev
 
 `gh` não está instalado/autenticado localmente, então não dá pra

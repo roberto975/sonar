@@ -26,9 +26,31 @@
  * functions — this wrapper trusts the caller.
  */
 
+import { randomBytes } from "node:crypto";
+
 import { compare, hash as bcryptHash } from "bcrypt-ts";
 
 const COST = 12;
+
+/**
+ * A random throwaway password for the "pending onboarding" window.
+ *
+ * An admin-created member has no password yet, but `users.password_hash`
+ * is NOT NULL by design (see migration 0011). The CRUD generates this,
+ * `hash()`es it, stores the hash, and discards the plaintext
+ * immediately — it is NEVER returned, logged, or shown anywhere. It
+ * exists only so the row is a complete, valid auth row that no real
+ * input can match. The user sets their real password via
+ * `consume_onboarding_token` (M0010), which overwrites the hash.
+ *
+ * 16 bytes → 32 hex chars, well under bcrypt's 72-byte truncation
+ * limit, with 128 bits of entropy (irrelevant to security here since
+ * it is never a valid credential, but it keeps the value opaque in
+ * the unlikely event a hash is inspected).
+ */
+export function generateProvisionalPassword(): string {
+  return randomBytes(16).toString("hex");
+}
 
 export async function hash(plaintext: string): Promise<string> {
   return bcryptHash(plaintext, COST);
