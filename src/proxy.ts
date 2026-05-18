@@ -98,16 +98,46 @@ export default auth((req) => {
   return NextResponse.next();
 });
 
+/**
+ * Matcher exclusions:
+ *
+ * - api/*: handled by Next.js route handlers, auth applied per-route
+ * - _next/static/*, _next/image/*, _next/data/*: framework internals
+ *   (assets, optimized images, RSC payloads) — must be served without
+ *   auth gate
+ * - login: public auth entry — redirect-to-login from auth gate would
+ *   be a loop
+ * - Metadata file conventions (Next App Router): favicon.ico, icon.svg,
+ *   apple-icon.*, opengraph-image.*, twitter-image.*, sitemap.xml,
+ *   robots.txt, manifest.* — these are static assets resolved by Next
+ *   from src/app/ via filesystem convention; auth gate would redirect
+ *   them to /login and break browser/SEO consumers (favicon, social
+ *   share, search indexing). This is the bug fixed here: the matcher
+ *   listed only favicon.ico, so when 5d88112 migrated to icon.svg the
+ *   browser's icon request was redirected to /login (HTML, not SVG)
+ *   and the default favicon showed in production.
+ *
+ * IMPORTANT: this is an EXPLICIT allowlist of exceptions, not a
+ * pattern-based "skip files with extensions". Future routes that
+ * legitimately need auth + return non-HTML content (e.g., an
+ * authenticated /relatorio/[id].pdf in a later sprint) MUST NOT be
+ * added here — they are authenticated routes that happen to serve a
+ * file. The dots are regex-escaped (\\. in source → \. in the string
+ * → literal dot) so `icon\.svg` cannot also match `iconXsvg`.
+ *
+ * Adding new metadata conventions (e.g., apple-touch-icon.png in
+ * Sprint 4): add to the matcher AND update this comment.
+ *
+ * Still identity-gated on purpose, to be allowlisted only when they
+ * exist as public routes:
+ *   - `/onboarding` (Sprint 2): new users finish signup before they
+ *     have a session.
+ *   - `/` (Sprint 4): public landing page; currently protected and
+ *     redirects to /login, but once the landing exists it should be
+ *     public.
+ */
 export const config = {
   matcher: [
-    // Match every path EXCEPT API routes, Next.js internals, the
-    // favicon, and `/login` itself. Routes added in later sprints
-    // that should bypass identity gating need to be added here:
-    //   - `/onboarding` (Sprint 2): new users finish signup before
-    //     they have a session.
-    //   - `/` (Sprint 4): public landing page; currently protected
-    //     and redirects to /login, but once the landing exists it
-    //     should be public.
-    "/((?!api|_next/static|_next/image|favicon.ico|login).*)",
+    "/((?!api|_next/static|_next/image|_next/data|favicon\\.ico|icon\\.svg|icon\\.png|icon\\.jpg|icon\\.jpeg|apple-icon\\.png|apple-icon\\.jpg|apple-icon\\.jpeg|opengraph-image\\.png|opengraph-image\\.jpg|opengraph-image\\.jpeg|twitter-image\\.png|twitter-image\\.jpg|twitter-image\\.jpeg|sitemap\\.xml|robots\\.txt|manifest\\.json|manifest\\.webmanifest|login).*)",
   ],
 };

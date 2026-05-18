@@ -20,6 +20,12 @@ const jetbrainsMono = JetBrains_Mono({
 
 export const metadata: Metadata = {
   title: "Sonar",
+  // Deliberate audience split (decided Sprint 0 day 2, not a typo):
+  // this description targets SEO / link-share previews — readers are
+  // professionals/auditors, so "auditável" belongs here. The visible
+  // wordmark on /login says "Avaliação 360 anônima." instead, because
+  // for a regular employee with no technical context "auditável" can
+  // read as alarming. Same product, two audiences. Do not unify.
   description: "Avaliação 360 com anonimato auditável.",
 };
 

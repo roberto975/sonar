@@ -7,6 +7,16 @@
 
 ## Dívidas técnicas
 
+### Tooling: `gh` CLI ausente na máquina de dev
+
+`gh` não está instalado/autenticado localmente, então não dá pra
+confirmar status do CI (GitHub Actions) de forma programática após
+um push — o repo é privado e a API pública retorna 404 sem auth.
+Hoje a confirmação do CI é manual (Roberto olha a aba Actions).
+Resolver quando virar fricção real: `gh auth login` no terminal do
+Roberto (Claude nunca toca no token) ou um endpoint/badge de status.
+Não bloqueia roadmap.
+
 ### Sprint 1 dia 2: completar testes de `consume_onboarding_token`
 
 3 testes adiados da M0010 entram junto com a M0011
