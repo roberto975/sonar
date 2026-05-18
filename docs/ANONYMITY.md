@@ -245,7 +245,7 @@ A saída é a função `find_user_for_login(p_email text)`, criada em migration 
 
 A função sempre retorna **exatamente uma linha**, mesmo quando o email não existe — propriedade necessária pra estratégia de timing-side-channel descrita na próxima subseção.
 
-Reforço: essa é a **primeira de duas** portas de bypass de RLS previstas em V1. A segunda (`find_session_user`, descrita logo abaixo) cobre o passo seguinte do ciclo de autenticação — hidratação de sessão. Toda outra rota autenticada passa por `withTenant`. Auditor que vir uma **terceira** `SECURITY DEFINER` aparecer no código tem sinal pra pedir justificativa explícita.
+Reforço: essa é a **primeira de três** portas de bypass de RLS previstas em V1, todas estritamente no núcleo de autenticação. A segunda (`find_session_user`) cobre a hidratação de sessão; a terceira (`consume_onboarding_token`, M0010) cobre a ativação de conta via token — ambas descritas abaixo. Toda outra rota autenticada passa por `withTenant`. As três estão documentadas e justificadas aqui; uma **quarta** `SECURITY DEFINER` aparecer no código exige discussão arquitetural explícita **antes** do commit (CLAUDE.md §7) — não pode ser commit casual. Cada porta dessas ignora RLS; quanto menos portas, mais o sistema é auditável.
 
 **Hidratação de sessão: segunda porta `SECURITY DEFINER`**
 
@@ -274,6 +274,22 @@ Consequências pra esta seção:
 - `find_session_user` **continua criada e versionada** no banco (M0009 não é removida) e o adapter override em `src/auth.ts` **continua no código**. Os dois ficam dormentes — esperam o dia em que o flip de `"jwt"` → `"database"` no `session` config seja tudo que precisa pra ativá-los.
 - A "segunda porta `SECURITY DEFINER`" descrita acima é **infraestrutura pronta**, não código morto. Auditor que veja ela hoje, sem chamada associada, deve ler esta nota e o `TODO.md` (entradas "Plano B para Credentials + database session" + "Migrar pra database session quando Auth.js v5 stable sair").
 - Trade-off honesto: enquanto estivermos em JWT, **revogação não é instantânea**. Um user desativado mantém token válido até o `maxAge` (1h) expirar. Mitigação aceita pelo modelo de ameaça atual (funcionários, não público geral); um ataque de "user demitido continua entrando" tem janela de no máximo 1h. Em produção real, monitorar se 1h é tolerável conforme tráfego — se não for, reduzir `maxAge` ou implementar lista de revogação custom no JWT callback.
+
+**Ativação de conta via token: terceira porta `SECURITY DEFINER`**
+
+`consume_onboarding_token(p_token_raw, p_password_hash)`, criada na M0010. É o passo que fecha o ciclo de autenticação: o usuário recebe um link por e-mail, escolhe a senha, e a conta é ativada.
+
+*Por que `SECURITY DEFINER`.* Ativação é um fluxo **pré-autenticação**. O token bruto chega pelo e-mail; até ele ser resolvido, a aplicação **não sabe a qual empresa o usuário pertence** e portanto não pode `SET app.current_company_id`. Sem essa variável, a RLS em `users` e `onboarding_tokens` bloqueia toda leitura e escrita sob `sonar_app`. O bypass é estruturalmente necessário, exatamente como em `find_user_for_login` (login) e `find_session_user` (sessão) — não é conveniência, é a única forma de o fluxo existir sem afrouxar RLS pra todo mundo.
+
+*Quatro modos de falha, retorno idêntico.* A função sempre retorna **exatamente uma linha** (o `input` é a âncora; token e usuário entram por `LEFT JOIN`). Os quatro modos de falha — `invalid_token`, `expired`, `already_used`, `user_already_active` — devolvem a **mesma estrutura**. O `error_reason` é **informação de auditoria apenas**. O contrato com a aplicação é não-negociável: a rota **colapsa qualquer falha numa única mensagem genérica** ("token inválido") e **nunca** revela qual dos quatro motivos ocorreu. Revelar o motivo vaza enumeração de tokens e de usuários (ex.: "este token já foi usado" confirma que o token existiu; "usuário já ativo" confirma identidade).
+
+*`user_already_active` defende um ataque real.* Um admin pode reativar um usuário manualmente enquanto um link de onboarding antigo, nunca consumido, ainda está na caixa de entrada dele. Token bruto de alta entropia pode ser tentado a qualquer momento depois. A função recusa ativação se a conta já estiver viva.
+
+*Single-use é race-safe via claim atômico.* O comentário da coluna (M0004) já prometia "single-use enforced by row-level locking inside the function" — a M0010 é onde isso é de fato entregue. O `claim` é um `UPDATE` cujo `WHERE` carrega `consumed_at IS NULL`: sob `READ COMMITTED`, um chamador concorrente bloqueia no lock daquela linha, reavalia o predicado contra a versão committada e casa zero linhas. No máximo um chamador consome o token. A ativação do usuário (`activate`) é condicionada ao `claim`, não ao snapshot de validação — então o perdedor da corrida **não reescreve a senha** e recebe `success=false, error_reason='already_used'`. Sem essa propriedade, dois cliques rápidos no link poderiam ativar a conta duas vezes com senhas diferentes.
+
+*Diferença vs. `find_user_for_login`: sem defesa de timing.* `find_user_for_login` tem defesa de timing porque a entrada é um e-mail (adivinhável, enumerável). Aqui a entrada é um token bruto aleatório de ~190 bits — não é adivinhável, e timing diferencial na sua busca não é vetor de enumeração significativo. Mesmo raciocínio de `find_session_user` (token de sessão). A defesa relevante aqui é rate limit por IP na rota, não timing no SQL.
+
+*Hash em SQL, sem `pgcrypto`.* O hash do token é calculado in-SQL com `sha256(bytea)` nativo (PostgreSQL ≥ 11; Neon é PG15+), **não** com `digest()` do `pgcrypto`. `pgcrypto` não está habilitado no banco e adicionar uma extensão só pra um hash amplia a superfície de auditoria sem benefício. A aplicação hasheia idêntico (SHA-256 sobre os bytes UTF-8, hex) — consistente com o contrato de `token_hash` da M0004.
 
 **Timing-side-channel em login**
 

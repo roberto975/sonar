@@ -7,6 +7,19 @@
 
 ## Dívidas técnicas
 
+### Sprint 1 dia 2: completar testes de `consume_onboarding_token`
+
+3 testes adiados da M0010 entram junto com a M0011
+(`create_onboarding_token`). Fixture criada pela própria
+`create_onboarding_token` (SECURITY DEFINER que cunha o token,
+rodando como owner) — assim o `db:check` continua operando
+exclusivamente como `sonar_app` com RLS forçada, sem conexão owner
+só pra semear. Testes pendentes: consume success (token válido +
+user inativo → user ativado, token consumido), rejeita expirado,
+rejeita já consumido (caminho race-loss). Cobertura completa do
+consume garantida até final de terça. Razão do adiamento e nota de
+fidelidade de auditoria estão no header do `scripts/check-db.mjs`.
+
 ### Drizzle não rastreia objetos não-tabela (functions, triggers, RLS)
 
 Drizzle não rastreia funções/triggers/policies/RLS — só tabelas e
@@ -267,14 +280,20 @@ pra usar a nova função.
 
 Demais métodos do adapter (`getUserByEmail`, `getUserByAccount`,
 etc.) não são exercitados em V1 — sem OAuth, sem email verification.
-Se algum fluxo inesperado os invocar, decidir caso a caso: pode
-virar M0010 com mais funções `SECURITY DEFINER`, ou pode ser que o
-adapter nunca chame essas funções em fluxos que a gente usa.
+Se algum fluxo inesperado os invocar, decidir caso a caso: nova
+função `SECURITY DEFINER` exige discussão arquitetural antes do
+commit, ou pode ser que o adapter nunca chame essas funções em
+fluxos que a gente usa.
 
 Entrada permanece aqui pós-resolução como registro da decisão
-arquitetural: hoje são DUAS funções `SECURITY DEFINER`. Uma terceira
-aparecer exige discussão arquitetural explícita
-(CLAUDE.md §7, atualizada no mesmo commit da M0009).
+arquitetural. Estado atual: **três** funções `SECURITY DEFINER` —
+`find_user_for_login` (M0007), `find_session_user` (M0009) e
+`consume_onboarding_token` (M0010). A terceira foi adicionada com a
+discussão arquitetural exigida (pré-auth, app não sabe a empresa até
+resolver o token — bypass estruturalmente necessário; ANONYMITY.md
+§3.8.1). Uma **quarta** aparecer exige discussão arquitetural
+explícita antes do commit (CLAUDE.md §7, atualizada no commit da
+M0010).
 
 ### Proxy roda em Node runtime — constraint do import chain
 

@@ -5,7 +5,7 @@
  * user is included in a cycle (PRODUCT.md §2.1, §3.1). The raw token
  * goes out by email; the database stores only its hash. Consuming the
  * token (`POST /onboarding` with the user's chosen password) sets
- * `used_at` and creates the user's first session.
+ * `consumed_at` and creates the user's first session.
  *
  * **The raw token NEVER touches the database.** The application hashes
  * the raw token (SHA-256, hex-encoded) at creation time before
@@ -52,7 +52,10 @@ export const onboardingTokens = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     tokenHash: text("token_hash").notNull().unique(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-    usedAt: timestamp("used_at", { withTimezone: true }),
+    // Renamed from used_at in M0010 (no semantic change). Single-use
+    // marker: NULL = consumable; set atomically by
+    // consume_onboarding_token. See docs/ANONYMITY.md §3.8.1.
+    consumedAt: timestamp("consumed_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

@@ -33,6 +33,7 @@
 
 import { sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   boolean,
   check,
   pgEnum,
@@ -76,6 +77,15 @@ export const users = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
+    // Provenance: which admin registered this user (Sprint 1 employee
+    // CRUD). NULL for the two bootstrap rows (created 12/05, M0001) and
+    // for any self-registration path. Self-referential FK; ON DELETE
+    // SET NULL keeps users append-only (soft-delete via is_active) when
+    // a registering admin is later removed. See migration 0010 +
+    // docs/ANONYMITY.md §3.8.1.
+    createdBy: uuid("created_by").references((): AnyPgColumn => users.id, {
+      onDelete: "set null",
+    }),
   },
   (table) => [
     check(

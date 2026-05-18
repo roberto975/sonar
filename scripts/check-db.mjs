@@ -15,13 +15,15 @@
  *      super_admin and confirming the rejection — proving that
  *      append-only is structural, not documentation. For
  *      onboarding_tokens, only the rejection behavior is checked (no
- *      role has INSERT policy; seeding-and-asserting will land in
- *      Sprint 1 when the SECURITY DEFINER functions exist). The
- *      block also exercises both SECURITY DEFINER auth functions —
+ *      role has INSERT policy; seeding-and-asserting lands with the
+ *      create primitive — see NOTE below). The block also exercises
+ *      the three SECURITY DEFINER auth functions —
  *      `find_user_for_login` (M0007) for the existing/nonexistent
- *      cases with shape equivalence, and `find_session_user` (M0009)
- *      for the existing/nonexistent cases plus a structural assertion
- *      that the function does not leak `password_hash`. The
+ *      cases with shape equivalence, `find_session_user` (M0009) for
+ *      the existing/nonexistent cases plus a structural assertion
+ *      that the function does not leak `password_hash`, and
+ *      `consume_onboarding_token` (M0010) for the invalid-token case
+ *      (the only consume path with no fixture dependency). The
  *      transaction ends with ROLLBACK so sonar-dev stays untouched.
  *   5. Post-migration role state — confirms that DATABASE_URL connects
  *      as a role without BYPASSRLS, and that the GRANTs from
@@ -31,6 +33,45 @@
  * Loads .env.local through Node's --env-file flag.
  *
  * Usage: `npm run db:check`
+ */
+
+/*
+ * NOTE: 3 of 4 planned tests for consume_onboarding_token (M0010) are
+ * deferred to Sprint 1 day 2 (terça), when create_onboarding_token
+ * (M0011) provides the seeding primitive. As of M0010, only
+ * invalid_token can be exercised without owner-level fixture writes.
+ *
+ * This is deliberate: db:check operates exclusively as sonar_app with
+ * RLS enforced — matching production runtime conditions. Adding an
+ * owner connection just to seed test fixtures would weaken that audit
+ * guarantee. We accept partial coverage on M0010 in exchange for full
+ * audit fidelity.
+ *
+ * Tests pending M0011:
+ * - consume_onboarding_token success (valid token + inactive user →
+ *   user activated, token consumed)
+ * - consume_onboarding_token rejects expired tokens
+ * - consume_onboarding_token rejects already-consumed tokens
+ *   (race-loss path)
+ */
+
+/**
+ * RLS assertions principle:
+ *
+ * Tests of RLS exposure MUST assert over fixture-controlled
+ * identities, not over global cardinality. Use
+ * `WHERE id = ANY($fixture_ids)` to verify which controlled rows the
+ * policy admits, never `count(*)` on an entire table.
+ *
+ * Exception: fail-closed denial tests (no role set) MAY use global
+ * count, because "zero rows total" IS the intent of that assertion.
+ *
+ * Reason: global counts are fragile to environmental drift —
+ * production data, dev seeds, bootstrap users, future migrations can
+ * all change baselines without changing RLS behavior, causing false
+ * failures. Fixture-scoped counts isolate the test from the
+ * environment. (M0010: a 5-vs-3 false failure here when sonar-dev
+ * gained two out-of-band bootstrap users is what surfaced this.)
  */
 
 import { neon, neonConfig, Pool } from "@neondatabase/serverless";
@@ -160,13 +201,15 @@ try {
         [A1_ID, A2_ID, B1_ID, COMPANY_A, COMPANY_B],
       );
 
-      // 4c. super_admin sees all 3 seeded users.
+      // 4c. super_admin sees all 3 seeded users (fixture-scoped — see
+      //     RLS assertions principle at top of file).
       const superSees = await client.query(
-        "SELECT count(*)::int AS n FROM users",
+        "SELECT count(*)::int AS n FROM users WHERE id::text = ANY($1)",
+        [[A1_ID, A2_ID, B1_ID]],
       );
       if (superSees.rows[0].n !== 3) {
         throw new Error(
-          `super_admin SELECT users returned ${superSees.rows[0].n} (expected 3)`,
+          `super_admin SELECT users (fixture-scoped) returned ${superSees.rows[0].n} (expected 3)`,
         );
       }
 
@@ -180,11 +223,12 @@ try {
         [COMPANY_A],
       );
       const adminSees = await client.query(
-        "SELECT count(*)::int AS n FROM users",
+        "SELECT count(*)::int AS n FROM users WHERE id::text = ANY($1)",
+        [[A1_ID, A2_ID, B1_ID]],
       );
       if (adminSees.rows[0].n !== 2) {
         throw new Error(
-          `admin@A SELECT users returned ${adminSees.rows[0].n} (expected 2)`,
+          `admin@A SELECT users (fixture-scoped) returned ${adminSees.rows[0].n} (expected 2)`,
         );
       }
 
@@ -238,13 +282,14 @@ try {
         [COMPANY_A, A1_ID, COMPANY_B, B1_ID],
       );
 
-      // 4h. super_admin SELECT sees both changes.
+      // 4h. super_admin SELECT sees both changes (fixture-scoped).
       const superChanges = await client.query(
-        "SELECT count(*)::int AS n FROM company_changes",
+        "SELECT count(*)::int AS n FROM company_changes WHERE company_id::text = ANY($1)",
+        [[COMPANY_A, COMPANY_B]],
       );
       if (superChanges.rows[0].n !== 2) {
         throw new Error(
-          `super_admin SELECT company_changes returned ${superChanges.rows[0].n} (expected 2)`,
+          `super_admin SELECT company_changes (fixture-scoped) returned ${superChanges.rows[0].n} (expected 2)`,
         );
       }
 
@@ -303,11 +348,12 @@ try {
         [COMPANY_A],
       );
       const adminChanges = await client.query(
-        "SELECT count(*)::int AS n FROM company_changes",
+        "SELECT count(*)::int AS n FROM company_changes WHERE company_id::text = ANY($1)",
+        [[COMPANY_A, COMPANY_B]],
       );
       if (adminChanges.rows[0].n !== 1) {
         throw new Error(
-          `admin@A SELECT company_changes returned ${adminChanges.rows[0].n} (expected 1)`,
+          `admin@A SELECT company_changes (fixture-scoped) returned ${adminChanges.rows[0].n} (expected 1)`,
         );
       }
 
@@ -338,11 +384,12 @@ try {
         ["member"],
       );
       const memberChanges = await client.query(
-        "SELECT count(*)::int AS n FROM company_changes",
+        "SELECT count(*)::int AS n FROM company_changes WHERE company_id::text = ANY($1)",
+        [[COMPANY_A, COMPANY_B]],
       );
       if (memberChanges.rows[0].n !== 1) {
         throw new Error(
-          `member@A SELECT company_changes returned ${memberChanges.rows[0].n} (expected 1)`,
+          `member@A SELECT company_changes (fixture-scoped) returned ${memberChanges.rows[0].n} (expected 1)`,
         );
       }
 
@@ -436,13 +483,17 @@ try {
         }
       };
 
-      const expectCount = async (label, table, expected) => {
+      // Fixture-scoped (see RLS assertions principle at top of file).
+      // idColumn is a controlled internal constant, not user input —
+      // same trust level as `table`, which is already interpolated.
+      const expectCount = async (label, table, idColumn, ids, expected) => {
         const r = await client.query(
-          `SELECT count(*)::int AS n FROM "${table}"`,
+          `SELECT count(*)::int AS n FROM "${table}" WHERE ${idColumn}::text = ANY($1)`,
+          [ids],
         );
         if (r.rows[0].n !== expected) {
           throw new Error(
-            `${label}: SELECT ${table} returned ${r.rows[0].n} (expected ${expected})`,
+            `${label}: SELECT ${table} (fixture-scoped) returned ${r.rows[0].n} (expected ${expected})`,
           );
         }
       };
@@ -477,9 +528,19 @@ try {
         [TEMPLATE_A, TEMPLATE_B, QUESTION_A, QUESTION_B],
       );
 
+      // Cycle-structure fixtures: which column scopes each table to
+      // the rows seeded above. template_questions has a composite PK
+      // (no `id`) so it is scoped by template_id.
+      const cycleFixtures = [
+        ["sections", "id", [SECTION_A, SECTION_B]],
+        ["questions", "id", [QUESTION_A, QUESTION_B]],
+        ["templates", "id", [TEMPLATE_A, TEMPLATE_B]],
+        ["template_questions", "template_id", [TEMPLATE_A, TEMPLATE_B]],
+      ];
+
       // 4q. super_admin sees all 4 tables × 2 rows each.
-      for (const tbl of ["sections", "questions", "templates", "template_questions"]) {
-        await expectCount("super_admin", tbl, 2);
+      for (const [tbl, col, ids] of cycleFixtures) {
+        await expectCount("super_admin", tbl, col, ids, 2);
       }
 
       // 4r. admin@A — SELECTs each table, sees 1 row (own company).
@@ -491,8 +552,8 @@ try {
         "SELECT set_config('app.current_company_id', $1, true)",
         [COMPANY_A],
       );
-      for (const tbl of ["sections", "questions", "templates", "template_questions"]) {
-        await expectCount("admin@A", tbl, 1);
+      for (const [tbl, col, ids] of cycleFixtures) {
+        await expectCount("admin@A", tbl, col, ids, 1);
       }
 
       // 4s. admin@A direct cross-tenant INSERT rejected (sections / templates
@@ -550,8 +611,8 @@ try {
         "SELECT set_config('app.current_user_role', $1, true)",
         ["member"],
       );
-      for (const tbl of ["sections", "questions", "templates", "template_questions"]) {
-        await expectCount("member@A", tbl, 1);
+      for (const [tbl, col, ids] of cycleFixtures) {
+        await expectCount("member@A", tbl, col, ids, 1);
       }
 
       // 4v. member@A INSERT rejected for all four — no member INSERT policy.
@@ -763,6 +824,46 @@ try {
         );
       }
 
+      // 4ab. consume_onboarding_token with a nonexistent raw token.
+      //      The only consume path exercisable in M0010: it needs no
+      //      seeded fixture (the token simply doesn't exist). It
+      //      proves three things at once:
+      //        - the anchored LEFT JOIN returns exactly ONE row even
+      //          for an invalid token (the F4 fix — the prompt's
+      //          original INNER JOIN would have returned zero);
+      //        - sonar_app can EXECUTE the SECURITY DEFINER (the
+      //          M0010 GRANT works — a missing grant errors here
+      //          before any value is returned);
+      //        - the return shape is consistent (user_id NULL, not a
+      //          missing column).
+      //      The three fixture-bearing tests (success / expired /
+      //      already_used) are deferred to M0011 — see header NOTE.
+      const consumeInvalid = await client.query(
+        "SELECT * FROM consume_onboarding_token($1, $2)",
+        ["not-a-real-token", "fake-hash"],
+      );
+      if (consumeInvalid.rows.length !== 1) {
+        throw new Error(
+          `consume_onboarding_token (invalid) returned ${consumeInvalid.rows.length} rows (expected 1 — anchored LEFT JOIN must always return one row)`,
+        );
+      }
+      const consumeRow = consumeInvalid.rows[0];
+      if (consumeRow.success !== false) {
+        throw new Error(
+          `consume_onboarding_token (invalid) success=${consumeRow.success}, expected false`,
+        );
+      }
+      if (consumeRow.error_reason !== "invalid_token") {
+        throw new Error(
+          `consume_onboarding_token (invalid) error_reason=${consumeRow.error_reason}, expected 'invalid_token'`,
+        );
+      }
+      if (consumeRow.user_id !== null) {
+        throw new Error(
+          `consume_onboarding_token (invalid) user_id=${consumeRow.user_id}, expected null`,
+        );
+      }
+
       // 4y. Intentional ROLLBACK — sonar-dev stays clean.
       await client.query("ROLLBACK");
 
@@ -795,6 +896,12 @@ try {
       console.log("  - existing session token returns 1 row with joined session + user fields");
       console.log("  - shape is narrow (no password_hash) — SELECT * surfaces every returned column");
       console.log("  - nonexistent token returns 0 rows (INNER JOIN, no fake row by design)");
+      console.log("");
+      console.log("consume_onboarding_token (account activation) OK:");
+      console.log("  - invalid token returns exactly 1 row (anchored LEFT JOIN — F4 fix)");
+      console.log("  - success=false, error_reason='invalid_token', user_id=null (consistent shape)");
+      console.log("  - sonar_app can EXECUTE the SECURITY DEFINER (M0010 GRANT works)");
+      console.log("  - success/expired/already_used deferred to M0011 (need create_onboarding_token fixture)");
     } finally {
       client.release();
     }

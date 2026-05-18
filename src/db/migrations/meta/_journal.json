@@ -71,6 +71,13 @@
       "when": 1778700000000,
       "tag": "0009_find_session_user",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1778786400000,
+      "tag": "0010_consume_onboarding_token",
+      "breakpoints": true
     }
   ]
 }
