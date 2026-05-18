@@ -37,7 +37,7 @@ export async function Topbar() {
   const brandHref =
     session.user.role === "member" ? "/dashboard" : "/admin";
 
-  // TODO(M0011): display session.user.name once find_user_for_login
+  // TODO(M0012): display session.user.name once find_user_for_login
   // returns it (Sprint 1 day 2 — coordinated with the
   // create_onboarding_token SECURITY DEFINER work + the auth-pipeline
   // changes; see TODO.md). The session carries no name in V1 JWT
