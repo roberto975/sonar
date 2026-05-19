@@ -28,6 +28,16 @@
 
 import { randomBytes } from "node:crypto";
 
+// Re-exported for server callers' convenience (verify/hash sites).
+// The real definition is the leaf module password-policy.ts, which
+// has zero imports so client components can use it too — importing
+// these from hash.ts in a "use client" file would pull node:crypto
+// + bcrypt-ts into the browser bundle.
+export {
+  MAX_PASSWORD_BYTES,
+  MIN_PASSWORD_LENGTH,
+} from "./password-policy";
+
 import { compare, hash as bcryptHash } from "bcrypt-ts";
 
 const COST = 12;

@@ -94,6 +94,9 @@ export function LoginContent() {
 
   const urlError = searchParams.get("error");
   const from = searchParams.get("from") ?? "";
+  // Set by consumeOnboardingAction after a successful password
+  // setup (no auto-login by design — the member re-types here).
+  const passwordJustSet = searchParams.get("flash") === "password_set";
 
   useEffect(() => {
     let key: string | null = null;
@@ -137,6 +140,26 @@ export function LoginContent() {
 
   return (
     <div className="flex flex-col gap-6">
+      {/* Success banner — same color-mix recipe as the error banner
+          below, over --color-success. Set by the onboarding flow
+          after the password is defined (no auto-login by design). */}
+      {passwordJustSet && (
+        <div
+          role="status"
+          className="rounded-md border px-4 py-3"
+          style={{
+            background:
+              "color-mix(in oklab, var(--color-success) 14%, transparent)",
+            borderColor:
+              "color-mix(in oklab, var(--color-success) 30%, transparent)",
+            color: "var(--color-success)",
+            fontSize: "var(--text-sm)",
+          }}
+        >
+          Senha definida. Faça login com sua nova senha.
+        </div>
+      )}
+
       {/* Error banner — same color-mix pattern as `.badge-warning`
           in the showcase (14% bg / 30% border / full warning
           text), rendered as a banner. Warning over danger because

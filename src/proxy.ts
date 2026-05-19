@@ -131,8 +131,14 @@ export default auth((req) => {
  * - _next/static/*, _next/image/*, _next/data/*: framework internals
  *   (assets, optimized images, RSC payloads) — must be served without
  *   auth gate
- * - login: public auth entry — redirect-to-login from auth gate would
- *   be a loop
+ * - login, onboarding: the two pre-auth landing surfaces. The member
+ *   arrives WITHOUT a session and cannot have one yet; each verifies
+ *   identity by its own mechanism instead of the session gate —
+ *   /login by credentials, /onboarding by the emailed one-time token
+ *   (consumed via the SECURITY DEFINER consume_onboarding_token).
+ *   Gating /onboarding would send the member to /login, where they
+ *   cannot authenticate (no password set yet) — the whole onboarding
+ *   flow would dead-end. Surfaced by the Gate M0012-app A smoke.
  * - Metadata file conventions (Next App Router): favicon.ico, icon.svg,
  *   apple-icon.*, opengraph-image.*, twitter-image.*, sitemap.xml,
  *   robots.txt, manifest.* — these are static assets resolved by Next
@@ -154,16 +160,14 @@ export default auth((req) => {
  * Adding new metadata conventions (e.g., apple-touch-icon.png in
  * Sprint 4): add to the matcher AND update this comment.
  *
- * Still identity-gated on purpose, to be allowlisted only when they
- * exist as public routes:
- *   - `/onboarding` (Sprint 2): new users finish signup before they
- *     have a session.
+ * Still identity-gated on purpose, to be allowlisted only when it
+ * exists as a public route:
  *   - `/` (Sprint 4): public landing page; currently protected and
  *     redirects to /login, but once the landing exists it should be
  *     public.
  */
 export const config = {
   matcher: [
-    "/((?!api|_next/static|_next/image|_next/data|favicon\\.ico|icon\\.svg|icon\\.png|icon\\.jpg|icon\\.jpeg|apple-icon\\.png|apple-icon\\.jpg|apple-icon\\.jpeg|opengraph-image\\.png|opengraph-image\\.jpg|opengraph-image\\.jpeg|twitter-image\\.png|twitter-image\\.jpg|twitter-image\\.jpeg|sitemap\\.xml|robots\\.txt|manifest\\.json|manifest\\.webmanifest|login).*)",
+    "/((?!api|_next/static|_next/image|_next/data|favicon\\.ico|icon\\.svg|icon\\.png|icon\\.jpg|icon\\.jpeg|apple-icon\\.png|apple-icon\\.jpg|apple-icon\\.jpeg|opengraph-image\\.png|opengraph-image\\.jpg|opengraph-image\\.jpeg|twitter-image\\.png|twitter-image\\.jpg|twitter-image\\.jpeg|sitemap\\.xml|robots\\.txt|manifest\\.json|manifest\\.webmanifest|login|onboarding).*)",
   ],
 };

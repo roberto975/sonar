@@ -281,27 +281,35 @@ trocar `GRANT SELECT ON users TO sonar_app` por
 TO sonar_app` — sem `password_hash`. A função `SECURITY DEFINER` do
 login continua acessando o hash via privilégio elevado.
 
-### `MAX_PASSWORD_BYTES = 64` — enforce em forms na Sprint 1
+### `MAX_PASSWORD_BYTES` — onboarding feito, loginAction pendente
 
-`bcrypt` silenciosamente trunca plaintext a 72 bytes antes de hashear.
-O wrapper `src/lib/auth/hash.ts` deliberadamente NÃO valida length
-(wrapper fino, confia no caller). Quando construirmos os forms de
-login + onboarding na Sprint 1, criar `MAX_PASSWORD_BYTES = 64` e
-validar:
+`MAX_PASSWORD_BYTES = 64` + `MIN_PASSWORD_LENGTH = 12` foram criados
+em `src/lib/auth/hash.ts` (Gate M0012-app B) e são enforçados no
+`/onboarding` via `SetPasswordSchema` (zod, `Buffer.byteLength`
+server-side; `TextEncoder` client-side; sem regras de composição —
+NIST SP 800-63B 2024).
 
-1. No input HTML: `maxLength={64}` no `<input type="password">`.
-2. No Server Action: `if (password.length > MAX_PASSWORD_BYTES)`
-   retorna erro idêntico ao de "credenciais inválidas" — antes de
-   chamar `hash()` ou `verify()`.
+**Pendente:** `loginAction` (`src/app/(auth)/login/actions.ts`) ainda
+NÃO enforça `MAX_PASSWORD_BYTES` antes de `verify()`. Não é risco de
+segurança (bcrypt trunca a 72; uma senha > 64 bytes ainda autentica
+pelos primeiros 72) mas é inconsistência: uma senha definida no
+onboarding (≤ 64 bytes) sempre cabe, então o gap é teórico.
+Padronizar quando tocar no login de novo (não bloqueia Sprint 1).
+Por que 64 e não 72: contagem bcrypt é em bytes UTF-8 (emoji = 4
+bytes); 64 é margem segura sob 72.
 
-Por que 64 e não 72: a contagem do bcrypt é em bytes UTF-8, não em
-chars. Um char latin é 1 byte; um emoji pode ser 4. 64 chars latin =
-64 bytes; 64 chars com alguns multi-byte ainda cabe abaixo de 72.
-Margem segura.
+### Rate-limit no `/onboarding` por IP (Sprint 4)
 
-Localização sugerida da constante: `src/lib/auth/constants.ts` quando
-houver mais constantes shared, ou inline no módulo de form. Decidir
-quando construir.
+`/onboarding` é pré-auth e consome token via `consume_onboarding_token`.
+Token raw é 256-bit (não enumerável por força bruta), e o consume é
+one-shot + TTL 72h — então não há vetor prático de adivinhação. Mas
+rate-limit por IP é defesa-em-profundidade padrão contra abuso
+automatizado (ex.: flood de tentativas pra mapear timing/erros).
+`@upstash/ratelimit` já está no projeto (usado/previsto pra rotas
+sensíveis — CLAUDE.md §3). Adiar pra Sprint 4 foi decisão explícita
+do Gate M0012-app B; não bloqueia o fluxo. Aplicar no Server Action
+`consumeOnboardingAction` (e revisitar `loginAction` no mesmo
+passo).
 
 ### Migrar `next-auth` pra versão stable quando sair de beta
 
