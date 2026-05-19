@@ -1,16 +1,21 @@
 "use client";
 
+import { resendOnboardingAction } from "../actions";
+
 /**
- * Stub. Re-sending the onboarding link needs the e-mail pipeline
- * (Resend) + create_onboarding_token, both M0012 (Sprint 1 day 2).
- * Until then this is a disabled affordance so the row's action set
- * is complete and the intent is visible. Only shown for pending
- * members (the onboarded ones get Desativar/Reativar instead).
+ * Re-sends the onboarding link (mints a fresh token — which
+ * invalidates any prior one — and e-mails it). Plain
+ * `<form action={…}>`: the server action always redirects with a
+ * flash, so there is no state to render here. Only shown for pending
+ * members (onboarded ones get Desativar/Reativar instead); the
+ * action re-checks server-side (a hidden button is not a
+ * permission).
  *
- * `memberId` is accepted now so wiring it in M0012 is a one-line
- * change (no signature churn at the call site).
+ * Field name `id` matches actions.ts (same as ToggleActiveButton).
+ * Styled like the other row actions (bordered, secondary).
  */
 export function ResendOnboardingButton({
+  memberId,
   onboardingCompleted,
 }: {
   memberId: string;
@@ -19,14 +24,15 @@ export function ResendOnboardingButton({
   if (onboardingCompleted) return null;
 
   return (
-    <button
-      type="button"
-      disabled
-      title="Disponível na próxima atualização — o link de onboarding será reenviado por e-mail (M0012)."
-      className="cursor-not-allowed rounded-[var(--radius-sm)] border border-border-default px-2 py-1 text-text-tertiary"
-      style={{ fontSize: "var(--text-xs)" }}
-    >
-      Reenviar onboarding
-    </button>
+    <form action={resendOnboardingAction}>
+      <input type="hidden" name="id" value={memberId} />
+      <button
+        type="submit"
+        className="rounded-[var(--radius-sm)] border border-border-default px-2 py-1 text-text-secondary hover:text-text-primary"
+        style={{ fontSize: "var(--text-xs)" }}
+      >
+        Reenviar onboarding
+      </button>
+    </form>
   );
 }

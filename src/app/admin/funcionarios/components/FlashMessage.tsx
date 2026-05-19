@@ -32,6 +32,10 @@ const FLASH: Record<string, { type: "success" | "error"; message: string }> =
       type: "success",
       message: "Status do funcionário atualizado.",
     },
+    "resent=true": {
+      type: "success",
+      message: "E-mail de onboarding reenviado com sucesso.",
+    },
     "error=max_users": {
       type: "error",
       message:
@@ -51,9 +55,24 @@ const FLASH: Record<string, { type: "success" | "error"; message: string }> =
       message:
         "Erro ao atualizar status. Tente novamente em alguns instantes.",
     },
+    "error=email_failed": {
+      type: "error",
+      message:
+        "Não foi possível enviar o e-mail no momento. Tente novamente em alguns instantes.",
+    },
+    "error=already_onboarded": {
+      type: "error",
+      message:
+        "Funcionário já completou o onboarding. Não é possível reenviar.",
+    },
+    "error=user_inactive": {
+      type: "error",
+      message:
+        "Funcionário está desativado. Reative antes de reenviar o onboarding.",
+    },
   };
 
-const FLASH_KEYS = ["created", "updated", "toggled", "error"] as const;
+const FLASH_KEYS = ["created", "updated", "toggled", "resent", "error"] as const;
 
 export function FlashMessage() {
   const router = useRouter();

@@ -127,6 +127,28 @@ export async function listCompanies(
 }
 
 /**
+ * The company's display name, for the onboarding email subject/body.
+ * RLS-scoped: admin only resolves their own company; super_admin any
+ * (the admin path passes ctx.companyId, which RLS already bounds).
+ * Returns null if not found / out of scope — the caller treats a
+ * null as "email pipeline can't proceed" and logs it (non-fatal;
+ * the member stays pending and can be re-invited).
+ */
+export async function getCompanyName(
+  ctx: CompanyContext,
+  companyId: string,
+): Promise<string | null> {
+  const rows = await withTenant(ctx, (tx) =>
+    tx
+      .select({ name: companies.name })
+      .from(companies)
+      .where(eq(companies.id, companyId))
+      .limit(1),
+  );
+  return rows[0]?.name ?? null;
+}
+
+/**
  * Load one member for the edit page. RLS-scoped: admin sees only
  * their company; super_admin any. Returns null when not found OR
  * outside scope — same generic outcome for "absent" and "other

@@ -34,6 +34,61 @@ onboarding estar maduro e em produção — não antes, pra não desenhar
 duas vezes. Não bloqueia MVP (admin pode reenviar onboarding como
 workaround manual nesse meio-tempo).
 
+### Latência do createMember sob pipeline de e-mail (M0012-app)
+
+`createMember` agora faz: INSERT user (~50ms) + `create_onboarding_token`
+(~50ms) + `sendEmail` via Resend (~500-2000ms, rede externa) →
+total ~600ms-2s até o admin ver o flash de sucesso.
+
+Trade-off aceito V1: cadastro é ação rara e consciente; o admin
+entende que onboarding envolve "mandar e-mail"; o spinner do
+`isPending` (useActionState) comunica processamento.
+
+Otimização futura (Sprint 4 ou pós-launch): enviar e-mail
+assíncrono (Vercel cron / Edge function / fila) — admin responde em
+~100ms, e-mail entrega segundos depois, com observabilidade de
+falhas async. Não bloqueia roadmap; observar em produção e priorizar
+se admins reclamarem de lentidão.
+
+### Invariante: raw onboarding token nunca em log (preservar)
+
+Hoje o pipeline (createMember / resendOnboardingAction /
+dispatchOnboarding / sendEmail) **não loga** o raw token —
+verificado por inspeção. O raw existe só em 3 pontos: gerado em
+memória, passado como parâmetro bind ao create_onboarding_token
+(hasheado no SQL), e no corpo do e-mail. Os console.error logam
+apenas reason/error_reason/erro-da-Resend.
+
+É invariante deliberado (contrato do COMMENT de
+create_onboarding_token; CLAUDE.md §7/§2.3). Risco se violado:
+Vercel logs ficam acessíveis a quem tem permissão no projeto; raw
+logado = consumível dentro da TTL de 72h (mitigado por one-shot +
+TTL, mas log não deveria ser uma via).
+
+Ao adicionar observabilidade (Sprint 4 — ex.: logger central
+src/lib/logger.ts, métricas do pipeline): **logar token_id/hash,
+nunca o raw**. Idealmente sanitização no logger central. Não há
+ação pendente — entry é guarda contra regressão futura.
+
+### Gate B: /onboarding precisa allowlist no matcher do proxy
+
+Smoke do Gate M0012-app A confirmou: click no CTA do e-mail leva
+pra /login?from=/onboarding porque proxy.ts considera /onboarding
+rota autenticada. Padrão correto: idêntico ao /login do Sprint 0 —
+exclusão explícita do matcher. É o mesmo bug arquitetural do favicon
+(Dia 4): rota pré-auth precisa de allowlist explícita.
+
+Allowlist atual: api|_next/static|_next/image|_next/data|favicon.ico|
+icon.svg|apple-icon|opengraph-image|twitter-image|sitemap.xml|
+robots.txt|manifest|login
+
+Adicionar: |onboarding — rota pré-auth onde o member chega via link
+de e-mail, sem sessão prévia (vai justamente definir senha pra ter
+sessão). Atualizar o comment do matcher mencionando /onboarding +
+a razão. Fix acoplado à criação da tela em Gate B. NÃO mexer agora
+(não é blocker do commit do Gate A — o pipeline de e-mail funciona;
+só o landing falha, e a tela ainda não existe).
+
 ### Bulk actions na listagem de funcionários (pós-launch)
 
 Atualmente single actions (1 user por vez via botões inline).

@@ -1,15 +1,20 @@
 "use server";
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { redirect } from "next/navigation";
 
 import { withTenant } from "@/db";
 import { companies, users } from "@/db/schema";
 import { getCompanyContext, type CompanyContext } from "@/lib/auth/context";
-import { generateProvisionalPassword, hash } from "@/lib/auth/hash";
+import { buildOnboardingInvitation, sendEmail } from "@/lib/email";
+import {
+  generateOnboardingToken,
+  generateProvisionalPassword,
+  hash,
+} from "@/lib/auth/hash";
 
 import { CreateMemberSchema, UpdateMemberSchema } from "./schema";
-import type { ActionState } from "./queries";
+import { getCompanyName, type ActionState } from "./queries";
 
 /**
  * Funcionários — mutations only. File-level "use server": every
@@ -84,6 +89,63 @@ function isMaxUsersError(err: unknown): boolean {
   return code === "P0001" && message.includes("company_max_users_exceeded");
 }
 
+type OnboardingDispatch =
+  | { ok: true }
+  | { ok: false; reason: "token_failed" | "email_failed"; detail: string };
+
+/**
+ * Mint an onboarding token for `userId` and e-mail the link. Shared
+ * by createMember (which ignores the result — admin always sees
+ * success, decision: "user created" is separate from "email sent")
+ * and resendOnboardingAction (which surfaces the result as a flash).
+ *
+ * The raw token exists only here and in the e-mail body: generated
+ * in Node, passed to create_onboarding_token which stores only its
+ * SHA-256. create_onboarding_token also invalidates any prior live
+ * token for the user (resend supersedes). Called via withTenant so
+ * sonar_app's EXECUTE grant applies; the function is SECURITY
+ * DEFINER and does its own RLS bypass internally.
+ */
+async function dispatchOnboarding(
+  ctx: CompanyContext,
+  member: { userId: string; name: string; email: string; companyName: string },
+): Promise<OnboardingDispatch> {
+  const tokenRaw = generateOnboardingToken();
+
+  const res = await withTenant(ctx, (tx) =>
+    tx.execute(
+      sql`SELECT success, error_reason
+            FROM create_onboarding_token(${member.userId}::uuid, ${tokenRaw}::text, 72::int)`,
+    ),
+  );
+  const row = res.rows[0] as
+    | { success: boolean; error_reason: string | null }
+    | undefined;
+  if (row?.success !== true) {
+    return {
+      ok: false,
+      reason: "token_failed",
+      detail: row?.error_reason ?? "no row",
+    };
+  }
+
+  const mail = buildOnboardingInvitation({
+    memberName: member.name,
+    companyName: member.companyName,
+    tokenRaw,
+  });
+  const sent = await sendEmail({
+    to: member.email,
+    subject: mail.subject,
+    html: mail.html,
+    text: mail.text,
+  });
+  if (!sent.success) {
+    return { ok: false, reason: "email_failed", detail: sent.error };
+  }
+  return { ok: true };
+}
+
 /**
  * Create a member in "pending onboarding" state: is_active=true
  * (counts toward max_users), onboarding_completed=false,
@@ -113,29 +175,37 @@ export async function createMember(
     return { error: "Verifique os campos.", fieldErrors };
   }
 
+  // companyId AND companyName resolved together: super_admin from
+  // the validated target company (one SELECT, extended to name so
+  // there is no second query); admin from the session + a scoped
+  // name lookup.
   let companyId: string;
+  let companyName: string;
   if (ctx.role === "super_admin") {
     if (!parsed.data.companyId) {
       return { error: "Selecione uma empresa antes de cadastrar." };
     }
     const exists = await withTenant(ctx, (tx) =>
       tx
-        .select({ id: companies.id })
+        .select({ id: companies.id, name: companies.name })
         .from(companies)
         .where(eq(companies.id, parsed.data.companyId!))
         .limit(1),
     );
-    if (exists.length === 0) {
+    if (!exists[0]) {
       return { error: "Empresa selecionada não encontrada." };
     }
     companyId = parsed.data.companyId;
+    companyName = exists[0].name;
   } else {
     // admin: company comes from the session, never the form.
     companyId = ctx.companyId;
+    companyName = (await getCompanyName(ctx, companyId)) ?? "";
   }
 
   const passwordHash = await hash(generateProvisionalPassword());
 
+  let createdId: string | undefined;
   try {
     const inserted = await withTenant(ctx, (tx) =>
       tx
@@ -157,13 +227,35 @@ export async function createMember(
       // write did not land (unreachable — a failed insert throws).
       return { error: mapDbError(new Error("insert returned no row")) };
     }
+    createdId = inserted[0].id;
   } catch (err) {
     return { error: mapDbError(err) };
   }
 
-  // Outside try/catch: redirect() throws NEXT_REDIRECT by design and
-  // must propagate, not be swallowed by the DB-error handler. No
-  // revalidatePath — redirect re-renders the (dynamic) destination;
+  // Onboarding pipeline. NON-FATAL by decision: the admin's job
+  // ("create the member") succeeded; sending the e-mail is a
+  // separate operational concern. A token/e-mail failure only logs —
+  // the member stays pending and the admin can "Reenviar onboarding"
+  // in one click. The admin always sees ?created=true (no
+  // email-status UI). This try/catch only logs; it must sit BEFORE
+  // the redirect (which throws NEXT_REDIRECT and must not be caught).
+  try {
+    const result = await dispatchOnboarding(ctx, {
+      userId: createdId,
+      name: parsed.data.name,
+      email: parsed.data.email,
+      companyName,
+    });
+    if (!result.ok) {
+      console.error(
+        `[createMember] onboarding ${result.reason} for ${createdId}: ${result.detail}`,
+      );
+    }
+  } catch (err) {
+    console.error("[createMember] onboarding pipeline error:", err);
+  }
+
+  // No revalidatePath — redirect re-renders the dynamic destination;
   // pairing them would double-fetch. ?created=true drives the flash;
   // &empresa= keeps super_admin on the company they just acted in
   // (admin ignores it — its scope is the session).
@@ -302,4 +394,85 @@ export async function toggleMemberActive(
     redirect(`/admin/funcionarios?error=unknown&empresa=${companyId}`);
   }
   redirect(`/admin/funcionarios?toggled=true&empresa=${companyId}`);
+}
+
+/**
+ * "Reenviar onboarding". Plain `<form action={…}>` (no
+ * useActionState) — always redirects, surfacing the outcome via the
+ * flash querystring (unlike createMember, where e-mail failure is
+ * hidden: a manual resend is an explicit operator action, so its
+ * result must be visible). Field name `id` (consistent with the
+ * toggle/edit forms). companyId for &empresa= comes from the DB row,
+ * never the form.
+ *
+ * Server-side defense in depth even though the button only renders
+ * for pending members: the row could be stale (member onboarded
+ * between render and click) or deactivated — those are real, mapped
+ * to already_onboarded / user_inactive. redirect() returns `never`,
+ * so each guard narrows below it.
+ */
+export async function resendOnboardingAction(
+  formData: FormData,
+): Promise<void> {
+  const ctx = await requireManager();
+  const scopeFallback = ctx.companyId ?? "";
+
+  const id = formData.get("id");
+  if (typeof id !== "string" || id.length === 0) {
+    redirect(`/admin/funcionarios?error=not_found&empresa=${scopeFallback}`);
+  }
+
+  const found = await withTenant(ctx, (tx) =>
+    tx
+      .select({
+        name: users.name,
+        email: users.email,
+        companyId: users.companyId,
+        isActive: users.isActive,
+        onboardingCompleted: users.onboardingCompleted,
+      })
+      .from(users)
+      .where(and(eq(users.id, id), eq(users.role, "member")))
+      .limit(1),
+  );
+  const member = found[0];
+  if (!member) {
+    redirect(`/admin/funcionarios?error=not_found&empresa=${scopeFallback}`);
+  }
+
+  const companyId = member.companyId ?? "";
+  if (member.onboardingCompleted) {
+    redirect(
+      `/admin/funcionarios?error=already_onboarded&empresa=${companyId}`,
+    );
+  }
+  if (!member.isActive) {
+    redirect(`/admin/funcionarios?error=user_inactive&empresa=${companyId}`);
+  }
+
+  const companyName = (await getCompanyName(ctx, companyId)) ?? "";
+
+  let result: OnboardingDispatch;
+  try {
+    result = await dispatchOnboarding(ctx, {
+      userId: id,
+      name: member.name,
+      email: member.email,
+      companyName,
+    });
+  } catch (err) {
+    console.error("[resendOnboarding] pipeline error:", err);
+    redirect(`/admin/funcionarios?error=unknown&empresa=${companyId}`);
+  }
+
+  if (!result.ok) {
+    console.error(
+      `[resendOnboarding] ${result.reason} for ${id}: ${result.detail}`,
+    );
+    const flag =
+      result.reason === "email_failed" ? "email_failed" : "unknown";
+    redirect(`/admin/funcionarios?error=${flag}&empresa=${companyId}`);
+  }
+
+  redirect(`/admin/funcionarios?resent=true&empresa=${companyId}`);
 }
