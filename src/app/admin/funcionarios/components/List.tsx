@@ -1,75 +1,60 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState } from "react";
 
-import type { MemberRow } from "../actions";
+import { truncateWithEllipsis } from "@/lib/strings";
+
+import type { MemberRow } from "../queries";
+import { FlashMessage } from "./FlashMessage";
+import { ResendOnboardingButton } from "./ResendOnboardingButton";
 import { SearchBox } from "./SearchBox";
 import { StatusBadge } from "./StatusBadge";
+import { ToggleActiveButton } from "./ToggleActiveButton";
 import { ToggleInativos } from "./ToggleInativos";
 
 /**
  * Funcionários table (Client Component).
  *
- * Receives the full member array for the company in scope and does
- * search + active/inactive filtering in memory — instant at the
- * product's volume (10–100 per company), no server round-trip per
- * keystroke. Company scope (super_admin) still changes server-side
- * via ?empresa= (the page re-fetches), which is why EmpresaFilter
- * stays separate and server-driven.
+ * Receives the full member array for the company in scope; search +
+ * active/inactive filtering is in memory (instant at 10–100 per
+ * company). Company scope (super_admin) still changes server-side
+ * via ?empresa= (page re-fetches), which is why EmpresaFilter stays
+ * separate.
  *
- * Gate 3A is read-only: per-row actions are DISABLED placeholders so
- * the affordances are reviewable; the real buttons land in Gate 3B,
- * wired to the server actions in actions.ts. Action set is
- * status-derived per D5:
- *   - pending:  Editar · Reenviar onboarding (real one needs M0012)
- *   - active:   Editar · Desativar
- *   - inactive: Editar · Reativar
+ * Per-row actions are now live (Gate 3B), status-derived per D5:
+ *   - pending  (active, !onboarded): Editar · Reenviar (stubbed)
+ *   - active   (active,  onboarded): Editar · Desativar
+ *   - inactive (!active, onboarded): Editar · Reativar
+ *   - inactive (!active, !onboarded): Editar · Reenviar (stubbed)
+ * ToggleActiveButton/ResendOnboardingButton each self-hide on
+ * onboardingCompleted, so the right pair shows without branching
+ * here. Nome/E-mail/Criado por are truncated (full value in title).
  */
 
 const DATE_FMT = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short" });
 
-const SOON = "Disponível no Gate 3B";
-
-/** Truncate to 15 chars with a Unicode ellipsis; the full value is
- *  exposed via the native title tooltip on the cell. Null (creator
- *  out of the caller's RLS scope, or a bootstrap row) → "—". */
-function formatCreatedBy(email: string | null): string {
-  if (!email) return "—";
-  if (email.length <= 15) return email;
-  return email.slice(0, 15) + "…";
-}
-
-function RowActions({ status }: { status: MemberRow["status"] }) {
-  const btn =
-    "rounded-[var(--radius-sm)] border border-border-default px-2 py-1 text-text-tertiary cursor-not-allowed";
+function RowActions({ member }: { member: MemberRow }) {
   return (
     <div
-      className="flex justify-end gap-2"
+      className="flex items-center justify-end gap-2"
       style={{ fontSize: "var(--text-xs)" }}
     >
-      <button type="button" disabled title={SOON} className={btn}>
+      <Link
+        href={`/admin/funcionarios/${member.id}`}
+        className="rounded-[var(--radius-sm)] border border-border-default px-2 py-1 text-text-secondary hover:text-text-primary"
+      >
         Editar
-      </button>
-      {status === "pending" && (
-        <button
-          type="button"
-          disabled
-          title="Reenvio de onboarding chega com a M0012 (e-mail/Resend)."
-          className={btn}
-        >
-          Reenviar onboarding
-        </button>
-      )}
-      {status === "active" && (
-        <button type="button" disabled title={SOON} className={btn}>
-          Desativar
-        </button>
-      )}
-      {status === "inactive" && (
-        <button type="button" disabled title={SOON} className={btn}>
-          Reativar
-        </button>
-      )}
+      </Link>
+      <ToggleActiveButton
+        memberId={member.id}
+        isActive={member.isActive}
+        onboardingCompleted={member.onboardingCompleted}
+      />
+      <ResendOnboardingButton
+        memberId={member.id}
+        onboardingCompleted={member.onboardingCompleted}
+      />
     </div>
   );
 }
@@ -85,7 +70,6 @@ export function List({ members }: { members: MemberRow[] }) {
         !q ||
         m.name.toLowerCase().includes(q) ||
         m.email.toLowerCase().includes(q);
-      // status === "inactive" ⟺ !is_active (deriveStatus in actions).
       const matchesActive = showInactive || m.status !== "inactive";
       return matchesSearch && matchesActive;
     });
@@ -93,6 +77,8 @@ export function List({ members }: { members: MemberRow[] }) {
 
   return (
     <div className="flex flex-col gap-6">
+      <FlashMessage />
+
       <div className="flex flex-wrap items-center gap-4">
         <SearchBox value={search} onChange={setSearch} />
         <ToggleInativos value={showInactive} onChange={setShowInactive} />
@@ -130,9 +116,17 @@ export function List({ members }: { members: MemberRow[] }) {
                   className="border-b border-border-subtle last:border-0"
                   style={{ fontSize: "var(--text-sm)" }}
                 >
-                  <td className="px-4 py-3 text-text-primary">{m.name}</td>
-                  <td className="px-4 py-3 text-text-secondary">
-                    {m.email}
+                  <td
+                    className="px-4 py-3 text-text-primary"
+                    title={m.name}
+                  >
+                    {truncateWithEllipsis(m.name)}
+                  </td>
+                  <td
+                    className="px-4 py-3 text-text-secondary"
+                    title={m.email}
+                  >
+                    {truncateWithEllipsis(m.email)}
                   </td>
                   <td className="px-4 py-3">
                     <StatusBadge status={m.status} />
@@ -140,13 +134,14 @@ export function List({ members }: { members: MemberRow[] }) {
                   <td className="px-4 py-3 text-text-secondary">
                     {DATE_FMT.format(m.createdAt)}
                   </td>
-                  <td className="px-4 py-3 text-text-secondary">
-                    <span title={m.createdByEmail ?? undefined}>
-                      {formatCreatedBy(m.createdByEmail)}
-                    </span>
+                  <td
+                    className="px-4 py-3 text-text-secondary"
+                    title={m.createdByEmail ?? undefined}
+                  >
+                    {truncateWithEllipsis(m.createdByEmail)}
                   </td>
                   <td className="px-4 py-3">
-                    <RowActions status={m.status} />
+                    <RowActions member={m} />
                   </td>
                 </tr>
               ))}

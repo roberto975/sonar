@@ -1,6 +1,6 @@
+"use server";
+
 import { and, eq } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
-import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { withTenant } from "@/db";
@@ -9,117 +9,26 @@ import { getCompanyContext, type CompanyContext } from "@/lib/auth/context";
 import { generateProvisionalPassword, hash } from "@/lib/auth/hash";
 
 import { CreateMemberSchema, UpdateMemberSchema } from "./schema";
+import type { ActionState } from "./queries";
 
 /**
- * Funcionários CRUD — reads + mutations.
- *
- * NO file-level "use server": `listMembers` is a plain server-side
- * helper called directly by the Server Component page (returns a
- * rich array, not an action result). The three mutations carry an
- * inline "use server" so they are individually server actions —
- * usable from the Gate 3B client forms — without forcing every
- * export in this module to become one.
+ * Funcionários — mutations only. File-level "use server": every
+ * export here is a server action, so client forms importing these
+ * get client-safe references, NOT this module's server-only deps.
+ * Read helpers + shared types live in queries.ts (see the header
+ * there for why the split is mandatory, not stylistic).
  *
  * Authorization is defense-in-depth: the proxy already blocks member
  * from /admin/*, and the admin layout asserts the company is active.
- * Every mutation nonetheless re-derives the role from the session
- * (`requireManager`) because a server action is a public endpoint —
+ * Every mutation re-derives the role from the session
+ * (`requireManager`) anyway — a server action is a public endpoint,
  * same discipline as loginAction.
  *
- * RLS recap (see src/db/index.ts): `withTenant(ctx, …)` scopes
- * automatically for admin (own company). For super_admin it scopes
- * to NOTHING (all rows) — so any super_admin query that must be
- * company-bounded carries an explicit WHERE company_id, and any
- * write validates the target company against the real list first (a
- * UUID shape check is not authorization).
+ * RLS recap (src/db/index.ts): withTenant(ctx, …) auto-scopes for
+ * admin; for super_admin it admits ALL rows, so a write validates
+ * the target company against the real list first (a UUID shape
+ * check is not authorization), and reads carry explicit company_id.
  */
-
-export type MemberStatus = "active" | "pending" | "inactive";
-
-export interface MemberRow {
-  id: string;
-  name: string;
-  email: string;
-  status: MemberStatus;
-  createdAt: Date;
-  createdByEmail: string | null;
-}
-
-function deriveStatus(isActive: boolean, onboarded: boolean): MemberStatus {
-  if (!isActive) return "inactive";
-  return onboarded ? "active" : "pending";
-}
-
-/**
- * List ALL members of one company (active and inactive). Plain
- * helper (NOT a server action) — the Server Component page awaits it
- * directly and hands the full array to the client List, which does
- * search + active/inactive filtering in memory. At the product's
- * volume (10–100 employees per company) client-side filtering is the
- * right call; server round-trips per keystroke would be overkill.
- *
- * Always filtered to role = 'member': admins/super_admin are not
- * "funcionários". For admin, RLS also enforces the company; the
- * explicit company_id predicate is what actually scopes super_admin
- * (RLS admits all rows for that role). Changing company (super_admin)
- * IS a server round-trip — different DB scope — driven by ?empresa=.
- */
-export async function listMembers(
-  ctx: CompanyContext,
-  companyId: string,
-): Promise<MemberRow[]> {
-  const creator = alias(users, "creator");
-
-  const rows = await withTenant(ctx, (tx) =>
-    tx
-      .select({
-        id: users.id,
-        name: users.name,
-        email: users.email,
-        isActive: users.isActive,
-        onboardingCompleted: users.onboardingCompleted,
-        createdAt: users.createdAt,
-        createdByEmail: creator.email,
-      })
-      .from(users)
-      .leftJoin(creator, eq(users.createdBy, creator.id))
-      .where(and(eq(users.role, "member"), eq(users.companyId, companyId)))
-      .orderBy(users.name),
-  );
-
-  return rows.map((r) => ({
-    id: r.id,
-    name: r.name,
-    email: r.email,
-    status: deriveStatus(r.isActive, r.onboardingCompleted),
-    createdAt: r.createdAt,
-    createdByEmail: r.createdByEmail,
-  }));
-}
-
-/**
- * List companies for the super_admin empresa filter. Returns [] for
- * non-super_admin (the filter is not rendered for them). RLS admits
- * all companies under the super_admin role policy — no SECURITY
- * DEFINER needed (the §7 "4th door" discussion concluded: not
- * required).
- */
-export async function listCompanies(
-  ctx: CompanyContext,
-): Promise<{ id: string; name: string }[]> {
-  if (ctx.role !== "super_admin") return [];
-  return withTenant(ctx, (tx) =>
-    tx
-      .select({ id: companies.id, name: companies.name })
-      .from(companies)
-      .orderBy(companies.name),
-  );
-}
-
-export interface ActionState {
-  error?: string;
-  fieldErrors?: Record<string, string>;
-}
 
 /** A server action endpoint is public — re-check the role here even
  *  though the proxy/layout already gate the page. */
@@ -137,9 +46,6 @@ async function requireManager(): Promise<CompanyContext> {
  * the friendly text is built in the app (loose coupling), the DB
  * only emits a stable token. The neon driver surfaces pg fields on
  * the error or its `.cause`; we read both defensively.
- *
- * NOTE: the exact thrown shape is exercised for real in Gate 3B
- * (when the mutations run); 3A only lists. Codes used:
  *   23505 unique_violation  (constraint users_email_unique)
  *   P0001 raise_exception   (enforce_max_users → 'company_max_users_exceeded')
  */
@@ -164,6 +70,20 @@ function mapDbError(err: unknown): string {
   return "Erro ao salvar funcionário. Tente novamente em alguns instantes.";
 }
 
+/** True iff `err` is the M0001 max_users trigger raising. Mirrors
+ *  mapDbError's max_users branch as a boolean for the toggle's
+ *  redirect flag. */
+function isMaxUsersError(err: unknown): boolean {
+  const e = (err ?? {}) as {
+    code?: string;
+    message?: string;
+    cause?: { code?: string; message?: string };
+  };
+  const code = e.code ?? e.cause?.code;
+  const message = `${e.message ?? ""} ${e.cause?.message ?? ""}`;
+  return code === "P0001" && message.includes("company_max_users_exceeded");
+}
+
 /**
  * Create a member in "pending onboarding" state: is_active=true
  * (counts toward max_users), onboarding_completed=false,
@@ -177,7 +97,6 @@ export async function createMember(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  "use server";
   const ctx = await requireManager();
 
   const parsed = CreateMemberSchema.safeParse({
@@ -217,7 +136,6 @@ export async function createMember(
 
   const passwordHash = await hash(generateProvisionalPassword());
 
-  let createdId: string;
   try {
     const inserted = await withTenant(ctx, (tx) =>
       tx
@@ -234,22 +152,22 @@ export async function createMember(
         })
         .returning({ id: users.id }),
     );
-    const row = inserted[0];
-    if (!row) {
-      // INSERT … RETURNING yields exactly one row on success; no row
-      // means the write did not land (should be unreachable — a
-      // failed insert throws). Treat as an unexpected error.
+    if (!inserted[0]) {
+      // INSERT … RETURNING yields one row on success; none means the
+      // write did not land (unreachable — a failed insert throws).
       return { error: mapDbError(new Error("insert returned no row")) };
     }
-    createdId = row.id;
   } catch (err) {
     return { error: mapDbError(err) };
   }
 
   // Outside try/catch: redirect() throws NEXT_REDIRECT by design and
-  // must propagate, not be swallowed by the DB-error handler.
-  revalidatePath("/admin/funcionarios");
-  redirect(`/admin/funcionarios?created=${createdId}`);
+  // must propagate, not be swallowed by the DB-error handler. No
+  // revalidatePath — redirect re-renders the (dynamic) destination;
+  // pairing them would double-fetch. ?created=true drives the flash;
+  // &empresa= keeps super_admin on the company they just acted in
+  // (admin ignores it — its scope is the session).
+  redirect(`/admin/funcionarios?created=true&empresa=${companyId}`);
 }
 
 /** Update name/email only. Never role, company, is_active or
@@ -260,7 +178,6 @@ export async function updateMember(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  "use server";
   const ctx = await requireManager();
 
   const id = formData.get("id");
@@ -281,7 +198,7 @@ export async function updateMember(
     return { error: "Verifique os campos.", fieldErrors };
   }
 
-  let affected: number;
+  let companyId: string | null = null;
   try {
     const updated = await withTenant(ctx, (tx) =>
       tx
@@ -292,37 +209,50 @@ export async function updateMember(
           updatedAt: new Date(),
         })
         .where(and(eq(users.id, id), eq(users.role, "member")))
-        .returning({ id: users.id }),
+        // companyId comes from the DB row, never the form — the
+        // redirect's &empresa= must reflect the real tenant, not a
+        // spoofable hidden field.
+        .returning({ id: users.id, companyId: users.companyId }),
     );
-    affected = updated.length;
+    const row = updated[0];
+    if (!row) {
+      // Zero rows = target outside the caller's RLS scope (or gone).
+      // For admin, RLS made the UPDATE a no-op on a foreign company.
+      return { error: "Funcionário não encontrado." };
+    }
+    companyId = row.companyId;
   } catch (err) {
     return { error: mapDbError(err) };
   }
 
-  if (affected === 0) {
-    return { error: "Funcionário não encontrado." };
-  }
-
-  revalidatePath("/admin/funcionarios");
-  redirect(`/admin/funcionarios?updated=${id}`);
+  // No revalidatePath — see createMember. members always have a
+  // companyId (role-coherence CHECK); ?? "" is a type guard only.
+  redirect(`/admin/funcionarios?updated=true&empresa=${companyId ?? ""}`);
 }
 
 /**
- * Toggle is_active. Deactivation never trips the cap. Reactivation
- * (false→true) does — the M0001 trigger raises, mapped to a friendly
- * message. A pending (never-onboarded) member cannot be reactivated:
- * it has no real password, so "active" would be a dead state — the
- * correct action there is "Reenviar onboarding" (Gate 3B / M0012).
+ * Toggle is_active. Used as a plain `<form action={…}>` (no
+ * useActionState) — its return value would be discarded — so it
+ * ALWAYS redirects and surfaces the outcome via the flash
+ * querystring, preserving &empresa= for super_admin scope. companyId
+ * comes from the DB row, never the form.
+ *
+ * Deactivation never trips the cap. Reactivation (false→true) does —
+ * the M0001 trigger raises, mapped to ?error=max_users. A pending
+ * (never-onboarded) member cannot be reactivated: no real password,
+ * so "active" would be a dead state — defense in depth (the UI also
+ * hides the button), correct action is "Reenviar onboarding"
+ * (M0012). redirect() returns `never`, so each guard narrows below.
  */
 export async function toggleMemberActive(
   formData: FormData,
-): Promise<ActionState> {
-  "use server";
+): Promise<void> {
   const ctx = await requireManager();
+  const scopeFallback = ctx.companyId ?? "";
 
   const id = formData.get("id");
   if (typeof id !== "string" || id.length === 0) {
-    return { error: "Funcionário inválido." };
+    redirect(`/admin/funcionarios?error=not_found&empresa=${scopeFallback}`);
   }
 
   const found = await withTenant(ctx, (tx) =>
@@ -330,6 +260,7 @@ export async function toggleMemberActive(
       .select({
         isActive: users.isActive,
         onboardingCompleted: users.onboardingCompleted,
+        companyId: users.companyId,
       })
       .from(users)
       .where(and(eq(users.id, id), eq(users.role, "member")))
@@ -337,29 +268,38 @@ export async function toggleMemberActive(
   );
   const member = found[0];
   if (!member) {
-    return { error: "Funcionário não encontrado." };
+    redirect(`/admin/funcionarios?error=not_found&empresa=${scopeFallback}`);
   }
 
-  if (member.isActive) {
-    await withTenant(ctx, (tx) =>
-      tx.update(users).set({ isActive: false }).where(eq(users.id, id)),
+  const companyId = member.companyId ?? "";
+  if (!member.onboardingCompleted) {
+    redirect(
+      `/admin/funcionarios?error=pending_onboarding&empresa=${companyId}`,
     );
-  } else {
-    if (!member.onboardingCompleted) {
-      return {
-        error:
-          "Não é possível reativar antes do onboarding completo. Reenvie o onboarding.",
-      };
-    }
-    try {
-      await withTenant(ctx, (tx) =>
-        tx.update(users).set({ isActive: true }).where(eq(users.id, id)),
-      );
-    } catch (err) {
-      return { error: mapDbError(err) };
+  }
+
+  let outcome: "ok" | "max_users" | "unknown" = "ok";
+  try {
+    await withTenant(ctx, (tx) =>
+      tx
+        .update(users)
+        .set({ isActive: !member.isActive })
+        .where(eq(users.id, id)),
+    );
+  } catch (err) {
+    outcome = isMaxUsersError(err) ? "max_users" : "unknown";
+    if (outcome === "unknown") {
+      console.error("toggleMemberActive unexpected error:", err);
     }
   }
 
-  revalidatePath("/admin/funcionarios");
-  return {};
+  // Outside the try: redirect throws NEXT_REDIRECT and must not be
+  // caught. No revalidatePath — see createMember.
+  if (outcome === "max_users") {
+    redirect(`/admin/funcionarios?error=max_users&empresa=${companyId}`);
+  }
+  if (outcome === "unknown") {
+    redirect(`/admin/funcionarios?error=unknown&empresa=${companyId}`);
+  }
+  redirect(`/admin/funcionarios?toggled=true&empresa=${companyId}`);
 }

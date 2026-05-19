@@ -27,6 +27,44 @@ onboarding estar maduro e em produção — não antes, pra não desenhar
 duas vezes. Não bloqueia MVP (admin pode reenviar onboarding como
 workaround manual nesse meio-tempo).
 
+### Bulk actions na listagem de funcionários (pós-launch)
+
+Atualmente single actions (1 user por vez via botões inline).
+Considerar bulk actions (checkbox por linha + ações em massa) se
+feedback de admin pós-launch indicar necessidade real.
+
+Caso de uso primário: desativação em massa pós-layoff (raro mas
+real). Secundário: reenviar onboarding em massa (mais provável se
+Resend tiver problema localizado).
+
+Decisão de adiar (Sprint 1 dia 1): single resolve ~80% dos casos;
+CSV import (dia 2) resolve admissão em massa (mais frequente que
+demissão em massa); construir pra caso especulativo viola YAGNI;
+validação via uso real > especulação. Revisitar após launch Jobin
+se admin reportar fricção. Implementação envolve: estado de seleção
+client-side, modal de confirmação listando afetados, server action
+recebendo array de IDs, tratamento de erro parcial (rollback vs
+best-effort).
+
+### Padrão de dismiss do FlashMessage (Sprint 4 polimento)
+
+Atualmente: auto-dismiss em 4s, sem dismiss manual. Identificado em
+smoke pós-Gate 3B que auto-dismiss pode causar: miss-click se o user
+está interagindo perto da posição do flash; info perdida se não
+notar antes do dismiss.
+
+Padrão proposto (híbrido):
+- Flash de SUCESSO: auto-dismiss em 8-10s (mais longo) + botão "x"
+  pra dismiss manual antecipado. Sucesso é informativo — OK sumir
+  sozinho; quem quer fechar antes, fecha.
+- Flash de ERRO: persiste até o user clicar "x". Erro exige leitura
+  e provável ação — não pode sumir antes de registrar.
+
+Implementação: botão "x" com aria-label no FlashMessage.tsx;
+auto-dismiss condicional ao tipo (success/error já existe no mapa);
+animação suave de aparecer/sumir (hoje é abrupto). Quando: Sprint 4
+(auditoria + polimento pré-launch).
+
 ### Funcionários CRUD — melhorias deferidas (Sprint 4+)
 
 Levantadas no Gate 3A do Entregável 3, nenhuma bloqueia o MVP:

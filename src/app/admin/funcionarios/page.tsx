@@ -1,6 +1,8 @@
+import Link from "next/link";
+
 import { getCompanyContext } from "@/lib/auth/context";
 
-import { listCompanies, listMembers } from "./actions";
+import { listCompanies, listMembers } from "./queries";
 import { EmpresaFilter } from "./components/EmpresaFilter";
 import { List } from "./components/List";
 
@@ -85,15 +87,21 @@ export default async function FuncionariosPage({
         >
           Funcionários
         </h1>
-        <button
-          type="button"
-          disabled
-          title="Cadastro individual chega no Gate 3B"
-          className="cursor-not-allowed rounded-[var(--radius-md)] bg-sonar-500 px-4 py-2 font-medium text-white opacity-60"
-          style={{ fontSize: "var(--text-sm)" }}
+        <Link
+          href={
+            ctx.role === "super_admin"
+              ? `/admin/funcionarios/novo?empresa=${companyId}`
+              : "/admin/funcionarios/novo"
+          }
+          className="rounded-[var(--radius-md)] bg-sonar-500 px-4 py-2 font-medium text-text-on-accent hover:bg-sonar-700"
+          style={{
+            fontSize: "var(--text-sm)",
+            transition:
+              "background-color var(--duration-fast) var(--ease-out-water)",
+          }}
         >
           Cadastrar funcionário
-        </button>
+        </Link>
       </div>
 
       {ctx.role === "super_admin" && (

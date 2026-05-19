@@ -1,4 +1,4 @@
-import type { MemberStatus } from "../actions";
+import type { MemberStatus } from "../queries";
 
 /**
  * Status pill derived from (is_active, onboarding_completed) in
