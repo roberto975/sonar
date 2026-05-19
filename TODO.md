@@ -9,13 +9,20 @@
 
 ### Numeração de migrations (Sprint 1)
 
-- **M0011** = `users.onboarding_completed` flag (hoje, Entregável 3).
-- **M0012** = `create_onboarding_token` SECURITY DEFINER (amanhã,
-  Sprint 1 dia 2 — fluxo de e-mail Resend + tela `/onboarding`).
-  Era reservada como M0011 antes; renumerada porque a flag de
-  onboarding entrou primeiro (migrations são sequenciais por data).
-  Os 3 testes adiados de `consume_onboarding_token` (M0010) e o
-  threading de `user.name` entram junto da M0012.
+- **M0011** = `users.onboarding_completed` flag (Entregável 3).
+- **M0012** = `create_onboarding_token` SECURITY DEFINER (4ª porta) +
+  `CREATE OR REPLACE consume_onboarding_token` corrigindo o BLOCKER do
+  modelo M0011 (guard `is_active=true` rejeitava todo onboarding;
+  agora `already_onboarded`/`user_inactive` + seta
+  `onboarding_completed`). Os 3 testes adiados da M0010 (T1-T3) +
+  5 novos da M0012 (T4-T8) entram aqui no db:check.
+- **M0012-app** = wiring de aplicação (gate separado): Resend
+  (template + helper de envio), `createMember`/"Reenviar onboarding"
+  chamando `generateOnboardingToken` + `create_onboarding_token` +
+  e-mail, tela `/onboarding` (split-screen + form de setar senha +
+  server action que consome). Smoke real ponta-a-ponta.
+- **M0013** = threading de `user.name` pelo auth path (separado —
+  concern distinto; ver entry própria abaixo).
 
 ### "Esqueci minha senha" (Sprint 2/3 — pós-onboarding maduro)
 
@@ -65,6 +72,54 @@ auto-dismiss condicional ao tipo (success/error já existe no mapa);
 animação suave de aparecer/sumir (hoje é abrupto). Quando: Sprint 4
 (auditoria + polimento pré-launch).
 
+### Precisão de auditoria — M0011 set_config redundante sob BYPASSRLS
+
+Descoberto na verificação pré-migrate da M0012 (queries de catálogo
+em produção):
+
+- `onboarding_tokens`: relrowsecurity=true, relforcerowsecurity=TRUE
+- `users`: relrowsecurity=true, relforcerowsecurity=true
+- `neondb_owner`: **rolbypassrls=TRUE**
+- `sonar_app`: rolbypassrls=false
+
+Implicação: BYPASSRLS no atributo do role ignora FORCE RLS. Migrations
+rodam como `neondb_owner` → o backfill DML da M0011 **nunca precisou**
+do `set_config('app.current_user_role','super_admin')` que o DO block
+adicionou.
+
+Status funcional: M0011 migrada e correta; DO block inócuo-redundante;
+sem regressão. Status de auditoria (dívida): o header da M0011 + a
+regra da CLAUDE.md §7 afirmam "FORCE RLS pega o owner, precisa
+set_config" — premissa imprecisa pra `neondb_owner` (tem BYPASSRLS).
+Auditor futuro seria induzido ao erro.
+
+Correção (Sprint 4, varredura de auditoria pré-launch — **não mexer
+agora**, mudança seria editorial):
+- Header da M0011: "set_config é defesa em profundidade pra DML em
+  tabela RLS-forçada SE rodado por role sem BYPASSRLS. Migrations
+  rodam como neondb_owner (BYPASSRLS) e bypassam FORCE RLS por
+  design — redundante aqui; mantido como defesa se BYPASSRLS for
+  revogado no futuro."
+- CLAUDE.md §7: nuance "DML em tabela FORCE RLS precisa set_config
+  QUANDO rodado por role sem BYPASSRLS (sonar_app, roles read-only
+  futuros). neondb_owner tem BYPASSRLS — bypassa. Manter set_config
+  em migrations DML como defesa em profundidade, custo zero."
+
+Inclinação: manter set_config + ajustar comments (defesa em
+profundidade custo zero, protege contra hardening futuro que revogue
+BYPASSRLS). Decisão final na Sprint 4.
+
+### T2 (consume expired branch) — cobertura por revisão, não automação
+
+db:check não exercita `WHEN tl.token_expires_at < NOW() THEN
+'expired'` por design (sonar_app não pode criar token expirado;
+NOW() é constante na txn). Mitigado por: identidade estrutural com
+outros branches do CASE, claim re-check em `expires_at >= NOW()`, e
+revisão humana do SQL. Aceito como cobertura parcial honesta
+(princípio "db:check é 100% sonar_app" prevalece). Revisita se
+Sprint 4 introduzir framework de teste com conexão privilegiada
+isolada do db:check de produção (ex.: teste E2E separado).
+
 ### Funcionários CRUD — melhorias deferidas (Sprint 4+)
 
 Levantadas no Gate 3A do Entregável 3, nenhuma bloqueia o MVP:
@@ -94,40 +149,28 @@ Resolver quando virar fricção real: `gh auth login` no terminal do
 Roberto (Claude nunca toca no token) ou um endpoint/badge de status.
 Não bloqueia roadmap.
 
-### Threading `user.name` através do caminho de auth (Sprint 1 dia 2)
+### M0013 — threading `user.name` pelo caminho de auth
 
-M0007 (`find_user_for_login`) retorna `{id, email, role, companyId,
-isActive}` sem `name`. `authorize`/`jwt`/`session` callbacks não
-threadam `name`. Resultado: `session.user.name === undefined`, então
-a top bar (UserMenu) exibe o e-mail.
+M0007 (`find_user_for_login`) retorna `(id, password_hash, role,
+company_id, user_is_active, company_is_active)` — **sem `name` e sem
+`email`**. `authorize`/`jwt`/`session` callbacks não threadam `name`.
+Resultado: `session.user.name === undefined`, então a top bar
+(UserMenu) exibe o e-mail.
 
-Trabalho coordenado pra Sprint 1 dia 2 junto da M0012
-(`create_onboarding_token`):
-- Migration nova ou alteração de M0007 pra incluir `name` no
-  `RETURNS TABLE`
+Migration própria (concern distinto da M0012):
+- `CREATE OR REPLACE find_user_for_login` incluindo `name` no
+  `RETURNS TABLE` + no `SELECT`
 - `authorize()` em `src/auth.ts` inclui `name` no return
 - Module augmentation em `context.ts` cobre `name` em `Session` e
   `User`
 - JWT e session callbacks copiam `name`
-- `UserMenu` remove o comment `TODO(M0011)` em `Topbar.tsx`
-  (atualizar pra `TODO(M0012)` quando ajustar) e passa
-  `session.user.name`
+- `UserMenu` remove o comment `TODO(M0012)` em `Topbar.tsx`
+  (vira `TODO(M0013)` ou some) e passa `session.user.name`
 - `db:check` ganha asserção sobre `name`
 
-Bundle natural com outras mudanças de SECURITY DEFINER nessa data.
-
-### Sprint 1 dia 2: completar testes de `consume_onboarding_token`
-
-3 testes adiados da M0010 entram junto com a M0012
-(`create_onboarding_token`). Fixture criada pela própria
-`create_onboarding_token` (SECURITY DEFINER que cunha o token,
-rodando como owner) — assim o `db:check` continua operando
-exclusivamente como `sonar_app` com RLS forçada, sem conexão owner
-só pra semear. Testes pendentes: consume success (token válido +
-user inativo → user ativado, token consumido), rejeita expirado,
-rejeita já consumido (caminho race-loss). Cobertura completa do
-consume garantida até final de terça. Razão do adiamento e nota de
-fidelidade de auditoria estão no header do `scripts/check-db.mjs`.
+Os 3 testes do consume (T1-T3) NÃO estão mais aqui — entraram no
+db:check da M0012 (destravados pela própria `create_onboarding_token`
+como fixture).
 
 ### Drizzle não rastreia objetos não-tabela (functions, triggers, RLS)
 

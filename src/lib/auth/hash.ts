@@ -52,6 +52,23 @@ export function generateProvisionalPassword(): string {
   return randomBytes(16).toString("hex");
 }
 
+/**
+ * A single-use onboarding token (the raw value e-mailed to the user).
+ *
+ * 32 bytes → 64 hex chars, ~256 bits of entropy. URL-safe (hex), so
+ * it drops straight into the onboarding link. Generated HERE in Node
+ * — not in SQL — because Postgres core has no random-bytes function
+ * (gen_random_bytes is pgcrypto-only and we deliberately do not
+ * enable pgcrypto; same reason consume hashes with core sha256()).
+ * The raw is passed to create_onboarding_token, which stores ONLY
+ * its SHA-256 and never the raw. Treat the return value like a
+ * secret: it goes in the e-mail body and nowhere else (no logs, no
+ * DB column, no chat).
+ */
+export function generateOnboardingToken(): string {
+  return randomBytes(32).toString("hex");
+}
+
 export async function hash(plaintext: string): Promise<string> {
   return bcryptHash(plaintext, COST);
 }

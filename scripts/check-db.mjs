@@ -36,23 +36,26 @@
  */
 
 /*
- * NOTE: 3 of 4 planned tests for consume_onboarding_token (M0010) are
- * deferred to Sprint 1 day 2 (terça), when create_onboarding_token
- * (M0012) provides the seeding primitive. As of M0010, only
- * invalid_token can be exercised without owner-level fixture writes.
+ * NOTE: M0012 added create_onboarding_token, which is the seeding
+ * primitive the M0010 fixture-bearing tests were waiting for. They
+ * now run as T1 (consume success) and T3 (consume already_used),
+ * alongside the new create tests T4-T8 — all sonar_app-only,
+ * fixture-scoped, single big txn + ROLLBACK (see the M0012 block
+ * just before "4y. Intentional ROLLBACK").
  *
- * This is deliberate: db:check operates exclusively as sonar_app with
- * RLS enforced — matching production runtime conditions. Adding an
- * owner connection just to seed test fixtures would weaken that audit
- * guarantee. We accept partial coverage on M0010 in exchange for full
- * audit fidelity.
- *
- * Tests pending M0012:
- * - consume_onboarding_token success (valid token + inactive user →
- *   user activated, token consumed)
- * - consume_onboarding_token rejects expired tokens
- * - consume_onboarding_token rejects already-consumed tokens
- *   (race-loss path)
+ * The ONE still-deferred case is T2 (consume expired). It is NOT a
+ * "do it later" — it is documentation-only BY DESIGN: db:check is
+ * sonar_app-only and there is no granted path to create an expired
+ * token in a single transaction (NOW() is constant per txn;
+ * create_onboarding_token guards p_ttl_hours > 0). That
+ * impossibility is itself the security property of the
+ * write-restricted token model. Adding an owner connection just to
+ * seed an expired fixture would weaken the sonar_app-only audit
+ * guarantee — that invariant prevails over completeness (the
+ * principle established at M0010). The expired branch is covered by
+ * structural identity with the other CASE branches, the claim's
+ * `expires_at >= NOW()` re-check, and human review (full rationale
+ * in the M0012 migration header + TODO.md).
  */
 
 /**
@@ -73,6 +76,8 @@
  * environment. (M0010: a 5-vs-3 false failure here when sonar-dev
  * gained two out-of-band bootstrap users is what surfaced this.)
  */
+
+import { randomBytes } from "node:crypto";
 
 import { neon, neonConfig, Pool } from "@neondatabase/serverless";
 import ws from "ws";
@@ -910,8 +915,9 @@ try {
       //          before any value is returned);
       //        - the return shape is consistent (user_id NULL, not a
       //          missing column).
-      //      The three fixture-bearing tests (success / expired /
-      //      already_used) are deferred to M0012 — see header NOTE.
+      //      success / already_used now run as T1 / T3 in the M0012
+      //      block below; expired is documentation-only by design
+      //      (see header NOTE + the M0012 block).
       const consumeInvalid = await client.query(
         "SELECT * FROM consume_onboarding_token($1, $2)",
         ["not-a-real-token", "fake-hash"],
@@ -936,6 +942,245 @@ try {
         throw new Error(
           `consume_onboarding_token (invalid) user_id=${consumeRow.user_id}, expected null`,
         );
+      }
+
+      // ── M0012 — create_onboarding_token + consume fix (T1,T3-T8) ──
+      //
+      // One big transaction (BEGIN ~L150, single ROLLBACK below) —
+      // NOT rollback-per-test. Per-test isolation is by DISTINCT
+      // fixture UUIDs (ONB1..ONB6 + a never-seeded id for T4), so a
+      // failure in one test cannot cascade into another. The
+      // create/consume functions are SECURITY DEFINER (owned by
+      // neondb_owner, rolbypassrls=true) so they write through FORCE
+      // RLS regardless of session role; we still set super_admin
+      // context here because the FIXTURE seeding (INSERT users) and
+      // the ASSERTIONS (SELECT onboarding_tokens) run as sonar_app
+      // and need the super_admin policies.
+      //
+      // T2 (expired) is intentionally NOT here: db:check is
+      // sonar_app-only and there is no granted path to create an
+      // expired token in a single transaction (NOW() is constant per
+      // txn; create_onboarding_token guards p_ttl_hours > 0). That
+      // impossibility is itself the security property of the
+      // write-restricted token model — see the M0012 migration
+      // header. Pattern established in M0010: the sonar_app-only
+      // db:check invariant prevails over completeness; the expired
+      // branch is covered by structural identity + the claim's
+      // expires_at re-check + human review.
+      await client.query(
+        "SELECT set_config('app.current_user_role', 'super_admin', true)",
+      );
+
+      const ONB1 = "eeee0001-eeee-4001-8eee-000000000001";
+      const ONB2 = "eeee0002-eeee-4002-8eee-000000000002";
+      const ONB3 = "eeee0003-eeee-4003-8eee-000000000003";
+      const ONB4 = "eeee0004-eeee-4004-8eee-000000000004";
+      const ONB5 = "eeee0005-eeee-4005-8eee-000000000005";
+      const ONB6 = "eeee0006-eeee-4006-8eee-000000000006";
+      const ONB_ABSENT = "eeee9999-eeee-4999-8eee-000000000999";
+
+      // Seed dedicated members in COMPANY_A. is_active /
+      // onboarding_completed are set per the test the row serves.
+      await client.query(
+        `INSERT INTO users (id, company_id, email, password_hash, name, role, is_active, onboarding_completed) VALUES
+          ($1,  $7, 'onb1@m0012.test', 'prov', 'ONB1', 'member', true,  false),
+          ($2,  $7, 'onb2@m0012.test', 'prov', 'ONB2', 'member', true,  true),
+          ($3,  $7, 'onb3@m0012.test', 'prov', 'ONB3', 'member', false, false),
+          ($4,  $7, 'onb4@m0012.test', 'prov', 'ONB4', 'member', true,  false),
+          ($5,  $7, 'onb5@m0012.test', 'prov', 'ONB5', 'member', true,  false),
+          ($6,  $7, 'onb6@m0012.test', 'prov', 'ONB6', 'member', true,  false)`,
+        [ONB1, ONB2, ONB3, ONB4, ONB5, ONB6, COMPANY_A],
+      );
+
+      const sha256Hex = async (raw) =>
+        (
+          await client.query(
+            "SELECT encode(sha256(convert_to($1, 'UTF8')), 'hex') AS h",
+            [raw],
+          )
+        ).rows[0].h;
+
+      // ── T1 — consume success ──────────────────────────────────
+      const raw1 = randomBytes(32).toString("hex");
+      const c1 = await client.query(
+        "SELECT * FROM create_onboarding_token($1, $2, $3)",
+        [ONB1, raw1, 72],
+      );
+      if (c1.rows[0].success !== true) {
+        throw new Error(
+          `T1 create_onboarding_token success=${c1.rows[0].success}, expected true (error_reason=${c1.rows[0].error_reason})`,
+        );
+      }
+      const t1 = await client.query(
+        "SELECT * FROM consume_onboarding_token($1, $2)",
+        [raw1, "NEWHASH1"],
+      );
+      if (t1.rows[0].success !== true) {
+        throw new Error(
+          `T1 consume success=${t1.rows[0].success}, expected true (error_reason=${t1.rows[0].error_reason})`,
+        );
+      }
+      const u1 = await client.query(
+        "SELECT password_hash, onboarding_completed, email_verified FROM users WHERE id = $1",
+        [ONB1],
+      );
+      if (u1.rows[0].password_hash !== "NEWHASH1") {
+        throw new Error(
+          `T1 password_hash=${u1.rows[0].password_hash}, expected 'NEWHASH1' (provisional must be overwritten)`,
+        );
+      }
+      if (u1.rows[0].onboarding_completed !== true) {
+        throw new Error(
+          `T1 onboarding_completed=${u1.rows[0].onboarding_completed}, expected true`,
+        );
+      }
+      if (u1.rows[0].email_verified === null) {
+        throw new Error("T1 email_verified is null, expected a timestamp");
+      }
+      const tok1 = await client.query(
+        "SELECT consumed_at FROM onboarding_tokens WHERE user_id = $1",
+        [ONB1],
+      );
+      if (tok1.rows.length !== 1 || tok1.rows[0].consumed_at === null) {
+        throw new Error(
+          `T1 onboarding_tokens row not consumed (rows=${tok1.rows.length}, consumed_at=${tok1.rows[0]?.consumed_at})`,
+        );
+      }
+
+      // ── T3 — consume already_used (dedicated ONB6) ────────────
+      const raw6 = randomBytes(32).toString("hex");
+      await client.query(
+        "SELECT * FROM create_onboarding_token($1, $2, $3)",
+        [ONB6, raw6, 72],
+      );
+      const t3first = await client.query(
+        "SELECT * FROM consume_onboarding_token($1, $2)",
+        [raw6, "H6"],
+      );
+      if (t3first.rows[0].success !== true) {
+        throw new Error(
+          `T3 first consume success=${t3first.rows[0].success}, expected true`,
+        );
+      }
+      const t3second = await client.query(
+        "SELECT * FROM consume_onboarding_token($1, $2)",
+        [raw6, "H6"],
+      );
+      if (
+        t3second.rows[0].success !== false ||
+        t3second.rows[0].error_reason !== "already_used"
+      ) {
+        throw new Error(
+          `T3 second consume: success=${t3second.rows[0].success} error_reason=${t3second.rows[0].error_reason}, expected false/already_used`,
+        );
+      }
+
+      // ── T4 — create user_not_found ────────────────────────────
+      const t4 = await client.query(
+        "SELECT * FROM create_onboarding_token($1, $2, $3)",
+        [ONB_ABSENT, randomBytes(32).toString("hex"), 72],
+      );
+      if (
+        t4.rows[0].success !== false ||
+        t4.rows[0].error_reason !== "user_not_found"
+      ) {
+        throw new Error(
+          `T4: success=${t4.rows[0].success} error_reason=${t4.rows[0].error_reason}, expected false/user_not_found`,
+        );
+      }
+
+      // ── T5 — create already_onboarded (ONB2) ──────────────────
+      const t5 = await client.query(
+        "SELECT * FROM create_onboarding_token($1, $2, $3)",
+        [ONB2, randomBytes(32).toString("hex"), 72],
+      );
+      if (
+        t5.rows[0].success !== false ||
+        t5.rows[0].error_reason !== "already_onboarded"
+      ) {
+        throw new Error(
+          `T5: success=${t5.rows[0].success} error_reason=${t5.rows[0].error_reason}, expected false/already_onboarded`,
+        );
+      }
+
+      // ── T6 — create user_inactive (ONB3) ──────────────────────
+      const t6 = await client.query(
+        "SELECT * FROM create_onboarding_token($1, $2, $3)",
+        [ONB3, randomBytes(32).toString("hex"), 72],
+      );
+      if (
+        t6.rows[0].success !== false ||
+        t6.rows[0].error_reason !== "user_inactive"
+      ) {
+        throw new Error(
+          `T6: success=${t6.rows[0].success} error_reason=${t6.rows[0].error_reason}, expected false/user_inactive`,
+        );
+      }
+
+      // ── T7 — create success: row + hash + expiry (±1min) ──────
+      const raw7 = randomBytes(32).toString("hex");
+      const t7 = await client.query(
+        "SELECT * FROM create_onboarding_token($1, $2, $3)",
+        [ONB4, raw7, 72],
+      );
+      if (t7.rows[0].success !== true) {
+        throw new Error(
+          `T7: success=${t7.rows[0].success}, expected true (error_reason=${t7.rows[0].error_reason})`,
+        );
+      }
+      const tok7 = await client.query(
+        `SELECT token_hash, consumed_at,
+                (expires_at BETWEEN NOW() + interval '72 hours' - interval '1 minute'
+                                AND NOW() + interval '72 hours' + interval '1 minute') AS ttl_ok
+         FROM onboarding_tokens WHERE user_id = $1`,
+        [ONB4],
+      );
+      if (tok7.rows.length !== 1) {
+        throw new Error(
+          `T7 onboarding_tokens rows=${tok7.rows.length}, expected 1`,
+        );
+      }
+      if (tok7.rows[0].token_hash !== (await sha256Hex(raw7))) {
+        throw new Error("T7 token_hash != sha256(raw7)");
+      }
+      if (tok7.rows[0].consumed_at !== null) {
+        throw new Error("T7 consumed_at not null on a fresh token");
+      }
+      if (tok7.rows[0].ttl_ok !== true) {
+        throw new Error("T7 expires_at not within now+72h ±1min");
+      }
+
+      // ── T8 — create invalidates previous (ONB5) ───────────────
+      const raw8a = randomBytes(32).toString("hex");
+      const raw8b = randomBytes(32).toString("hex");
+      await client.query(
+        "SELECT * FROM create_onboarding_token($1, $2, $3)",
+        [ONB5, raw8a, 72],
+      );
+      await client.query(
+        "SELECT * FROM create_onboarding_token($1, $2, $3)",
+        [ONB5, raw8b, 72],
+      );
+      const tok8 = await client.query(
+        "SELECT token_hash, consumed_at FROM onboarding_tokens WHERE user_id = $1",
+        [ONB5],
+      );
+      if (tok8.rows.length !== 2) {
+        throw new Error(
+          `T8 onboarding_tokens rows=${tok8.rows.length}, expected 2 (prior kept as audit trail)`,
+        );
+      }
+      const hash8a = await sha256Hex(raw8a);
+      const hash8b = await sha256Hex(raw8b);
+      const row8a = tok8.rows.find((r) => r.token_hash === hash8a);
+      const row8b = tok8.rows.find((r) => r.token_hash === hash8b);
+      if (!row8a || row8a.consumed_at === null) {
+        throw new Error(
+          "T8 first token not invalidated (consumed_at should be set by the 2nd create)",
+        );
+      }
+      if (!row8b || row8b.consumed_at !== null) {
+        throw new Error("T8 second token should be live (consumed_at null)");
       }
 
       // 4y. Intentional ROLLBACK — sonar-dev stays clean.
@@ -976,7 +1221,14 @@ try {
       console.log("  - invalid token returns exactly 1 row (anchored LEFT JOIN — F4 fix)");
       console.log("  - success=false, error_reason='invalid_token', user_id=null (consistent shape)");
       console.log("  - sonar_app can EXECUTE the SECURITY DEFINER (M0010 GRANT works)");
-      console.log("  - success/expired/already_used deferred to M0012 (need create_onboarding_token fixture)");
+      console.log("");
+      console.log("M0012 create_onboarding_token + consume fix OK:");
+      console.log("  - T1 consume success: password overwritten, onboarding_completed=true, email_verified set, token consumed");
+      console.log("  - T3 consume already_used (2nd consume rejected)");
+      console.log("  - T4 create user_not_found · T5 already_onboarded · T6 user_inactive");
+      console.log("  - T7 create success: 1 row, hash=sha256(raw), consumed_at null, expiry now+72h ±1min");
+      console.log("  - T8 resend invalidates prior token, keeps it as audit trail (2 rows)");
+      console.log("  - T2 expired: documentation-only by design (sonar_app cannot mint an expired token)");
     } finally {
       client.release();
     }
