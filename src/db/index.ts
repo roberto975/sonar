@@ -131,6 +131,14 @@ export async function withTenant<T>(
     throw new Error("withTenant: companyId is not a valid UUID v4");
   }
 
+  // ctx.userId comes from the session — already validated as a UUID
+  // string upstream by getCompanyContext. Re-check here so the SQL
+  // injection barrier stays tight even if a future caller bypasses
+  // getCompanyContext.
+  if (!UUID_V4_RE.test(ctx.userId)) {
+    throw new Error("withTenant: userId is not a valid UUID v4");
+  }
+
   return dbPublic.transaction(async (tx) => {
     // set_config(name, value, is_local=true) is functionally identical
     // to SET LOCAL but accepts parameter binding — the values flow
@@ -143,6 +151,15 @@ export async function withTenant<T>(
         sql`SELECT set_config('app.current_company_id', ${ctx.companyId}, true)`,
       );
     }
+    // app.current_user_id is set for ALL roles (super_admin too).
+    // Required by cycle_assignments_member_own policy (M0016) for
+    // per-evaluator scoping, and useful for future audit/log paths.
+    // Super_admin doesn't gate any current policy on user_id, but
+    // setting it costs nothing and avoids "is it set here?" surprises
+    // when policies evolve.
+    await tx.execute(
+      sql`SELECT set_config('app.current_user_id', ${ctx.userId}, true)`,
+    );
     return fn(tx);
   });
 }

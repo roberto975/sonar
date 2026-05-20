@@ -7,6 +7,35 @@
 
 ## Documentação pendente
 
+### PRODUCT.md §X.5 (auto-avaliação) + ANONYMITY.md §3.9.4 — flag has_self_assessment
+
+A M0016 introduziu `cycles.has_self_assessment` (boolean NOT NULL
+DEFAULT true). Quando true, `populate_cycle_self_assignments` insere
+uma auto-avaliação por avaliado em draft → active. Quando false, o
+trigger `validate_cycle_assignment` (INVARIANT 3) rejeita INSERT
+manual de self-pair.
+
+Reescrita pendente em `docs/PRODUCT.md` §X.5:
+
+ANTES (V1 original): "Member sempre tem 1 assignment de self,
+criado automaticamente."
+
+DEPOIS (V1 final, M0016): "Auto-avaliação é configurável por ciclo
+via flag `cycles.has_self_assessment` (default true). Quando
+ativada, o sistema cria 1 assignment de self por avaliado no
+momento draft → active (trigger
+`trg_cycles_create_snapshot_on_activate` chama
+`populate_cycle_self_assignments`). Quando desativada, nenhuma
+auto-avaliação é gerada; qualquer tentativa de INSERT direto com
+evaluator_id = evaluatee_id é rejeitada por trigger."
+
+E em `docs/ANONYMITY.md` §3.9.4 (ou seção sobre `cycle_assignments`):
+mencionar que o admin pode optar por DESLIGAR self num ciclo, com
+trigger garantindo que essa preferência não pode ser violada por
+INSERT manual.
+
+Out of scope da Parte 4 (M0016) — fica pra próximo PR de docs.
+
 ### ANONYMITY.md §3.12 — exceção super_admin bypass em reject_snapshot_mutation
 
 A M0015 introduziu o trigger `reject_snapshot_mutation` nas 5

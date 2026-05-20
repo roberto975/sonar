@@ -47,6 +47,7 @@ export * from "./cycle_snapshot_questions";
 export * from "./cycle_snapshot_templates";
 export * from "./cycle_snapshot_template_sections";
 export * from "./cycle_snapshot_template_questions";
+export * from "./cycle_assignments";
 export * from "./accounts";
 export * from "./sessions";
 export * from "./verification_tokens";

@@ -603,6 +603,130 @@ try {
     }
   }
 
+  // 3f. M0016 structural — cycle_assignments table + has_self_assessment
+  //     column on cycles, 5 INVOKER functions, 5 triggers (4 numeric
+  //     BEFORE UPDATE/INSERT + 1 BEFORE DELETE), 3 policies, RLS forced,
+  //     "4 doors" invariant still 4.
+  {
+    const client = await pool.connect();
+    try {
+      // ---------- has_self_assessment column ----------
+      const hsa = await client.query(
+        `SELECT data_type, is_nullable, column_default
+           FROM information_schema.columns
+          WHERE table_schema='public' AND table_name='cycles'
+            AND column_name='has_self_assessment'`,
+      );
+      if (
+        hsa.rows.length !== 1 ||
+        hsa.rows[0].data_type !== "boolean" ||
+        hsa.rows[0].is_nullable !== "NO" ||
+        !/true/.test(String(hsa.rows[0].column_default))
+      ) {
+        throw new Error(
+          `M0016: cycles.has_self_assessment shape wrong: ${JSON.stringify(hsa.rows[0])}`,
+        );
+      }
+
+      // ---------- cycle_assignments table ----------
+      const ca = await client.query(
+        `SELECT table_name FROM information_schema.tables
+          WHERE table_schema='public' AND table_name='cycle_assignments'`,
+      );
+      if (ca.rows.length !== 1) {
+        throw new Error("M0016: cycle_assignments table missing");
+      }
+
+      // ---------- 5 new functions, all SECURITY INVOKER ----------
+      const m16Functions = [
+        "validate_cycle_assignment",
+        "protect_cycle_assignments_member_columns",
+        "set_cycle_assignment_completed_at",
+        "reject_member_delete_assignment",
+        "populate_cycle_self_assignments",
+      ];
+      const fns = await client.query(
+        `SELECT proname, prosecdef FROM pg_proc p
+            JOIN pg_namespace n ON n.oid = p.pronamespace
+           WHERE n.nspname='public' AND proname = ANY($1)`,
+        [m16Functions],
+      );
+      if (fns.rows.length !== m16Functions.length) {
+        const found = new Set(fns.rows.map((r) => r.proname));
+        const missing = m16Functions.filter((f) => !found.has(f));
+        throw new Error(`M0016: functions missing: ${JSON.stringify(missing)}`);
+      }
+      for (const f of fns.rows) {
+        if (f.prosecdef !== false) {
+          throw new Error(
+            `M0016: ${f.proname} prosecdef=${f.prosecdef} (expected false / INVOKER)`,
+          );
+        }
+      }
+
+      // ---------- "4 doors" invariant still intact ----------
+      const def = await client.query(
+        `SELECT count(*)::int AS n FROM pg_proc p
+            JOIN pg_namespace n ON n.oid = p.pronamespace
+           WHERE n.nspname='public' AND p.prosecdef=true`,
+      );
+      if (def.rows[0].n !== 4) {
+        throw new Error(
+          `M0016: SECURITY DEFINER count=${def.rows[0].n} (expected 4 — CLAUDE.md §7 invariant)`,
+        );
+      }
+
+      // ---------- 5 new triggers on cycle_assignments ----------
+      const m16Triggers = [
+        "trg_cycle_assignments_01_validate_invariants",
+        "trg_cycle_assignments_02_protect_member_columns",
+        "trg_cycle_assignments_03_set_completed_at",
+        "trg_cycle_assignments_04_set_updated_at",
+        "trg_cycle_assignments_reject_member_delete",
+      ];
+      const trgs = await client.query(
+        `SELECT DISTINCT trigger_name FROM information_schema.triggers
+          WHERE trigger_schema='public' AND trigger_name = ANY($1)`,
+        [m16Triggers],
+      );
+      if (trgs.rows.length !== m16Triggers.length) {
+        const found = new Set(trgs.rows.map((r) => r.trigger_name));
+        const missing = m16Triggers.filter((t) => !found.has(t));
+        throw new Error(`M0016: triggers missing: ${JSON.stringify(missing)}`);
+      }
+
+      // ---------- RLS enabled + forced ----------
+      const rls = await client.query(
+        `SELECT relrowsecurity, relforcerowsecurity FROM pg_class
+          WHERE relname='cycle_assignments' AND relnamespace='public'::regnamespace`,
+      );
+      if (
+        rls.rows.length !== 1 ||
+        rls.rows[0].relrowsecurity !== true ||
+        rls.rows[0].relforcerowsecurity !== true
+      ) {
+        throw new Error("M0016: cycle_assignments RLS not enabled+forced");
+      }
+
+      // ---------- 3 policies ----------
+      const pols = await client.query(
+        `SELECT count(*)::int AS n FROM pg_policies
+          WHERE schemaname='public' AND tablename='cycle_assignments'`,
+      );
+      if (pols.rows[0].n !== 3) {
+        throw new Error(
+          `M0016: expected 3 policies on cycle_assignments, got ${pols.rows[0].n}`,
+        );
+      }
+
+      console.log(
+        `M0016 structural OK: cycle_assignments table + has_self_assessment col, ${m16Functions.length} SECURITY INVOKER functions, ${m16Triggers.length} triggers, RLS forced, 3 policies; "4 doors" invariant intact`,
+      );
+    } finally {
+      client.release();
+    }
+  }
+
   // 4. RLS isolation — seed + walkthrough across roles, ROLLBACK at end.
   //
   // The raw `client.query(...)` calls here are equivalent to what
@@ -2227,6 +2351,600 @@ try {
       console.log("  - immutability (2,3,4): admin UPDATE/DELETE rejected loud; member silently 0 rows (RLS fail-closed)");
       console.log("  - cascade (1): super_admin DELETE cycle removed snapshots via bypass");
 
+      // 4ab. M0016 behavioral — cycle_assignments validate invariants
+      //      (4), trigger chain bypass, member protect, snapshot
+      //      trigger side effects, populate_cycle_self_assignments.
+      //      20 sub-tests as enumerated in the M0016 pre-impl spec.
+      await client.query(
+        "SELECT set_config('app.current_user_role', 'super_admin', true)",
+      );
+
+      // ---- Fixtures specific to M0016 ----
+      // Reuses the existing pool (M0006 fixture: SECTION_A,
+      // QUESTION_A, TEMPLATE_A in COMPANY_A; SECTION_B / TEMPLATE_B
+      // in COMPANY_B; template_sections row for TEMPLATE_A from
+      // 4aa). Users: A1 (admin/A), A2 (member/A), B1 (admin/B).
+      // Need a member in COMPANY_B for some cross-tenant scenarios
+      // — seed a fresh one.
+      const B2_ID = "bbbb2222-bbbb-4222-8bbb-222222222222";
+      await client.query(
+        `INSERT INTO users (id, company_id, email, password_hash, name, role)
+         VALUES ($1, $2, 'b2@rls.test', 'x', 'B2', 'member')`,
+        [B2_ID, COMPANY_B],
+      );
+
+      // Fresh cycle in COMPANY_A for the INSERT tests (still draft).
+      const CYCLE_M16 = "33333333-aaaa-4333-8333-000000000001";
+      const CYCLE_M16_NO_SELF = "33333333-aaaa-4333-8333-000000000002";
+      const CYCLE_M16_FOR_TRIGGER = "33333333-aaaa-4333-8333-000000000003";
+
+      await client.query(
+        `INSERT INTO cycles (
+           id, company_id, name,
+           evaluation_period_start, evaluation_period_end,
+           response_window_start, response_window_end
+         ) VALUES (
+           $1, $2, 'M0016 draft',
+           now() + interval '60 days', now() + interval '90 days',
+           now() + interval '91 days', now() + interval '120 days'
+         )`,
+        [CYCLE_M16, COMPANY_A],
+      );
+
+      // has_self_assessment=false cycle (tests 6 + 18).
+      await client.query(
+        `INSERT INTO cycles (
+           id, company_id, name, has_self_assessment,
+           evaluation_period_start, evaluation_period_end,
+           response_window_start, response_window_end
+         ) VALUES (
+           $1, $2, 'M0016 no-self', false,
+           now() + interval '60 days', now() + interval '90 days',
+           now() + interval '91 days', now() + interval '120 days'
+         )`,
+        [CYCLE_M16_NO_SELF, COMPANY_A],
+      );
+
+      // Cycle that will be activated to test trigger side effects
+      // (tests 17, 19, 20).
+      await client.query(
+        `INSERT INTO cycles (
+           id, company_id, name,
+           evaluation_period_start, evaluation_period_end,
+           response_window_start, response_window_end
+         ) VALUES (
+           $1, $2, 'M0016 for-trigger',
+           now() + interval '60 days', now() + interval '90 days',
+           now() + interval '91 days', now() + interval '120 days'
+         )`,
+        [CYCLE_M16_FOR_TRIGGER, COMPANY_A],
+      );
+
+      // Role category UUIDs for both companies (system-seeded by
+      // M0014 trigger).
+      const peerCatA = await client.query(
+        `SELECT id FROM evaluator_role_categories
+          WHERE company_id::text = $1 AND slug = 'peer' AND is_system = true`,
+        [COMPANY_A],
+      );
+      const peerCatB = await client.query(
+        `SELECT id FROM evaluator_role_categories
+          WHERE company_id::text = $1 AND slug = 'peer' AND is_system = true`,
+        [COMPANY_B],
+      );
+      const selfCatA = await client.query(
+        `SELECT id FROM evaluator_role_categories
+          WHERE company_id::text = $1 AND slug = 'self' AND is_system = true`,
+        [COMPANY_A],
+      );
+      const PEER_A = peerCatA.rows[0].id;
+      const PEER_B = peerCatB.rows[0].id;
+      const SELF_A = selfCatA.rows[0].id;
+
+      // A snapshot_template_id from a DIFFERENT cycle — for test 4.
+      // CYCLE_FOR_CRON_ACTIVATE was activated by cycle_run_daily and
+      // its snapshot exists.
+      const otherSnap = await client.query(
+        `SELECT id FROM cycle_snapshot_templates
+          WHERE cycle_id::text = $1 LIMIT 1`,
+        [CYCLE_FOR_CRON_ACTIVATE],
+      );
+      const OTHER_CYCLE_SNAPSHOT_TEMPLATE_ID = otherSnap.rows[0]?.id;
+      if (!OTHER_CYCLE_SNAPSHOT_TEMPLATE_ID) {
+        throw new Error(
+          "M0016: precondition failed — no snapshot template exists for cross-cycle test 4",
+        );
+      }
+
+      // ============================================================
+      // Test 1: INSERT with evaluator from another company rejected
+      //         (B1 is admin in COMPANY_B, cycle is in COMPANY_A)
+      // ============================================================
+      await client.query("SAVEPOINT before_m0016_t1");
+      let t1Rejected = false;
+      try {
+        await client.query(
+          `INSERT INTO cycle_assignments (
+             cycle_id, evaluator_id, evaluatee_id,
+             evaluator_role_category_id, template_id
+           ) VALUES ($1, $2, $3, $4, $5)`,
+          [CYCLE_M16, B1_ID, A2_ID, PEER_A, TEMPLATE_A],
+        );
+      } catch (err) {
+        if (/Company mismatch.*evaluator/.test(String(err))) t1Rejected = true;
+        else throw err;
+      }
+      await client.query("ROLLBACK TO SAVEPOINT before_m0016_t1");
+      if (!t1Rejected) {
+        throw new Error("M0016 test 1: cross-tenant evaluator not rejected");
+      }
+
+      // ============================================================
+      // Test 2: INSERT with template from another company rejected
+      // ============================================================
+      await client.query("SAVEPOINT before_m0016_t2");
+      let t2Rejected = false;
+      try {
+        await client.query(
+          `INSERT INTO cycle_assignments (
+             cycle_id, evaluator_id, evaluatee_id,
+             evaluator_role_category_id, template_id
+           ) VALUES ($1, $2, $3, $4, $5)`,
+          [CYCLE_M16, A1_ID, A2_ID, PEER_A, TEMPLATE_B],
+        );
+      } catch (err) {
+        if (/Company mismatch.*template/.test(String(err))) t2Rejected = true;
+        else throw err;
+      }
+      await client.query("ROLLBACK TO SAVEPOINT before_m0016_t2");
+      if (!t2Rejected) {
+        throw new Error("M0016 test 2: cross-tenant template not rejected");
+      }
+
+      // ============================================================
+      // Test 3: INSERT with role category from another company rejected
+      // ============================================================
+      await client.query("SAVEPOINT before_m0016_t3");
+      let t3Rejected = false;
+      try {
+        await client.query(
+          `INSERT INTO cycle_assignments (
+             cycle_id, evaluator_id, evaluatee_id,
+             evaluator_role_category_id, template_id
+           ) VALUES ($1, $2, $3, $4, $5)`,
+          [CYCLE_M16, A1_ID, A2_ID, PEER_B, TEMPLATE_A],
+        );
+      } catch (err) {
+        if (/Company mismatch.*role/.test(String(err))) t3Rejected = true;
+        else throw err;
+      }
+      await client.query("ROLLBACK TO SAVEPOINT before_m0016_t3");
+      if (!t3Rejected) {
+        throw new Error("M0016 test 3: cross-tenant role not rejected");
+      }
+
+      // ============================================================
+      // Test 4: INSERT with snapshot_template_id from another cycle rejected
+      // ============================================================
+      await client.query("SAVEPOINT before_m0016_t4");
+      let t4Rejected = false;
+      try {
+        await client.query(
+          `INSERT INTO cycle_assignments (
+             cycle_id, evaluator_id, evaluatee_id,
+             evaluator_role_category_id, template_id, snapshot_template_id
+           ) VALUES ($1, $2, $3, $4, $5, $6)`,
+          [CYCLE_M16, A1_ID, A2_ID, PEER_A, TEMPLATE_A, OTHER_CYCLE_SNAPSHOT_TEMPLATE_ID],
+        );
+      } catch (err) {
+        if (/snapshot_template_id belongs to cycle/.test(String(err))) t4Rejected = true;
+        else throw err;
+      }
+      await client.query("ROLLBACK TO SAVEPOINT before_m0016_t4");
+      if (!t4Rejected) {
+        throw new Error("M0016 test 4: cross-cycle snapshot not rejected");
+      }
+
+      // ============================================================
+      // Test 5: INSERT evaluator=evaluatee with non-self role rejected
+      // ============================================================
+      await client.query("SAVEPOINT before_m0016_t5");
+      let t5Rejected = false;
+      try {
+        await client.query(
+          `INSERT INTO cycle_assignments (
+             cycle_id, evaluator_id, evaluatee_id,
+             evaluator_role_category_id, template_id
+           ) VALUES ($1, $2, $2, $3, $4)`,
+          [CYCLE_M16, A2_ID, PEER_A, TEMPLATE_A],
+        );
+      } catch (err) {
+        const errStr = String(err);
+        const matched = /Self assignment requires role slug/.test(errStr);
+        if (matched) t5Rejected = true;
+        else throw err;
+      }
+      await client.query("ROLLBACK TO SAVEPOINT before_m0016_t5");
+      if (!t5Rejected) {
+        throw new Error("M0016 test 5: evaluator=evaluatee with non-self role not rejected");
+      }
+
+      // ============================================================
+      // Test 6: INSERT self into cycle with has_self_assessment=false rejected
+      // ============================================================
+      await client.query("SAVEPOINT before_m0016_t6");
+      let t6Rejected = false;
+      try {
+        await client.query(
+          `INSERT INTO cycle_assignments (
+             cycle_id, evaluator_id, evaluatee_id,
+             evaluator_role_category_id, template_id
+           ) VALUES ($1, $2, $2, $3, $4)`,
+          [CYCLE_M16_NO_SELF, A2_ID, SELF_A, TEMPLATE_A],
+        );
+      } catch (err) {
+        if (/does not allow self-assessment/.test(String(err))) t6Rejected = true;
+        else {
+          throw err;
+        }
+      }
+      await client.query("ROLLBACK TO SAVEPOINT before_m0016_t6");
+      if (!t6Rejected) {
+        throw new Error("M0016 test 6: self in has_self_assessment=false cycle not rejected");
+      }
+
+      // ============================================================
+      // Test 7: INSERT role=self with evaluator≠evaluatee rejected
+      // ============================================================
+      await client.query("SAVEPOINT before_m0016_t7");
+      let t7Rejected = false;
+      try {
+        await client.query(
+          `INSERT INTO cycle_assignments (
+             cycle_id, evaluator_id, evaluatee_id,
+             evaluator_role_category_id, template_id
+           ) VALUES ($1, $2, $3, $4, $5)`,
+          [CYCLE_M16, A1_ID, A2_ID, SELF_A, TEMPLATE_A],
+        );
+      } catch (err) {
+        if (/slug='self' requires evaluator_id = evaluatee_id/.test(String(err))) t7Rejected = true;
+        else {
+          throw err;
+        }
+      }
+      await client.query("ROLLBACK TO SAVEPOINT before_m0016_t7");
+      if (!t7Rejected) {
+        throw new Error("M0016 test 7: self role with different evaluator/evaluatee not rejected");
+      }
+
+      // ============================================================
+      // Test 8: admin INSERT in active cycle rejected
+      //         Uses CYCLE_FOR_CRON_ACTIVATE (now active from cycle_run_daily)
+      // ============================================================
+      await client.query(
+        "SELECT set_config('app.current_user_role', 'admin', true)",
+      );
+      await client.query(
+        "SELECT set_config('app.current_company_id', $1, true)",
+        [COMPANY_A],
+      );
+      await client.query("SAVEPOINT before_m0016_t8");
+      let t8Rejected = false;
+      try {
+        await client.query(
+          `INSERT INTO cycle_assignments (
+             cycle_id, evaluator_id, evaluatee_id,
+             evaluator_role_category_id, template_id
+           ) VALUES ($1, $2, $3, $4, $5)`,
+          [CYCLE_FOR_CRON_ACTIVATE, A1_ID, A2_ID, PEER_A, TEMPLATE_A],
+        );
+      } catch (err) {
+        if (/Cannot insert assignments after cycle is active/.test(String(err))) t8Rejected = true;
+        else {
+          throw err;
+        }
+      }
+      await client.query("ROLLBACK TO SAVEPOINT before_m0016_t8");
+      if (!t8Rejected) {
+        throw new Error("M0016 test 8: admin INSERT in active cycle not rejected");
+      }
+
+      // ============================================================
+      // Test 9: super_admin INSERT in active cycle permitted
+      // ============================================================
+      await client.query(
+        "SELECT set_config('app.current_user_role', 'super_admin', true)",
+      );
+      const t9Insert = await client.query(
+        `INSERT INTO cycle_assignments (
+           cycle_id, evaluator_id, evaluatee_id,
+           evaluator_role_category_id, template_id
+         ) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+        [CYCLE_FOR_CRON_ACTIVATE, A1_ID, A2_ID, PEER_A, TEMPLATE_A],
+      );
+      if (t9Insert.rowCount !== 1) {
+        throw new Error("M0016 test 9: super_admin INSERT in active failed");
+      }
+      // Clean up — super_admin DELETE works on the row (no
+      // SAVEPOINT/ROLLBACK pattern because @neondatabase/serverless's
+      // WS driver appears to surface a stale error from earlier
+      // SAVEPOINTs when one savepoint cycle wraps a successful query;
+      // explicit DELETE bypasses that path.
+      await client.query(
+        `DELETE FROM cycle_assignments WHERE id = $1`,
+        [t9Insert.rows[0].id],
+      );
+
+      // ============================================================
+      // Test 15: UNIQUE (cycle, evaluator, evaluatee) prevents duplicates
+      // ============================================================
+      // Insert one assignment, try to insert again — second fails.
+      const dupA = await client.query(
+        `INSERT INTO cycle_assignments (
+           cycle_id, evaluator_id, evaluatee_id,
+           evaluator_role_category_id, template_id
+         ) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+        [CYCLE_M16, A1_ID, A2_ID, PEER_A, TEMPLATE_A],
+      );
+      if (dupA.rowCount !== 1) {
+        throw new Error("M0016 test 15: precondition INSERT failed");
+      }
+      await client.query("SAVEPOINT before_m0016_t15");
+      let t15Rejected = false;
+      try {
+        await client.query(
+          `INSERT INTO cycle_assignments (
+             cycle_id, evaluator_id, evaluatee_id,
+             evaluator_role_category_id, template_id
+           ) VALUES ($1, $2, $3, $4, $5)`,
+          [CYCLE_M16, A1_ID, A2_ID, PEER_A, TEMPLATE_A],
+        );
+      } catch (err) {
+        if (/cycle_assignments_cycle_evaluator_evaluatee_unique/.test(String(err))) t15Rejected = true;
+        else {
+          throw err;
+        }
+      }
+      await client.query("ROLLBACK TO SAVEPOINT before_m0016_t15");
+      if (!t15Rejected) {
+        throw new Error("M0016 test 15: UNIQUE did not reject duplicate");
+      }
+
+      // ============================================================
+      // Test 18: populate_cycle_self_assignments returns 0 when
+      //          has_self_assessment=false
+      // ============================================================
+      const t18 = await client.query(
+        `SELECT populate_cycle_self_assignments($1) AS n`,
+        [CYCLE_M16_NO_SELF],
+      );
+      if (t18.rows[0].n !== 0) {
+        throw new Error(
+          `M0016 test 18: populate on no-self returned ${t18.rows[0].n} (expected 0)`,
+        );
+      }
+
+      // ============================================================
+      // Tests 17, 19, 20: activate CYCLE_M16_FOR_TRIGGER → snapshot
+      //   created, snapshot_template_id populated on existing
+      //   assignments, populate_cycle_self_assignments inserts selfs.
+      // ============================================================
+      // Seed an assignment in draft state (snapshot_template_id NULL).
+      await client.query(
+        `INSERT INTO cycle_assignments (
+           cycle_id, evaluator_id, evaluatee_id,
+           evaluator_role_category_id, template_id
+         ) VALUES ($1, $2, $3, $4, $5)`,
+        [CYCLE_M16_FOR_TRIGGER, A1_ID, A2_ID, PEER_A, TEMPLATE_A],
+      );
+
+      // Activate the cycle. Snapshot trigger fires (under super_admin
+      // context), which: (a) creates the cycle_snapshot_* rows,
+      // (b) UPDATEs cycle_assignments to set snapshot_template_id on
+      // the row above, (c) calls populate_cycle_self_assignments to
+      // insert the (A2, A2, self) row.
+      await client.query(
+        `UPDATE cycles SET status = 'active' WHERE id = $1`,
+        [CYCLE_M16_FOR_TRIGGER],
+      );
+
+      // Test 20: existing assignment's snapshot_template_id was populated.
+      const t20 = await client.query(
+        `SELECT snapshot_template_id FROM cycle_assignments
+          WHERE cycle_id = $1 AND evaluator_id = $2 AND evaluatee_id = $3`,
+        [CYCLE_M16_FOR_TRIGGER, A1_ID, A2_ID],
+      );
+      if (!t20.rows[0]?.snapshot_template_id) {
+        throw new Error(
+          "M0016 test 20: snapshot_template_id not populated by trigger",
+        );
+      }
+
+      // Test 19 + 17: self assignment was created via populate.
+      const t19 = await client.query(
+        `SELECT count(*)::int AS n FROM cycle_assignments
+          WHERE cycle_id = $1 AND evaluator_id = $2 AND evaluatee_id = $2`,
+        [CYCLE_M16_FOR_TRIGGER, A2_ID],
+      );
+      if (t19.rows[0].n !== 1) {
+        throw new Error(
+          `M0016 test 19/17: expected 1 self assignment for A2, got ${t19.rows[0].n}`,
+        );
+      }
+
+      // ============================================================
+      // Test 10: admin UPDATE in active cycle rejected
+      // ============================================================
+      await client.query(
+        "SELECT set_config('app.current_user_role', 'admin', true)",
+      );
+      await client.query(
+        "SELECT set_config('app.current_company_id', $1, true)",
+        [COMPANY_A],
+      );
+      await client.query("SAVEPOINT before_m0016_t10");
+      let t10Rejected = false;
+      try {
+        await client.query(
+          `UPDATE cycle_assignments
+              SET evaluator_role_category_id = $3
+            WHERE cycle_id = $1 AND evaluator_id = $2 AND evaluatee_id = $2`,
+          [CYCLE_M16_FOR_TRIGGER, A2_ID, SELF_A],
+        );
+      } catch (err) {
+        if (/Admin cannot modify assignments after cycle is active/.test(String(err))) t10Rejected = true;
+        else {
+          throw err;
+        }
+      }
+      await client.query("ROLLBACK TO SAVEPOINT before_m0016_t10");
+      if (!t10Rejected) {
+        throw new Error("M0016 test 10: admin UPDATE in active not rejected");
+      }
+
+      // ============================================================
+      // Test 16: UPDATE is_completed false→true auto-fills completed_at
+      //          Use member A2 on own self assignment.
+      // ============================================================
+      await client.query(
+        "SELECT set_config('app.current_user_role', 'member', true)",
+      );
+      await client.query(
+        "SELECT set_config('app.current_user_id', $1, true)",
+        [A2_ID],
+      );
+      const beforeComplete = await client.query(
+        `SELECT completed_at FROM cycle_assignments
+          WHERE cycle_id = $1 AND evaluator_id = $2 AND evaluatee_id = $2`,
+        [CYCLE_M16_FOR_TRIGGER, A2_ID],
+      );
+      if (beforeComplete.rows[0].completed_at !== null) {
+        throw new Error(
+          "M0016 test 16: precondition failed — completed_at not null pre-update",
+        );
+      }
+      try {
+        await client.query(
+          `UPDATE cycle_assignments SET is_completed = true
+            WHERE cycle_id = $1 AND evaluator_id = $2 AND evaluatee_id = $2`,
+          [CYCLE_M16_FOR_TRIGGER, A2_ID],
+        );
+      } catch (err) {
+        throw err;
+      }
+      const afterComplete = await client.query(
+        `SELECT is_completed, completed_at FROM cycle_assignments
+          WHERE cycle_id = $1 AND evaluator_id = $2 AND evaluatee_id = $2`,
+        [CYCLE_M16_FOR_TRIGGER, A2_ID],
+      );
+      if (
+        afterComplete.rows[0].is_completed !== true ||
+        afterComplete.rows[0].completed_at === null
+      ) {
+        throw new Error(
+          `M0016 test 16: completed_at not auto-filled (got ${JSON.stringify(afterComplete.rows[0])})`,
+        );
+      }
+
+      // ============================================================
+      // Test 11: member cannot change structural column.
+      //   Uses snapshot_template_id (target = NULL) because it is in
+      //   the protect-list but is NOT consulted by validate's
+      //   INVARIANT 1-3 when the new value is NULL. If we tried to
+      //   change evaluator_role_category_id from 'self' to 'peer' on
+      //   the self row, validate's INVARIANT 3 would raise FIRST
+      //   (trigger 01 fires before trigger 02), masking what protect
+      //   would have caught. snapshot_template_id = NULL keeps the
+      //   row valid w.r.t. invariants 1-3 and lets protect be the
+      //   visible reject.
+      // ============================================================
+      await client.query("SAVEPOINT before_m0016_t11");
+      let t11Rejected = false;
+      try {
+        await client.query(
+          `UPDATE cycle_assignments SET snapshot_template_id = NULL
+            WHERE cycle_id = $1 AND evaluator_id = $2 AND evaluatee_id = $2`,
+          [CYCLE_M16_FOR_TRIGGER, A2_ID],
+        );
+      } catch (err) {
+        if (/Members can only mark assignment as completed/.test(String(err))) t11Rejected = true;
+        else throw err;
+      }
+      await client.query("ROLLBACK TO SAVEPOINT before_m0016_t11");
+      if (!t11Rejected) {
+        throw new Error("M0016 test 11: member structural column change not rejected");
+      }
+
+      // ============================================================
+      // Test 12: member cannot "uncomplete" (true → false)
+      // ============================================================
+      await client.query("SAVEPOINT before_m0016_t12");
+      let t12Rejected = false;
+      try {
+        await client.query(
+          `UPDATE cycle_assignments SET is_completed = false
+            WHERE cycle_id = $1 AND evaluator_id = $2 AND evaluatee_id = $2`,
+          [CYCLE_M16_FOR_TRIGGER, A2_ID],
+        );
+      } catch (err) {
+        if (/Members cannot uncomplete/.test(String(err))) t12Rejected = true;
+        else throw err;
+      }
+      await client.query("ROLLBACK TO SAVEPOINT before_m0016_t12");
+      if (!t12Rejected) {
+        throw new Error("M0016 test 12: member uncomplete not rejected");
+      }
+
+      // ============================================================
+      // Test 13: member UPDATE on another evaluator's assignment is
+      //          silently filtered by RLS (0 rows), not loud.
+      // ============================================================
+      // The original A1→A2 assignment exists (evaluator_id = A1).
+      // A2 (member) tries to update it — RLS USING clause requires
+      // evaluator_id = current_user_id (A2), so the row is invisible
+      // to the UPDATE: 0 rows affected, no exception.
+      const t13 = await client.query(
+        `UPDATE cycle_assignments SET is_completed = true
+          WHERE cycle_id = $1 AND evaluator_id = $2 AND evaluatee_id = $3`,
+        [CYCLE_M16_FOR_TRIGGER, A1_ID, A2_ID],
+      );
+      if (t13.rowCount !== 0) {
+        throw new Error(
+          `M0016 test 13: member UPDATE on other's row affected ${t13.rowCount} rows (expected 0 — RLS filters)`,
+        );
+      }
+
+      // ============================================================
+      // Test 14: member DELETE on own row rejected loud
+      // ============================================================
+      await client.query("SAVEPOINT before_m0016_t14");
+      let t14Rejected = false;
+      try {
+        await client.query(
+          `DELETE FROM cycle_assignments
+            WHERE cycle_id = $1 AND evaluator_id = $2 AND evaluatee_id = $2`,
+          [CYCLE_M16_FOR_TRIGGER, A2_ID],
+        );
+      } catch (err) {
+        if (/Members cannot delete assignments/.test(String(err))) t14Rejected = true;
+        else throw err;
+      }
+      await client.query("ROLLBACK TO SAVEPOINT before_m0016_t14");
+      if (!t14Rejected) {
+        throw new Error("M0016 test 14: member DELETE not rejected");
+      }
+
+      console.log("M0016 behavioral OK:");
+      console.log("  - INVARIANT 1 (1,2,3): cross-tenant evaluator/template/role rejected");
+      console.log("  - INVARIANT 2 (4): cross-cycle snapshot_template_id rejected");
+      console.log("  - INVARIANT 3 (5,6,7): self-pair semantics enforced (slug, has_self_assessment, asymmetry)");
+      console.log("  - INVARIANT 4 (8,9,10): admin write-locked in active; super_admin passes; admin UPDATE rejected");
+      console.log("  - UNIQUE (15): duplicate (cycle, evaluator, evaluatee) rejected");
+      console.log("  - completed_at (16): auto-filled on false → true");
+      console.log("  - member protect (11,12,13,14): structural-change rejected; uncomplete rejected; cross-evaluator UPDATE filtered; DELETE rejected loud");
+      console.log("  - populate (17,18,19): creates 1 self per evaluatee; no-self returns 0; snapshot trigger chain works");
+      console.log("  - snapshot trigger (20): pre-existing assignments get snapshot_template_id populated");
+
       // 4y. Intentional ROLLBACK — sonar-dev stays clean.
       await client.query("ROLLBACK");
 
@@ -2324,14 +3042,15 @@ try {
     //       cycle_snapshot_templates → SELECT, INSERT, UPDATE, DELETE (4, M0015)
     //       cycle_snapshot_template_sections → SELECT, INSERT, UPDATE, DELETE (4, M0015)
     //       cycle_snapshot_template_questions → SELECT, INSERT, UPDATE, DELETE (4, M0015)
-    //                                                       total 71
+    //       cycle_assignments    → SELECT, INSERT, UPDATE, DELETE (4, M0016)
+    //                                                       total 75
     const grants = await pool.query(
       `SELECT table_name, privilege_type
        FROM information_schema.table_privileges
        WHERE grantee = 'sonar_app' AND table_schema = 'public'
        ORDER BY table_name, privilege_type`,
     );
-    const EXPECTED_GRANT_COUNT = 71;
+    const EXPECTED_GRANT_COUNT = 75;
     if (grants.rows.length !== EXPECTED_GRANT_COUNT) {
       throw new Error(
         `expected ${EXPECTED_GRANT_COUNT} grants for sonar_app on public.*, got ${grants.rows.length}: ${JSON.stringify(grants.rows)}`,
@@ -2341,7 +3060,7 @@ try {
     console.log("post-migration role state OK:");
     console.log(`  - current_user: ${rolname}, rolbypassrls=${rolbypassrls}`);
     console.log(
-      `  - sonar_app grants on public: ${grants.rows.length} rows (4+4 base + 1+2 restrictive + 4×4 cycle structure + 4×3 auth adapter + 4×2 M0014 + 4×6 M0015)`,
+      `  - sonar_app grants on public: ${grants.rows.length} rows (4+4 base + 1+2 restrictive + 4×4 cycle structure + 4×3 auth adapter + 4×2 M0014 + 4×6 M0015 + 4×1 M0016)`,
     );
   }
 } catch (err) {

@@ -40,6 +40,18 @@
  * `comments_required=true` still respects `supports_comment=false`
  * questions (those never render a textarea regardless).
  *
+ * `has_self_assessment` (M0016): cycle-level toggle for whether
+ * self-evaluation rows are auto-generated at activation. Default
+ * `true`. When the cycle transitions draft → active,
+ * `populate_cycle_self_assignments` (called from
+ * trigger_create_cycle_snapshot) inserts one `cycle_assignments`
+ * row per evaluatee with `evaluator_id = evaluatee_id` and the
+ * 'self' role category — provided this flag is true. When false,
+ * the populate function exits early and any manual attempt to
+ * insert a self-pair (`evaluator_id = evaluatee_id`) is rejected
+ * by the validate_cycle_assignment trigger. The decision is
+ * cycle-scoped (some campaigns drop self; others keep it).
+ *
  * Lifecycle is driven by `cycle_run_daily()` (M0015), the unified
  * cron orchestrator: it activates drafts whose response_window_start
  * has arrived, calls the shuffle worker (STUB in M0015; real in
@@ -111,6 +123,9 @@ export const cycles = pgTable(
 
     // Cycle-level global "comment required" toggle. See header.
     commentsRequired: boolean("comments_required").notNull().default(false),
+    // Cycle-level toggle for auto-generation of self-evaluation
+    // assignments at activation (M0016). See header.
+    hasSelfAssessment: boolean("has_self_assessment").notNull().default(true),
 
     // Transition timestamps. NULL while in the predecessor state;
     // auto-filled by the BEFORE UPDATE trigger when status moves
