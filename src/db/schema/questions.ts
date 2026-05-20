@@ -14,6 +14,27 @@
  * having to enforce `question.company_id = question.section.company_id`
  * as a separate invariant.
  *
+ * Columns added in migration 0013 (M0014 pool):
+ *   - `supports_comment` (boolean NOT NULL DEFAULT true): per-question
+ *     toggle for whether the response screen renders a free-text
+ *     comment field beside the Likert score. Some questions are
+ *     intentionally score-only (CLAUDE.md §2.1 anonymity envelope —
+ *     comments can leak identity, see docs/COMMENTS_RISK.md), so this
+ *     gives admins the lever to author each question's UX.
+ *     Independent of the per-CYCLE flag for "comment obrigatório"
+ *     (PRODUCT.md §3.5, C1 decision, Etapa C); a cycle with mandatory
+ *     comments still respects this column — questions with
+ *     supports_comment=false never render the field regardless. Default
+ *     true preserves the V0 behavior.
+ *
+ * Constraints added in migration 0013:
+ *   - `questions_text_not_empty`: rejects whitespace-only question
+ *     text. No company-level UNIQUE because questions has no
+ *     company_id column — uniqueness would need to be (section_id,
+ *     text) but the same text under different sections is sometimes
+ *     intentional ("comunicação" under both Comportamental and
+ *     Liderança, with different framing), so it stays unconstrained.
+ *
  * Soft-delete via `is_active` (CLAUDE.md §7 precedent). Once a
  * question has been used in any response, hard-delete would either
  * cascade-destroy historical responses or fail the FK — both wrong.
@@ -24,8 +45,10 @@
  * removal into question removal.
  */
 
+import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   pgTable,
   text,
   timestamp,
@@ -34,17 +57,27 @@ import {
 
 import { sections } from "./sections";
 
-export const questions = pgTable("questions", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  sectionId: uuid("section_id")
-    .notNull()
-    .references(() => sections.id, { onDelete: "restrict" }),
-  text: text("text").notNull(),
-  isActive: boolean("is_active").notNull().default(true),
-  createdAt: timestamp("created_at", { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-  updatedAt: timestamp("updated_at", { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-});
+export const questions = pgTable(
+  "questions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    sectionId: uuid("section_id")
+      .notNull()
+      .references(() => sections.id, { onDelete: "restrict" }),
+    text: text("text").notNull(),
+    supportsComment: boolean("supports_comment").notNull().default(true),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    check(
+      "questions_text_not_empty",
+      sql`length(trim(${table.text})) > 0`,
+    ),
+  ],
+);

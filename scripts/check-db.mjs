@@ -183,6 +183,262 @@ try {
     }
   }
 
+  // 3d. M0014 structural — new tables, columns, constraints, indexes,
+  //     triggers, functions, RLS, policies. Plus the
+  //     CLAUDE.md §7 "4 SECURITY DEFINER doors" invariant and the
+  //     backfill validation. Everything is information_schema /
+  //     pg_catalog — deterministic, no RLS gating, no fixture coupling.
+  {
+    const client = await pool.connect();
+    try {
+      // ---------- Tables ----------
+      const tablesExist = await client.query(
+        `SELECT table_name FROM information_schema.tables
+          WHERE table_schema = 'public'
+            AND table_name IN ('evaluator_role_categories', 'template_sections')
+          ORDER BY table_name`,
+      );
+      if (tablesExist.rows.length !== 2) {
+        throw new Error(
+          `M0014: expected 2 new tables, got ${tablesExist.rows.length}`,
+        );
+      }
+
+      // ---------- New columns on existing tables ----------
+      const newCols = await client.query(
+        `SELECT table_name, column_name, data_type, is_nullable, column_default
+           FROM information_schema.columns
+          WHERE table_schema = 'public'
+            AND ((table_name = 'sections'
+                  AND column_name IN ('description', 'display_order'))
+              OR (table_name = 'templates'
+                  AND column_name = 'description')
+              OR (table_name = 'questions'
+                  AND column_name = 'supports_comment'))`,
+      );
+      if (newCols.rows.length !== 4) {
+        throw new Error(
+          `M0014: expected 4 new columns, got ${newCols.rows.length}: ${JSON.stringify(newCols.rows)}`,
+        );
+      }
+      const supportsComment = newCols.rows.find(
+        (r) => r.table_name === "questions" && r.column_name === "supports_comment",
+      );
+      if (
+        supportsComment.data_type !== "boolean" ||
+        supportsComment.is_nullable !== "NO" ||
+        !/true/.test(String(supportsComment.column_default))
+      ) {
+        throw new Error(
+          `M0014: questions.supports_comment shape wrong: ${JSON.stringify(supportsComment)}`,
+        );
+      }
+      const displayOrder = newCols.rows.find(
+        (r) => r.table_name === "sections" && r.column_name === "display_order",
+      );
+      if (
+        displayOrder.data_type !== "integer" ||
+        displayOrder.is_nullable !== "NO" ||
+        !/0/.test(String(displayOrder.column_default))
+      ) {
+        throw new Error(
+          `M0014: sections.display_order shape wrong: ${JSON.stringify(displayOrder)}`,
+        );
+      }
+
+      // ---------- Constraints by name ----------
+      const expectedConstraints = [
+        "evaluator_role_categories_company_id_slug_unique",
+        "evaluator_role_categories_hierarchy_level_non_negative",
+        "evaluator_role_categories_system_always_active",
+        "sections_company_id_name_unique",
+        "templates_company_id_name_unique",
+        "sections_name_not_empty",
+        "templates_name_not_empty",
+        "questions_text_not_empty",
+        "template_sections_template_id_section_id_pk",
+      ];
+      const constraints = await client.query(
+        `SELECT constraint_name FROM information_schema.table_constraints
+          WHERE table_schema = 'public' AND constraint_name = ANY($1)`,
+        [expectedConstraints],
+      );
+      const foundConstraints = new Set(
+        constraints.rows.map((r) => r.constraint_name),
+      );
+      for (const c of expectedConstraints) {
+        if (!foundConstraints.has(c)) {
+          throw new Error(`M0014: constraint '${c}' missing`);
+        }
+      }
+
+      // ---------- Indexes ----------
+      const expectedIndexes = [
+        "evaluator_role_categories_company_id_idx",
+        "evaluator_role_categories_company_hierarchy_idx",
+      ];
+      const indexes = await client.query(
+        `SELECT indexname FROM pg_indexes
+          WHERE schemaname = 'public' AND indexname = ANY($1)`,
+        [expectedIndexes],
+      );
+      if (indexes.rows.length !== expectedIndexes.length) {
+        throw new Error(
+          `M0014: expected ${expectedIndexes.length} indexes, got ${indexes.rows.length}`,
+        );
+      }
+
+      // ---------- Triggers ----------
+      const expectedTriggers = [
+        "evaluator_role_categories_set_updated_at",
+        "evaluator_role_categories_prevent_system_delete",
+        "companies_seed_evaluator_role_categories",
+      ];
+      const triggers = await client.query(
+        `SELECT DISTINCT trigger_name FROM information_schema.triggers
+          WHERE trigger_schema = 'public' AND trigger_name = ANY($1)`,
+        [expectedTriggers],
+      );
+      if (triggers.rows.length !== expectedTriggers.length) {
+        throw new Error(
+          `M0014: expected ${expectedTriggers.length} triggers, got ${triggers.rows.length}`,
+        );
+      }
+
+      // ---------- New functions: all SECURITY INVOKER ----------
+      const expectedFunctions = [
+        "seed_default_evaluator_role_categories",
+        "seed_evaluator_role_categories_for_company",
+        "prevent_system_evaluator_role_category_delete",
+      ];
+      const functions = await client.query(
+        `SELECT proname, prosecdef FROM pg_proc p
+            JOIN pg_namespace n ON n.oid = p.pronamespace
+           WHERE n.nspname = 'public' AND proname = ANY($1)
+           ORDER BY proname`,
+        [expectedFunctions],
+      );
+      if (functions.rows.length !== expectedFunctions.length) {
+        throw new Error(
+          `M0014: expected ${expectedFunctions.length} new functions, got ${functions.rows.length}`,
+        );
+      }
+      for (const f of functions.rows) {
+        if (f.prosecdef !== false) {
+          throw new Error(
+            `M0014: function '${f.proname}' has prosecdef=${f.prosecdef} (expected false / SECURITY INVOKER — see CLAUDE.md §7 "4 doors" invariant)`,
+          );
+        }
+      }
+
+      // ---------- The "4 doors" invariant (CLAUDE.md §7) ----------
+      //   The codebase MUST have exactly four SECURITY DEFINER functions:
+      //   find_user_for_login (M0007), find_session_user (M0009),
+      //   consume_onboarding_token (M0010), create_onboarding_token
+      //   (M0012). A 5th appearing without architectural review is a
+      //   commit-time bug; this assertion catches it.
+      const definers = await client.query(
+        `SELECT proname FROM pg_proc p
+            JOIN pg_namespace n ON n.oid = p.pronamespace
+           WHERE n.nspname = 'public' AND p.prosecdef = true
+           ORDER BY proname`,
+      );
+      const EXPECTED_DEFINERS = [
+        "consume_onboarding_token",
+        "create_onboarding_token",
+        "find_session_user",
+        "find_user_for_login",
+      ];
+      const actualDefiners = definers.rows.map((r) => r.proname);
+      if (
+        actualDefiners.length !== EXPECTED_DEFINERS.length ||
+        !EXPECTED_DEFINERS.every((d) => actualDefiners.includes(d))
+      ) {
+        throw new Error(
+          `CLAUDE.md §7 "4 doors" invariant broken: SECURITY DEFINER set is ${JSON.stringify(actualDefiners)}, expected ${JSON.stringify(EXPECTED_DEFINERS)}`,
+        );
+      }
+
+      // ---------- RLS enabled + forced on both new tables ----------
+      const rls = await client.query(
+        `SELECT relname, relrowsecurity, relforcerowsecurity
+           FROM pg_class
+          WHERE relname IN ('evaluator_role_categories', 'template_sections')
+            AND relnamespace = 'public'::regnamespace
+          ORDER BY relname`,
+      );
+      if (rls.rows.length !== 2) {
+        throw new Error("M0014: pg_class for new tables missing");
+      }
+      for (const r of rls.rows) {
+        if (r.relrowsecurity !== true || r.relforcerowsecurity !== true) {
+          throw new Error(
+            `M0014: ${r.relname} has enable=${r.relrowsecurity} force=${r.relforcerowsecurity} (both must be true — CLAUDE.md §7)`,
+          );
+        }
+      }
+
+      // ---------- 6 policies (3 per new table) ----------
+      const policies = await client.query(
+        `SELECT tablename, policyname FROM pg_policies
+          WHERE schemaname = 'public'
+            AND tablename IN ('evaluator_role_categories', 'template_sections')`,
+      );
+      if (policies.rows.length !== 6) {
+        throw new Error(
+          `M0014: expected 6 policies (3 per new table), got ${policies.rows.length}`,
+        );
+      }
+
+      // ---------- Backfill validation ----------
+      //   Every existing company has the 4 system categories with
+      //   hierarchy_levels [0, 5, 10, 15]. Set super_admin context to
+      //   bypass per-company RLS for this aggregate read; ROLLBACK at
+      //   the end so the session var doesn't leak to subsequent checks.
+      await client.query("BEGIN");
+      try {
+        await client.query(
+          "SELECT set_config('app.current_user_role', 'super_admin', true)",
+        );
+        const backfill = await client.query(
+          `SELECT c.id::text AS company_id,
+                  COUNT(erc.id) FILTER (WHERE erc.is_system = true)::int AS sys,
+                  ARRAY_AGG(erc.hierarchy_level ORDER BY erc.hierarchy_level)
+                    FILTER (WHERE erc.is_system = true) AS levels
+             FROM companies c
+             LEFT JOIN evaluator_role_categories erc ON erc.company_id = c.id
+            GROUP BY c.id`,
+        );
+        for (const row of backfill.rows) {
+          if (row.sys !== 4) {
+            throw new Error(
+              `M0014 backfill: company ${row.company_id} has ${row.sys} system categories (expected 4)`,
+            );
+          }
+          if (
+            !Array.isArray(row.levels) ||
+            row.levels.length !== 4 ||
+            row.levels[0] !== 0 ||
+            row.levels[1] !== 5 ||
+            row.levels[2] !== 10 ||
+            row.levels[3] !== 15
+          ) {
+            throw new Error(
+              `M0014 backfill: company ${row.company_id} hierarchy_levels=${JSON.stringify(row.levels)} (expected [0, 5, 10, 15])`,
+            );
+          }
+        }
+        console.log(
+          `M0014 structural OK: 2 new tables, 4 new columns, ${expectedConstraints.length} new constraints, ${expectedIndexes.length} indexes, ${expectedTriggers.length} triggers, 3 SECURITY INVOKER functions, 6 policies, RLS forced; "4 doors" invariant intact; backfill = ${backfill.rows.length} companies × 4 system categories at [0, 5, 10, 15]`,
+        );
+      } finally {
+        await client.query("ROLLBACK");
+      }
+    } finally {
+      client.release();
+    }
+  }
+
   // 4. RLS isolation — seed + walkthrough across roles, ROLLBACK at end.
   //
   // The raw `client.query(...)` calls here are equivalent to what
@@ -1183,6 +1439,159 @@ try {
         throw new Error("T8 second token should be live (consumed_at null)");
       }
 
+      // 4z. M0014 behavioral — AFTER INSERT trigger seeds new companies
+      //     (proven by the fixture A/B inserted in 4b), BEFORE DELETE
+      //     trigger and CHECK constraint protect system rows, RLS
+      //     isolates evaluator_role_categories across tenants.
+      await client.query(
+        "SELECT set_config('app.current_user_role', 'super_admin', true)",
+      );
+
+      // 4z-1. The AFTER INSERT trigger fired during 4b: both fixture
+      //       companies should have exactly 4 system categories.
+      const seededCount = await client.query(
+        `SELECT company_id::text AS company_id, COUNT(*)::int AS n
+           FROM evaluator_role_categories
+          WHERE company_id::text = ANY($1) AND is_system = true
+          GROUP BY company_id`,
+        [[COMPANY_A, COMPANY_B]],
+      );
+      if (
+        seededCount.rows.length !== 2 ||
+        !seededCount.rows.every((r) => r.n === 4)
+      ) {
+        throw new Error(
+          `M0014 trigger: expected each fixture company to have 4 system categories, got ${JSON.stringify(seededCount.rows)}`,
+        );
+      }
+
+      // 4z-2. BEFORE DELETE trigger rejects DELETE of is_system rows.
+      await client.query("SAVEPOINT before_m0014_system_delete");
+      let systemDeleteRejected = false;
+      try {
+        await client.query(
+          `DELETE FROM evaluator_role_categories
+            WHERE company_id::text = $1 AND slug = 'self'`,
+          [COMPANY_A],
+        );
+      } catch (err) {
+        if (/Cannot delete system role category/.test(String(err))) {
+          systemDeleteRejected = true;
+        } else {
+          throw err;
+        }
+      }
+      await client.query("ROLLBACK TO SAVEPOINT before_m0014_system_delete");
+      if (!systemDeleteRejected) {
+        throw new Error(
+          "M0014: BEFORE DELETE trigger did not reject system row removal",
+        );
+      }
+
+      // 4z-3. CHECK constraint rejects soft-delete of is_system rows.
+      await client.query("SAVEPOINT before_m0014_system_softdelete");
+      let systemSoftDeleteRejected = false;
+      try {
+        await client.query(
+          `UPDATE evaluator_role_categories SET is_active = false
+            WHERE company_id::text = $1 AND slug = 'manager'`,
+          [COMPANY_A],
+        );
+      } catch (err) {
+        if (/system_always_active|check constraint/i.test(String(err))) {
+          systemSoftDeleteRejected = true;
+        } else {
+          throw err;
+        }
+      }
+      await client.query(
+        "ROLLBACK TO SAVEPOINT before_m0014_system_softdelete",
+      );
+      if (!systemSoftDeleteRejected) {
+        throw new Error(
+          "M0014: CHECK evaluator_role_categories_system_always_active did not reject soft-delete of system row",
+        );
+      }
+
+      // 4z-4. RLS: admin@A sees only A's 4 categories, not B's.
+      await client.query(
+        "SELECT set_config('app.current_user_role', $1, true)",
+        ["admin"],
+      );
+      await client.query(
+        "SELECT set_config('app.current_company_id', $1, true)",
+        [COMPANY_A],
+      );
+      const adminASees = await client.query(
+        "SELECT COUNT(*)::int AS n FROM evaluator_role_categories",
+      );
+      if (adminASees.rows[0].n !== 4) {
+        throw new Error(
+          `M0014 RLS: admin@A sees ${adminASees.rows[0].n} categories (expected 4 — own company only)`,
+        );
+      }
+
+      // 4z-5. Cross-tenant INSERT rejected by RLS WITH CHECK clause.
+      await client.query("SAVEPOINT before_m0014_cross_tenant");
+      let crossTenantRejected = false;
+      try {
+        await client.query(
+          `INSERT INTO evaluator_role_categories
+             (company_id, slug, display_name, hierarchy_level, is_system)
+           VALUES ($1, 'cross-tenant-injection', 'X', 100, false)`,
+          [COMPANY_B],
+        );
+      } catch (err) {
+        if (/row.level security|new row violates/i.test(String(err))) {
+          crossTenantRejected = true;
+        } else {
+          throw err;
+        }
+      }
+      await client.query("ROLLBACK TO SAVEPOINT before_m0014_cross_tenant");
+      if (!crossTenantRejected) {
+        throw new Error(
+          "M0014 RLS: cross-tenant category INSERT was not rejected",
+        );
+      }
+
+      // 4z-6. Member can SELECT own company's categories but not INSERT.
+      await client.query(
+        "SELECT set_config('app.current_user_role', $1, true)",
+        ["member"],
+      );
+      const memberSees = await client.query(
+        "SELECT COUNT(*)::int AS n FROM evaluator_role_categories",
+      );
+      if (memberSees.rows[0].n !== 4) {
+        throw new Error(
+          `M0014 RLS: member@A sees ${memberSees.rows[0].n} categories (expected 4)`,
+        );
+      }
+
+      await client.query("SAVEPOINT before_m0014_member_insert");
+      let memberInsertRejected = false;
+      try {
+        await client.query(
+          `INSERT INTO evaluator_role_categories
+             (company_id, slug, display_name, hierarchy_level, is_system)
+           VALUES ($1, 'mem-attempt', 'X', 30, false)`,
+          [COMPANY_A],
+        );
+      } catch (err) {
+        if (/row.level security|new row violates|permission denied/i.test(String(err))) {
+          memberInsertRejected = true;
+        } else {
+          throw err;
+        }
+      }
+      await client.query("ROLLBACK TO SAVEPOINT before_m0014_member_insert");
+      if (!memberInsertRejected) {
+        throw new Error(
+          "M0014 RLS: member INSERT was not rejected (members must be SELECT-only)",
+        );
+      }
+
       // 4y. Intentional ROLLBACK — sonar-dev stays clean.
       await client.query("ROLLBACK");
 
@@ -1272,14 +1681,16 @@ try {
     //       accounts             → SELECT, INSERT, UPDATE, DELETE (4, M0008 adapter)
     //       sessions             → SELECT, INSERT, UPDATE, DELETE (4, M0008 adapter)
     //       verification_tokens  → SELECT, INSERT, UPDATE, DELETE (4, M0008 adapter)
-    //                                                       total 39
+    //       evaluator_role_categories → SELECT, INSERT, UPDATE, DELETE (4, M0014)
+    //       template_sections    → SELECT, INSERT, UPDATE, DELETE (4, M0014)
+    //                                                       total 47
     const grants = await pool.query(
       `SELECT table_name, privilege_type
        FROM information_schema.table_privileges
        WHERE grantee = 'sonar_app' AND table_schema = 'public'
        ORDER BY table_name, privilege_type`,
     );
-    const EXPECTED_GRANT_COUNT = 39;
+    const EXPECTED_GRANT_COUNT = 47;
     if (grants.rows.length !== EXPECTED_GRANT_COUNT) {
       throw new Error(
         `expected ${EXPECTED_GRANT_COUNT} grants for sonar_app on public.*, got ${grants.rows.length}: ${JSON.stringify(grants.rows)}`,
