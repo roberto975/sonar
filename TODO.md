@@ -5,6 +5,69 @@
 
 ---
 
+## Sprint 2 — pós Sprint 1 dia 3 (schema 360 completo)
+
+### Wirar cycle_run_daily ao Vercel cron
+
+`cycle_run_daily()` está em produção, SECURITY INVOKER. Falta a
+route `/api/cron/daily` que:
+1. Autentica via header secret (CRON_SECRET env var).
+2. Estabelece super_admin context via `withTenant(adminCtx, ...)`.
+3. Chama `SELECT cycle_run_daily()` e loga o JSON retornado.
+
+Configurar Vercel `vercel.json` com cron schedule (`0 3 * * *` = 03:00
+UTC diário). Documentar em README como rodar manualmente em dev
+(curl + secret).
+
+### Logs externos pra pending_submissions
+
+ANONYMITY.md §3.11 afirma que toda query a `pending_submissions` é
+logada num serviço externo (Better Stack / Axiom) em conta separada
+do app principal. Hoje isso não está wirado — pending_submissions é
+acessível só via super_admin no app + RLS asymmetric, mas falta a
+trilha de auditoria.
+
+Configurar: Better Stack ou Axiom (decisão pendente, CLAUDE.md §6).
+Capturar `pg_stat_statements` filtrado por queries em
+pending_submissions, ou via PostgreSQL `log_statement` redirecionado.
+Conta dedicada (Serraggio sub-conta), logs imutáveis pós-escrita.
+
+### UI member: submissão single-session
+
+Spec em PRODUCT.md §3.11. Cliente-side state (zero DB write
+pre-submit), beforeunload guard, single-session atomic submit que
+INSERTa N pending rows + UPDATEs cycle_assignments.is_completed=true
+em uma transação ACID via server action.
+
+### UI member: dashboard "Meu relatório"
+
+Eye-icon toggle (Itaú pattern). Tabela com pesquisas pendentes +
+score geral atual. Spec em PRODUCT.md §2.2.
+
+### UI admin: CRUD pool
+
+Sprint 1 dia 4-7. Telas: sections, questions, templates (cargo →
+template), evaluator_role_categories (sub-screen). Spec em
+PRODUCT.md §2.3.
+
+### UI admin: criar ciclo (wizard)
+
+Spec em PRODUCT.md §2.3 (Tela 3 do wizard — composição
+template/seções/perguntas, dois períodos de data, has_self_assessment
+toggle, comments_required toggle).
+
+### response_final_comments
+
+Spec de produto pendente. Comentário livre geral por pesquisa
+(diferente dos `responses.comment` per-question). Adicionar tabela
+separada com mesmo padrão anônimo (sem evaluator_id, inserted_at_day
+DATE, super_admin only RLS pra escrita, member/admin SELECT
+SELECT-only). Cabe discussão UX (um campo aberto ao fim da pesquisa?
+opcional? obrigatório quando o ciclo tem comments_required?). Out
+of scope da Parte 5 (M0017).
+
+---
+
 ## Documentação pendente
 
 ### PRODUCT.md §X.5 (auto-avaliação) + ANONYMITY.md §3.9.4 — flag has_self_assessment

@@ -727,6 +727,116 @@ try {
     }
   }
 
+  // 3g. M0017 structural — pending_submissions + responses, 3
+  //     INVOKER functions, 2 triggers, RLS forced, 2+3 policies.
+  //     cycle_run_daily REPLACED (STEP 2 no longer stub).
+  {
+    const client = await pool.connect();
+    try {
+      const tables = await client.query(
+        `SELECT table_name FROM information_schema.tables
+          WHERE table_schema='public'
+            AND table_name IN ('pending_submissions', 'responses')`,
+      );
+      if (tables.rows.length !== 2) {
+        throw new Error(
+          `M0017: expected 2 new tables, got ${tables.rows.length}`,
+        );
+      }
+
+      const m17Functions = [
+        "reject_responses_mutation",
+        "compute_cascade_for_evaluatee",
+        "shuffle_pending_to_responses",
+      ];
+      const fns = await client.query(
+        `SELECT proname, prosecdef FROM pg_proc p
+            JOIN pg_namespace n ON n.oid = p.pronamespace
+           WHERE n.nspname='public' AND proname = ANY($1)`,
+        [m17Functions],
+      );
+      if (fns.rows.length !== m17Functions.length) {
+        const found = new Set(fns.rows.map((r) => r.proname));
+        const missing = m17Functions.filter((f) => !found.has(f));
+        throw new Error(`M0017: functions missing: ${JSON.stringify(missing)}`);
+      }
+      for (const f of fns.rows) {
+        if (f.prosecdef !== false) {
+          throw new Error(
+            `M0017: ${f.proname} prosecdef=${f.prosecdef} (expected INVOKER)`,
+          );
+        }
+      }
+
+      const def = await client.query(
+        `SELECT count(*)::int AS n FROM pg_proc p
+            JOIN pg_namespace n ON n.oid = p.pronamespace
+           WHERE n.nspname='public' AND p.prosecdef=true`,
+      );
+      if (def.rows[0].n !== 4) {
+        throw new Error(
+          `M0017: SECURITY DEFINER count=${def.rows[0].n} (expected 4 — CLAUDE.md §7)`,
+        );
+      }
+
+      const m17Triggers = [
+        "trg_responses_reject_update",
+        "trg_responses_reject_delete",
+      ];
+      const trgs = await client.query(
+        `SELECT DISTINCT trigger_name FROM information_schema.triggers
+          WHERE trigger_schema='public' AND trigger_name = ANY($1)`,
+        [m17Triggers],
+      );
+      if (trgs.rows.length !== m17Triggers.length) {
+        const found = new Set(trgs.rows.map((r) => r.trigger_name));
+        const missing = m17Triggers.filter((t) => !found.has(t));
+        throw new Error(`M0017: triggers missing: ${JSON.stringify(missing)}`);
+      }
+
+      const rls = await client.query(
+        `SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class
+          WHERE relname IN ('pending_submissions', 'responses')
+            AND relnamespace='public'::regnamespace`,
+      );
+      if (rls.rows.length !== 2) {
+        throw new Error("M0017: pg_class rows missing");
+      }
+      for (const r of rls.rows) {
+        if (r.relrowsecurity !== true || r.relforcerowsecurity !== true) {
+          throw new Error(
+            `M0017: ${r.relname} rls=${r.relrowsecurity} force=${r.relforcerowsecurity}`,
+          );
+        }
+      }
+
+      const pPending = await client.query(
+        `SELECT count(*)::int AS n FROM pg_policies
+          WHERE schemaname='public' AND tablename='pending_submissions'`,
+      );
+      if (pPending.rows[0].n !== 2) {
+        throw new Error(
+          `M0017: expected 2 policies on pending_submissions, got ${pPending.rows[0].n}`,
+        );
+      }
+      const pResponses = await client.query(
+        `SELECT count(*)::int AS n FROM pg_policies
+          WHERE schemaname='public' AND tablename='responses'`,
+      );
+      if (pResponses.rows[0].n !== 3) {
+        throw new Error(
+          `M0017: expected 3 policies on responses, got ${pResponses.rows[0].n}`,
+        );
+      }
+
+      console.log(
+        `M0017 structural OK: 2 new tables, 3 INVOKER functions, 2 triggers, RLS forced, 2+3 policies; cycle_run_daily REPLACED (STEP 2 wired); "4 doors" invariant intact`,
+      );
+    } finally {
+      client.release();
+    }
+  }
+
   // 4. RLS isolation — seed + walkthrough across roles, ROLLBACK at end.
   //
   // The raw `client.query(...)` calls here are equivalent to what
@@ -2945,6 +3055,550 @@ try {
       console.log("  - populate (17,18,19): creates 1 self per evaluatee; no-self returns 0; snapshot trigger chain works");
       console.log("  - snapshot trigger (20): pre-existing assignments get snapshot_template_id populated");
 
+      // 4ad. M0017 behavioral — pending_submissions RLS asymmetric,
+      //      responses immutability, compute_cascade_for_evaluatee
+      //      hybrid algorithm (basic + specific scenarios), shuffle
+      //      worker, cycle_run_daily STEP 2, cascade DELETE.
+      //
+      //      Tests 8-10 ("admin/member UPDATE/DELETE rejected loud")
+      //      adjusted to silent-0-rows: admin/member have no
+      //      UPDATE/DELETE policy on responses, so RLS USING returns
+      //      0 rows and the reject_responses_mutation trigger never
+      //      fires for them. Silent fail-closed is by design — see
+      //      migration 0016 SQL header. Tests 2-4 ("member INSERT in
+      //      non-own assignment"): RLS WITH CHECK raises LOUD (not
+      //      silent) — different semantics than USING.
+      await client.query(
+        "SELECT set_config('app.current_user_role', 'super_admin', true)",
+      );
+
+      // ---- Fixtures: 10 fresh users in COMPANY_A for cascade counts.
+      const M17_USERS = [];
+      for (let i = 1; i <= 10; i++) {
+        const uid = `aaaa${String(i + 100).padStart(4, "0")}-aaaa-4111-8aaa-${String(i + 100).padStart(12, "0")}`;
+        M17_USERS.push(uid);
+        await client.query(
+          `INSERT INTO users (id, company_id, email, password_hash, name, role)
+           VALUES ($1, $2, $3, 'x', $4, 'member')`,
+          [uid, COMPANY_A, `m17-${i}@rls.test`, `M17-${i}`],
+        );
+      }
+
+      // Cycle for cascade-only tests (no activation; cycle_assignments
+      // inserted directly with is_completed=true).
+      const M17_CYCLE_CASCADE = "44444444-aaaa-4444-8444-000000000001";
+      await client.query(
+        `INSERT INTO cycles (
+           id, company_id, name,
+           evaluation_period_start, evaluation_period_end,
+           response_window_start, response_window_end
+         ) VALUES (
+           $1, $2, 'M0017 cascade',
+           now() + interval '60 days', now() + interval '90 days',
+           now() + interval '91 days', now() + interval '120 days'
+         )`,
+        [M17_CYCLE_CASCADE, COMPANY_A],
+      );
+
+      // Role category IDs for COMPANY_A (seeded by M0014 trigger).
+      const cats = await client.query(
+        `SELECT slug, id::text AS id FROM evaluator_role_categories
+          WHERE company_id::text = $1 AND is_system = true`,
+        [COMPANY_A],
+      );
+      const CAT = Object.fromEntries(cats.rows.map((r) => [r.slug, r.id]));
+
+      // Helper: seed N assignments per role for an evaluatee in
+      // M17_CYCLE_CASCADE (is_completed=true).
+      const seedAssignments = async (evaluateeIdx, mix) => {
+        const evaluateeId = M17_USERS[evaluateeIdx];
+        const usedEvaluators = new Set([evaluateeIdx]);
+        for (const [slug, count] of Object.entries(mix)) {
+          for (let k = 0; k < count; k++) {
+            let evaluatorIdx;
+            for (let i = 0; i < M17_USERS.length; i++) {
+              if (!usedEvaluators.has(i)) {
+                evaluatorIdx = i;
+                usedEvaluators.add(i);
+                break;
+              }
+            }
+            if (evaluatorIdx === undefined) {
+              throw new Error("seedAssignments: out of fixture users");
+            }
+            const evaluatorId =
+              slug === "self" ? evaluateeId : M17_USERS[evaluatorIdx];
+            await client.query(
+              `INSERT INTO cycle_assignments (
+                 cycle_id, evaluator_id, evaluatee_id,
+                 evaluator_role_category_id, template_id,
+                 is_completed, completed_at
+               ) VALUES ($1, $2, $3, $4, $5, true, now())`,
+              [M17_CYCLE_CASCADE, evaluatorId, evaluateeId, CAT[slug], TEMPLATE_A],
+            );
+          }
+        }
+      };
+
+      // Helper: call compute_cascade, return slug → effective map.
+      const runCascade = async (evaluateeIdx) => {
+        const r = await client.query(
+          `SELECT original_slug, effective_slug
+             FROM compute_cascade_for_evaluatee($1, $2)`,
+          [M17_CYCLE_CASCADE, M17_USERS[evaluateeIdx]],
+        );
+        return Object.fromEntries(
+          r.rows.map((row) => [row.original_slug, row.effective_slug]),
+        );
+      };
+
+      // ============================================================
+      // Test 31: self alone → 1 row 'self'
+      // ============================================================
+      await client.query("SAVEPOINT before_m0017_t31");
+      await seedAssignments(0, { self: 1 });
+      let m17map = await runCascade(0);
+      if (Object.keys(m17map).length !== 1 || m17map.self !== "self") {
+        throw new Error(`M0017 test 31: expected {self: 'self'}, got ${JSON.stringify(m17map)}`);
+      }
+      await client.query("ROLLBACK TO SAVEPOINT before_m0017_t31");
+
+      // ============================================================
+      // Tests 14 + 15: self separate; cnt>=3 strong stays separate
+      // ============================================================
+      await client.query("SAVEPOINT before_m0017_t1415");
+      await seedAssignments(0, { self: 1, peer: 3 });
+      m17map = await runCascade(0);
+      if (m17map.self !== "self" || m17map.peer !== "peer") {
+        throw new Error(`M0017 test 14/15: got ${JSON.stringify(m17map)}`);
+      }
+      await client.query("ROLLBACK TO SAVEPOINT before_m0017_t1415");
+
+      // ============================================================
+      // Test 16 + 26: cnt<3 + strong neighbor → absorbed
+      // ============================================================
+      await client.query("SAVEPOINT before_m0017_t16");
+      await seedAssignments(0, { peer: 1, leader: 5 });
+      m17map = await runCascade(0);
+      if (m17map.peer !== "leader" || m17map.leader !== "leader") {
+        throw new Error(`M0017 test 16: expected peer→leader, got ${JSON.stringify(m17map)}`);
+      }
+      await client.query("ROLLBACK TO SAVEPOINT before_m0017_t16");
+
+      // ============================================================
+      // Test 17 + 29: all weak, no resolution → all general (total>=2)
+      // ============================================================
+      await client.query("SAVEPOINT before_m0017_t17");
+      await seedAssignments(0, { peer: 1, leader: 1, manager: 1 });
+      m17map = await runCascade(0);
+      if (m17map.peer !== "general" || m17map.leader !== "general" || m17map.manager !== "general") {
+        throw new Error(`M0017 test 17: expected all general, got ${JSON.stringify(m17map)}`);
+      }
+      await client.query("ROLLBACK TO SAVEPOINT before_m0017_t17");
+
+      // ============================================================
+      // Test 18 + 30: lone weak → general total=1 < 2 → omitted (empty)
+      // ============================================================
+      await client.query("SAVEPOINT before_m0017_t18");
+      await seedAssignments(0, { peer: 1 });
+      m17map = await runCascade(0);
+      if (Object.keys(m17map).length !== 0) {
+        throw new Error(`M0017 test 18: expected empty map, got ${JSON.stringify(m17map)}`);
+      }
+      await client.query("ROLLBACK TO SAVEPOINT before_m0017_t18");
+
+      // ============================================================
+      // Test 27: peer=1, leader=2, manager=2 — tie-break by distance
+      //   peer chooses leader (distance 5) over manager (distance 10).
+      //   leader.cnt=3 → separate. manager weak → leader (cnt=3, best).
+      //   Final: all → leader.
+      // ============================================================
+      await client.query("SAVEPOINT before_m0017_t27");
+      await seedAssignments(0, { peer: 1, leader: 2, manager: 2 });
+      m17map = await runCascade(0);
+      if (m17map.peer !== "leader" || m17map.leader !== "leader" || m17map.manager !== "leader") {
+        throw new Error(`M0017 test 27: expected all→leader, got ${JSON.stringify(m17map)}`);
+      }
+      await client.query("ROLLBACK TO SAVEPOINT before_m0017_t27");
+
+      // ============================================================
+      // Test 28: peer=1, leader=1, manager=4 — chain
+      // ============================================================
+      await client.query("SAVEPOINT before_m0017_t28");
+      await seedAssignments(0, { peer: 1, leader: 1, manager: 4 });
+      m17map = await runCascade(0);
+      if (m17map.peer !== "manager" || m17map.leader !== "manager" || m17map.manager !== "manager") {
+        throw new Error(`M0017 test 28: expected all→manager, got ${JSON.stringify(m17map)}`);
+      }
+      await client.query("ROLLBACK TO SAVEPOINT before_m0017_t28");
+
+      // ============================================================
+      // Tests 19-24: shuffle worker + cycle_run_daily STEP 2.
+      //   Builds a separate activated cycle, seeds pending,
+      //   verifies shuffle outcome + pending cleared.
+      // ============================================================
+      await client.query("SAVEPOINT before_m0017_shuffle");
+
+      const M17_CYCLE_ACTIVE = "44444444-aaaa-4444-8444-000000000002";
+      await client.query(
+        `INSERT INTO cycles (
+           id, company_id, name,
+           evaluation_period_start, evaluation_period_end,
+           response_window_start, response_window_end
+         ) VALUES (
+           $1, $2, 'M0017 active',
+           now() + interval '60 days', now() + interval '90 days',
+           now() + interval '91 days', now() + interval '120 days'
+         )`,
+        [M17_CYCLE_ACTIVE, COMPANY_A],
+      );
+
+      // 4 peer + 1 leader assignments for M17_USERS[0] as evaluatee.
+      for (let i = 1; i <= 4; i++) {
+        await client.query(
+          `INSERT INTO cycle_assignments (
+             cycle_id, evaluator_id, evaluatee_id,
+             evaluator_role_category_id, template_id
+           ) VALUES ($1, $2, $3, $4, $5)`,
+          [M17_CYCLE_ACTIVE, M17_USERS[i], M17_USERS[0], CAT.peer, TEMPLATE_A],
+        );
+      }
+      await client.query(
+        `INSERT INTO cycle_assignments (
+           cycle_id, evaluator_id, evaluatee_id,
+           evaluator_role_category_id, template_id
+         ) VALUES ($1, $2, $3, $4, $5)`,
+        [M17_CYCLE_ACTIVE, M17_USERS[5], M17_USERS[0], CAT.leader, TEMPLATE_A],
+      );
+
+      // Activate — snapshot trigger creates snapshots + inserts self.
+      await client.query(
+        `UPDATE cycles SET status='active' WHERE id=$1`,
+        [M17_CYCLE_ACTIVE],
+      );
+
+      // Mark all assignments completed so cascade counts them.
+      await client.query(
+        `UPDATE cycle_assignments SET is_completed = true
+          WHERE cycle_id = $1`,
+        [M17_CYCLE_ACTIVE],
+      );
+
+      const snapQ = await client.query(
+        `SELECT id::text AS id FROM cycle_snapshot_questions
+          WHERE cycle_id = $1 LIMIT 1`,
+        [M17_CYCLE_ACTIVE],
+      );
+      const SNAP_Q = snapQ.rows[0].id;
+
+      // Test 19: empty pending → shuffled=0
+      const shuffleEmpty = await client.query(
+        `SELECT shuffle_pending_to_responses() AS j`,
+      );
+      if (shuffleEmpty.rows[0].j.shuffled !== 0) {
+        throw new Error(
+          `M0017 test 19: empty shuffle returned ${shuffleEmpty.rows[0].j.shuffled} (expected 0)`,
+        );
+      }
+
+      // Seed 4 peer + 1 leader + 1 self pending rows for M17_USERS[0].
+      for (let i = 1; i <= 4; i++) {
+        await client.query(
+          `INSERT INTO pending_submissions (
+             cycle_id, evaluatee_id, snapshot_question_id,
+             evaluator_role_slug, hierarchy_level, score, comment
+           ) VALUES ($1, $2, $3, 'peer', 5, 4, NULL)`,
+          [M17_CYCLE_ACTIVE, M17_USERS[0], SNAP_Q],
+        );
+      }
+      await client.query(
+        `INSERT INTO pending_submissions (
+           cycle_id, evaluatee_id, snapshot_question_id,
+           evaluator_role_slug, hierarchy_level, score, comment
+         ) VALUES ($1, $2, $3, 'leader', 10, 5, NULL)`,
+        [M17_CYCLE_ACTIVE, M17_USERS[0], SNAP_Q],
+      );
+      await client.query(
+        `INSERT INTO pending_submissions (
+           cycle_id, evaluatee_id, snapshot_question_id,
+           evaluator_role_slug, hierarchy_level, score, comment
+         ) VALUES ($1, $2, $3, 'self', 0, 3, NULL)`,
+        [M17_CYCLE_ACTIVE, M17_USERS[0], SNAP_Q],
+      );
+
+      // Tests 20, 21, 22: shuffle full → 6 in / 6 out, leader absorbed
+      // into peer, no rows omitted.
+      const shuffleFull = await client.query(
+        `SELECT shuffle_pending_to_responses() AS j`,
+      );
+      if (shuffleFull.rows[0].j.shuffled !== 6 || shuffleFull.rows[0].j.omitted !== 0) {
+        throw new Error(
+          `M0017 tests 20/22a: shuffleFull = ${JSON.stringify(shuffleFull.rows[0].j)}`,
+        );
+      }
+      const respRoles = await client.query(
+        `SELECT evaluator_role, count(*)::int AS n FROM responses
+          WHERE cycle_id = $1 AND evaluatee_id = $2
+          GROUP BY evaluator_role`,
+        [M17_CYCLE_ACTIVE, M17_USERS[0]],
+      );
+      const byRole = Object.fromEntries(
+        respRoles.rows.map((r) => [r.evaluator_role, r.n]),
+      );
+      if (byRole.peer !== 5 || byRole.self !== 1) {
+        throw new Error(
+          `M0017 test 21: cascade not applied: ${JSON.stringify(byRole)}`,
+        );
+      }
+
+      // Test 23: pending cleared
+      const pendingAfter = await client.query(
+        `SELECT count(*)::int AS n FROM pending_submissions`,
+      );
+      if (pendingAfter.rows[0].n !== 0) {
+        throw new Error(
+          `M0017 test 23: pending not cleared, ${pendingAfter.rows[0].n} remain`,
+        );
+      }
+
+      // Test 22b: lone weak peer → omitted (no other category, total<2)
+      await client.query(
+        `INSERT INTO cycle_assignments (
+           cycle_id, evaluator_id, evaluatee_id,
+           evaluator_role_category_id, template_id,
+           is_completed, completed_at
+         ) VALUES ($1, $2, $3, $4, $5, true, now())`,
+        [M17_CYCLE_ACTIVE, M17_USERS[6], M17_USERS[1], CAT.peer, TEMPLATE_A],
+      );
+      await client.query(
+        `INSERT INTO pending_submissions (
+           cycle_id, evaluatee_id, snapshot_question_id,
+           evaluator_role_slug, hierarchy_level, score, comment
+         ) VALUES ($1, $2, $3, 'peer', 5, 4, NULL)`,
+        [M17_CYCLE_ACTIVE, M17_USERS[1], SNAP_Q],
+      );
+      const shuffleOmit = await client.query(
+        `SELECT shuffle_pending_to_responses() AS j`,
+      );
+      if (shuffleOmit.rows[0].j.shuffled !== 0 || shuffleOmit.rows[0].j.omitted !== 1) {
+        throw new Error(
+          `M0017 test 22b: shuffleOmit = ${JSON.stringify(shuffleOmit.rows[0].j)}`,
+        );
+      }
+
+      // Test 24: cycle_run_daily STEP 2 not stub
+      await client.query(
+        `INSERT INTO pending_submissions (
+           cycle_id, evaluatee_id, snapshot_question_id,
+           evaluator_role_slug, hierarchy_level, score, comment
+         ) VALUES ($1, $2, $3, 'self', 0, 3, NULL)`,
+        [M17_CYCLE_ACTIVE, M17_USERS[0], SNAP_Q],
+      );
+      const cronRun = await client.query(`SELECT cycle_run_daily() AS j`);
+      if (!cronRun.rows[0].j.shuffle_result) {
+        throw new Error("M0017 test 24: shuffle_result missing — STEP 2 still stub?");
+      }
+      if (cronRun.rows[0].j.shuffle_result.shuffled < 1) {
+        throw new Error(
+          `M0017 test 24: shuffle_result.shuffled = ${cronRun.rows[0].j.shuffle_result.shuffled} (expected >= 1)`,
+        );
+      }
+
+      // ============================================================
+      // Tests 1-7: pending_submissions RLS asymmetric
+      // ============================================================
+      // Seed an assignment for M17_USERS[7] as evaluator (test 1).
+      await client.query(
+        `INSERT INTO cycle_assignments (
+           cycle_id, evaluator_id, evaluatee_id,
+           evaluator_role_category_id, template_id
+         ) VALUES ($1, $2, $3, $4, $5)`,
+        [M17_CYCLE_ACTIVE, M17_USERS[7], M17_USERS[2], CAT.peer, TEMPLATE_A],
+      );
+
+      // Test 1: member INSERT in OWN assignment → OK
+      await client.query("SELECT set_config('app.current_user_role', 'member', true)");
+      await client.query("SELECT set_config('app.current_user_id', $1, true)", [M17_USERS[7]]);
+      const memInsertOK = await client.query(
+        `INSERT INTO pending_submissions (
+           cycle_id, evaluatee_id, snapshot_question_id,
+           evaluator_role_slug, hierarchy_level, score, comment
+         ) VALUES ($1, $2, $3, 'peer', 5, 4, NULL)`,
+        [M17_CYCLE_ACTIVE, M17_USERS[2], SNAP_Q],
+      );
+      if (memInsertOK.rowCount !== 1) {
+        throw new Error("M0017 test 1: member INSERT in own assignment failed");
+      }
+
+      // Test 2: member INSERT in non-owned assignment → RLS WITH CHECK
+      // LOUD rejection (raises, not silent).
+      await client.query("SAVEPOINT before_m0017_t2");
+      let m17T2Rejected = false;
+      try {
+        await client.query(
+          `INSERT INTO pending_submissions (
+             cycle_id, evaluatee_id, snapshot_question_id,
+             evaluator_role_slug, hierarchy_level, score, comment
+           ) VALUES ($1, $2, $3, 'peer', 5, 4, NULL)`,
+          [M17_CYCLE_ACTIVE, M17_USERS[1], SNAP_Q],
+        );
+      } catch (err) {
+        if (/new row violates row-level security policy/.test(String(err))) {
+          m17T2Rejected = true;
+        } else {
+          throw err;
+        }
+      }
+      await client.query("ROLLBACK TO SAVEPOINT before_m0017_t2");
+      if (!m17T2Rejected) {
+        throw new Error(
+          "M0017 test 2: cross-evaluator pending INSERT not rejected by RLS",
+        );
+      }
+
+      // Test 5: member SELECT → 0 rows (no policy admits)
+      const memSel = await client.query(
+        `SELECT count(*)::int AS n FROM pending_submissions`,
+      );
+      if (memSel.rows[0].n !== 0) {
+        throw new Error(
+          `M0017 test 5: member SELECT got ${memSel.rows[0].n} (expected 0)`,
+        );
+      }
+
+      // Test 6: admin SELECT → 0 rows (no policy admits)
+      await client.query("SELECT set_config('app.current_user_role', 'admin', true)");
+      await client.query("SELECT set_config('app.current_company_id', $1, true)", [COMPANY_A]);
+      const admSel = await client.query(
+        `SELECT count(*)::int AS n FROM pending_submissions`,
+      );
+      if (admSel.rows[0].n !== 0) {
+        throw new Error(
+          `M0017 test 6: admin SELECT got ${admSel.rows[0].n} (expected 0)`,
+        );
+      }
+
+      // Test 7: super_admin SELECT → sees all rows
+      await client.query("SELECT set_config('app.current_user_role', 'super_admin', true)");
+      const superSel = await client.query(
+        `SELECT count(*)::int AS n FROM pending_submissions`,
+      );
+      if (superSel.rows[0].n < 1) {
+        throw new Error(
+          `M0017 test 7: super_admin SELECT got ${superSel.rows[0].n} (expected >= 1)`,
+        );
+      }
+
+      // ============================================================
+      // Tests 8-13: responses RLS
+      // ============================================================
+      // Tests 8, 9, 10: admin/member UPDATE/DELETE → silent 0 rows
+      // (no policy admits the op; trigger never fires).
+      await client.query("SELECT set_config('app.current_user_role', 'admin', true)");
+      const admUpdResp = await client.query(
+        `UPDATE responses SET score = 1 WHERE cycle_id = $1`,
+        [M17_CYCLE_ACTIVE],
+      );
+      if (admUpdResp.rowCount !== 0) {
+        throw new Error(
+          `M0017 test 8: admin UPDATE on responses affected ${admUpdResp.rowCount} rows (expected 0 — RLS fail-closed)`,
+        );
+      }
+      const admDelResp = await client.query(
+        `DELETE FROM responses WHERE cycle_id = $1`,
+        [M17_CYCLE_ACTIVE],
+      );
+      if (admDelResp.rowCount !== 0) {
+        throw new Error(
+          `M0017 test 9: admin DELETE on responses affected ${admDelResp.rowCount} rows (expected 0)`,
+        );
+      }
+      await client.query("SELECT set_config('app.current_user_role', 'member', true)");
+      await client.query("SELECT set_config('app.current_user_id', $1, true)", [M17_USERS[0]]);
+      const memUpdResp = await client.query(
+        `UPDATE responses SET score = 1 WHERE evaluatee_id = $1`,
+        [M17_USERS[0]],
+      );
+      if (memUpdResp.rowCount !== 0) {
+        throw new Error(
+          `M0017 test 10a: member UPDATE on responses affected ${memUpdResp.rowCount} rows`,
+        );
+      }
+      const memDelResp = await client.query(
+        `DELETE FROM responses WHERE evaluatee_id = $1`,
+        [M17_USERS[0]],
+      );
+      if (memDelResp.rowCount !== 0) {
+        throw new Error(
+          `M0017 test 10b: member DELETE on responses affected ${memDelResp.rowCount} rows`,
+        );
+      }
+
+      // Test 11: member SELECT only own (as evaluatee)
+      const memSelResp = await client.query(
+        `SELECT count(*)::int AS n FROM responses`,
+      );
+      if (memSelResp.rows[0].n < 1) {
+        throw new Error(
+          `M0017 test 11: member-as-evaluatee SELECT got ${memSelResp.rows[0].n} (expected >= 1)`,
+        );
+      }
+      await client.query("SELECT set_config('app.current_user_id', $1, true)", [M17_USERS[2]]);
+      const otherMemSelResp = await client.query(
+        `SELECT count(*)::int AS n FROM responses`,
+      );
+      if (otherMemSelResp.rows[0].n !== 0) {
+        throw new Error(
+          `M0017 test 11b: non-evaluatee member SELECT got ${otherMemSelResp.rows[0].n} (expected 0)`,
+        );
+      }
+
+      // Test 12: admin SELECT sees company responses
+      await client.query("SELECT set_config('app.current_user_role', 'admin', true)");
+      const admSelResp = await client.query(
+        `SELECT count(*)::int AS n FROM responses`,
+      );
+      if (admSelResp.rows[0].n < 1) {
+        throw new Error(
+          `M0017 test 12: admin SELECT got ${admSelResp.rows[0].n} (expected >= 1)`,
+        );
+      }
+
+      // Tests 13 + 25: super_admin DELETE cycle cascades to responses
+      await client.query("SELECT set_config('app.current_user_role', 'super_admin', true)");
+      const beforeDelete = await client.query(
+        `SELECT count(*)::int AS n FROM responses WHERE cycle_id = $1`,
+        [M17_CYCLE_ACTIVE],
+      );
+      if (beforeDelete.rows[0].n < 1) {
+        throw new Error("M0017 test 13/25 precondition: no responses to cascade");
+      }
+      await client.query(`DELETE FROM cycles WHERE id = $1`, [M17_CYCLE_ACTIVE]);
+      const afterDelete = await client.query(
+        `SELECT count(*)::int AS n FROM responses WHERE cycle_id = $1`,
+        [M17_CYCLE_ACTIVE],
+      );
+      if (afterDelete.rows[0].n !== 0) {
+        throw new Error(
+          `M0017 test 25: cascade left ${afterDelete.rows[0].n} response rows`,
+        );
+      }
+
+      await client.query("ROLLBACK TO SAVEPOINT before_m0017_shuffle");
+
+      console.log("M0017 behavioral OK:");
+      console.log("  - cascade basic (14,15,18): self separate; cnt>=3 stays; lone weak → omitted");
+      console.log("  - cascade absorb (16,26): cnt<3 + strong neighbor → absorbed");
+      console.log("  - cascade tie-break (27): same cnt → smaller distance wins");
+      console.log("  - cascade chain (28): all absorbed into the strongest");
+      console.log("  - cascade general (17,29): all weak + total>=2 → general");
+      console.log("  - cascade self alone (31): just self → 1 row");
+      console.log("  - shuffle (19,20,21,22,23): empty=0; full=N with cascade; omitted dropped; pending cleared");
+      console.log("  - cycle_run_daily STEP 2 (24): wired — shuffle_result populated");
+      console.log("  - pending RLS asymmetric (1,2,5,6,7): own INSERT OK; cross-evaluator RLS WITH CHECK loud reject; admin/member zero SELECT; super_admin all");
+      console.log("  - responses RLS SELECT-only (8,9,10,11,12): admin/member UPDATE/DELETE silent; member sees own as evaluatee; admin sees company");
+      console.log("  - cascade DELETE (13,25): super_admin cycle DELETE propagates to responses");
+
       // 4y. Intentional ROLLBACK — sonar-dev stays clean.
       await client.query("ROLLBACK");
 
@@ -3043,14 +3697,16 @@ try {
     //       cycle_snapshot_template_sections → SELECT, INSERT, UPDATE, DELETE (4, M0015)
     //       cycle_snapshot_template_questions → SELECT, INSERT, UPDATE, DELETE (4, M0015)
     //       cycle_assignments    → SELECT, INSERT, UPDATE, DELETE (4, M0016)
-    //                                                       total 75
+    //       pending_submissions  → SELECT, INSERT, UPDATE, DELETE (4, M0017)
+    //       responses            → SELECT, INSERT, UPDATE, DELETE (4, M0017)
+    //                                                       total 83
     const grants = await pool.query(
       `SELECT table_name, privilege_type
        FROM information_schema.table_privileges
        WHERE grantee = 'sonar_app' AND table_schema = 'public'
        ORDER BY table_name, privilege_type`,
     );
-    const EXPECTED_GRANT_COUNT = 75;
+    const EXPECTED_GRANT_COUNT = 83;
     if (grants.rows.length !== EXPECTED_GRANT_COUNT) {
       throw new Error(
         `expected ${EXPECTED_GRANT_COUNT} grants for sonar_app on public.*, got ${grants.rows.length}: ${JSON.stringify(grants.rows)}`,
@@ -3060,7 +3716,7 @@ try {
     console.log("post-migration role state OK:");
     console.log(`  - current_user: ${rolname}, rolbypassrls=${rolbypassrls}`);
     console.log(
-      `  - sonar_app grants on public: ${grants.rows.length} rows (4+4 base + 1+2 restrictive + 4×4 cycle structure + 4×3 auth adapter + 4×2 M0014 + 4×6 M0015 + 4×1 M0016)`,
+      `  - sonar_app grants on public: ${grants.rows.length} rows (4+4 base + 1+2 restrictive + 4×4 cycle structure + 4×3 auth adapter + 4×2 M0014 + 4×6 M0015 + 4×1 M0016 + 4×2 M0017)`,
     );
   }
 } catch (err) {
