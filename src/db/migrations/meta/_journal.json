@@ -99,6 +99,13 @@
       "when": 1779295621917,
       "tag": "0013_role_categories_and_template_sections",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1779298081046,
+      "tag": "0014_cycles_and_immutable_snapshots",
+      "breakpoints": true
     }
   ]
 }

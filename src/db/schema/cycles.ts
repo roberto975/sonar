@@ -1,0 +1,180 @@
+/**
+ * Sonar — cycles table.
+ *
+ * One row per 360 evaluation cycle. Tenant-scoped via `company_id`.
+ * The cycle is the top-level container for an evaluation campaign —
+ * everything below (assignments, pending submissions, responses,
+ * snapshots) hangs off it.
+ *
+ * State machine (PRODUCT.md §3.10): `draft` → `active` → `closed`.
+ * Transitions are irreversible and enforced by trigger
+ * `cycles_validate_status_transition` (M0015) — the CHECK constraint
+ * only validates that `status` is one of the three values; the
+ * trigger validates that any transition is one of the allowed pairs.
+ * Direct draft→closed or active→draft are rejected loud.
+ *
+ * Date model — TWO periods (PRODUCT.md §3.10):
+ *   - `evaluation_period_start/end`: the window the responses REFLECT
+ *     ON ("avalie a Carla considerando o período de…"). Stored as
+ *     `timestamp with time zone` even though it represents whole-day
+ *     calendar dates — the type is uniform, the UI normalizes input.
+ *   - `response_window_start/end`: when respondents MAY actually
+ *     SUBMIT. Must start at-or-after `evaluation_period_end`
+ *     (constraint cycles_response_after_evaluation) — you cannot
+ *     answer "about Q1 2026" before Q1 has ended.
+ *
+ * Transition timestamps (`activated_at`, `closed_at`) are filled
+ * automatically by the BEFORE UPDATE trigger
+ * `cycles_set_transition_timestamps` (M0015) when status moves
+ * forward. They are NULLable only while status='draft' or
+ * status='active' respectively — the CHECK constraints
+ * `cycles_activated_at_consistent` / `cycles_closed_at_consistent`
+ * enforce this.
+ *
+ * `comments_required` (PRODUCT.md §3.5, decision C1): cycle-level
+ * global flag. When true, the response screen makes the comment
+ * textarea required for every question that has
+ * `questions.supports_comment = true`. When false, comments are
+ * optional. This is independent of the per-question
+ * `supports_comment` flag from M0014: a cycle with
+ * `comments_required=true` still respects `supports_comment=false`
+ * questions (those never render a textarea regardless).
+ *
+ * Lifecycle is driven by `cycle_run_daily()` (M0015), the unified
+ * cron orchestrator: it activates drafts whose response_window_start
+ * has arrived, calls the shuffle worker (STUB in M0015; real in
+ * M0017), and closes actives whose response_window_end has passed —
+ * all in a single ACID transaction.
+ *
+ * RLS triplet (super_admin/admin/member) with FORCE. Member SELECT
+ * is additionally filtered to `status IN ('active', 'closed')` —
+ * drafts are admin-only by design (member has no reason to see them
+ * and a draft listing would imply work that hasn't started). Created
+ * by admin or super_admin (no member INSERT policy).
+ *
+ * No is_active soft-delete: cycles live in their final state forever
+ * (closed). A "deleted" cycle would destroy the historical record;
+ * super_admin CAN hard-delete for cleanup (cleanup of test data in
+ * dev/staging), and ON DELETE CASCADE then propagates to assignments
+ * + snapshots (the reject trigger on snapshot tables has a
+ * super_admin bypass exactly for this — see M0015 SQL header).
+ */
+
+import { sql } from "drizzle-orm";
+import {
+  boolean,
+  check,
+  index,
+  pgTable,
+  text,
+  timestamp,
+  uuid,
+} from "drizzle-orm/pg-core";
+
+import { companies } from "./companies";
+
+export const cycles = pgTable(
+  "cycles",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    description: text("description"),
+    // State machine. CHECK validates the value; trigger validates
+    // the transition between values (M0015 SQL).
+    status: text("status").notNull().default("draft"),
+
+    // What window the responses reflect on (admin-facing semantic
+    // date). Stored as timestamptz for column uniformity; the UI
+    // treats them as whole-day calendar dates.
+    evaluationPeriodStart: timestamp("evaluation_period_start", {
+      withTimezone: true,
+      mode: "date",
+    }).notNull(),
+    evaluationPeriodEnd: timestamp("evaluation_period_end", {
+      withTimezone: true,
+      mode: "date",
+    }).notNull(),
+
+    // When respondents may actually submit. Must start at-or-after
+    // evaluation_period_end.
+    responseWindowStart: timestamp("response_window_start", {
+      withTimezone: true,
+      mode: "date",
+    }).notNull(),
+    responseWindowEnd: timestamp("response_window_end", {
+      withTimezone: true,
+      mode: "date",
+    }).notNull(),
+
+    // Cycle-level global "comment required" toggle. See header.
+    commentsRequired: boolean("comments_required").notNull().default(false),
+
+    // Transition timestamps. NULL while in the predecessor state;
+    // auto-filled by the BEFORE UPDATE trigger when status moves
+    // forward. CHECK constraints below ensure NOT NULL once the
+    // state has been entered.
+    activatedAt: timestamp("activated_at", { withTimezone: true }),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    // Status must be one of the three values. The transition is
+    // additionally validated by trigger validate_cycle_status_transition.
+    check(
+      "cycles_status_valid",
+      sql`${table.status} IN ('draft', 'active', 'closed')`,
+    ),
+    // evaluation_period bounds.
+    check(
+      "cycles_evaluation_period_ordered",
+      sql`${table.evaluationPeriodStart} < ${table.evaluationPeriodEnd}`,
+    ),
+    // response_window bounds.
+    check(
+      "cycles_response_window_ordered",
+      sql`${table.responseWindowStart} < ${table.responseWindowEnd}`,
+    ),
+    // Response window starts at-or-after evaluation period ends —
+    // you cannot answer "about Q1" before Q1 has ended.
+    check(
+      "cycles_response_after_evaluation",
+      sql`${table.responseWindowStart} >= ${table.evaluationPeriodEnd}`,
+    ),
+    check(
+      "cycles_name_not_empty",
+      sql`length(trim(${table.name})) > 0`,
+    ),
+    // Once status has moved past draft, activated_at must be set.
+    check(
+      "cycles_activated_at_consistent",
+      sql`(${table.status} = 'draft') OR (${table.activatedAt} IS NOT NULL)`,
+    ),
+    // closed_at must be set once status='closed'.
+    check(
+      "cycles_closed_at_consistent",
+      sql`(${table.status} != 'closed') OR (${table.closedAt} IS NOT NULL)`,
+    ),
+    // Hot path: per-company cycle listing.
+    index("cycles_company_id_idx").on(table.companyId),
+    // Hot path: cron orchestrator filters by status.
+    index("cycles_status_idx").on(table.status),
+    // Hot path: cron orchestrator filters by response_window_start
+    // (activate readiness) and response_window_end (close readiness).
+    index("cycles_response_window_start_idx").on(
+      table.responseWindowStart,
+    ),
+    index("cycles_response_window_end_idx").on(table.responseWindowEnd),
+  ],
+);
+
+export type Cycle = typeof cycles.$inferSelect;
+export type NewCycle = typeof cycles.$inferInsert;

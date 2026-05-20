@@ -439,6 +439,170 @@ try {
     }
   }
 
+  // 3e. M0015 structural — cycles + 5 snapshot tables, 6 functions
+  //     (all SECURITY INVOKER), 9 triggers (including numeric-prefix
+  //     ordering on cycles BEFORE UPDATE), 18 policies, RLS forced,
+  //     "4 doors" invariant still 4.
+  {
+    const client = await pool.connect();
+    try {
+      // ---------- 6 new tables ----------
+      const tables = await client.query(
+        `SELECT table_name FROM information_schema.tables
+          WHERE table_schema = 'public'
+            AND table_name IN (
+              'cycles',
+              'cycle_snapshot_sections',
+              'cycle_snapshot_questions',
+              'cycle_snapshot_templates',
+              'cycle_snapshot_template_sections',
+              'cycle_snapshot_template_questions'
+            )`,
+      );
+      if (tables.rows.length !== 6) {
+        throw new Error(
+          `M0015: expected 6 new tables, got ${tables.rows.length}`,
+        );
+      }
+
+      // ---------- cycles CHECK constraints (7) ----------
+      const cycleChecks = [
+        "cycles_status_valid",
+        "cycles_evaluation_period_ordered",
+        "cycles_response_window_ordered",
+        "cycles_response_after_evaluation",
+        "cycles_name_not_empty",
+        "cycles_activated_at_consistent",
+        "cycles_closed_at_consistent",
+      ];
+      const checks = await client.query(
+        `SELECT constraint_name FROM information_schema.table_constraints
+          WHERE table_schema = 'public' AND constraint_type = 'CHECK'
+            AND constraint_name = ANY($1)`,
+        [cycleChecks],
+      );
+      if (checks.rows.length !== cycleChecks.length) {
+        const found = new Set(checks.rows.map((r) => r.constraint_name));
+        const missing = cycleChecks.filter((c) => !found.has(c));
+        throw new Error(
+          `M0015: cycles CHECK constraints missing: ${JSON.stringify(missing)}`,
+        );
+      }
+
+      // ---------- 6 new functions, all SECURITY INVOKER ----------
+      const newFunctions = [
+        "create_cycle_snapshot",
+        "validate_cycle_status_transition",
+        "set_cycle_transition_timestamps",
+        "trigger_create_cycle_snapshot",
+        "reject_snapshot_mutation",
+        "cycle_run_daily",
+      ];
+      const functions = await client.query(
+        `SELECT proname, prosecdef FROM pg_proc p
+            JOIN pg_namespace n ON n.oid = p.pronamespace
+           WHERE n.nspname = 'public' AND proname = ANY($1)
+           ORDER BY proname`,
+        [newFunctions],
+      );
+      if (functions.rows.length !== newFunctions.length) {
+        const found = new Set(functions.rows.map((r) => r.proname));
+        const missing = newFunctions.filter((f) => !found.has(f));
+        throw new Error(
+          `M0015: functions missing: ${JSON.stringify(missing)}`,
+        );
+      }
+      for (const f of functions.rows) {
+        if (f.prosecdef !== false) {
+          throw new Error(
+            `M0015: ${f.proname} has prosecdef=${f.prosecdef} (expected false / INVOKER)`,
+          );
+        }
+      }
+
+      // ---------- "4 doors" invariant still intact ----------
+      const definers = await client.query(
+        `SELECT proname FROM pg_proc p
+            JOIN pg_namespace n ON n.oid = p.pronamespace
+           WHERE n.nspname = 'public' AND p.prosecdef = true`,
+      );
+      if (definers.rows.length !== 4) {
+        throw new Error(
+          `CLAUDE.md §7 "4 doors" invariant broken: ${definers.rows.length} SECURITY DEFINER functions (expected 4)`,
+        );
+      }
+
+      // ---------- 9 new triggers (3 numeric BEFORE on cycles +
+      //            1 AFTER on cycles + 5 reject on snapshot tables) ----------
+      const expectedTriggers = [
+        "trg_cycles_01_validate_status_transition",
+        "trg_cycles_02_set_transition_timestamps",
+        "trg_cycles_03_set_updated_at",
+        "trg_cycles_create_snapshot_on_activate",
+        "trg_cycle_snapshot_sections_reject_mutation",
+        "trg_cycle_snapshot_questions_reject_mutation",
+        "trg_cycle_snapshot_templates_reject_mutation",
+        "trg_cycle_snapshot_template_sections_reject_mutation",
+        "trg_cycle_snapshot_template_questions_reject_mutation",
+      ];
+      const triggers = await client.query(
+        `SELECT DISTINCT trigger_name FROM information_schema.triggers
+          WHERE trigger_schema = 'public' AND trigger_name = ANY($1)`,
+        [expectedTriggers],
+      );
+      if (triggers.rows.length !== expectedTriggers.length) {
+        const found = new Set(triggers.rows.map((r) => r.trigger_name));
+        const missing = expectedTriggers.filter((t) => !found.has(t));
+        throw new Error(
+          `M0015: triggers missing: ${JSON.stringify(missing)}`,
+        );
+      }
+
+      // ---------- RLS enabled + forced on all 6 new tables ----------
+      const rls = await client.query(
+        `SELECT relname, relrowsecurity, relforcerowsecurity
+           FROM pg_class
+          WHERE relname IN (
+            'cycles', 'cycle_snapshot_sections', 'cycle_snapshot_questions',
+            'cycle_snapshot_templates', 'cycle_snapshot_template_sections',
+            'cycle_snapshot_template_questions'
+          ) AND relnamespace = 'public'::regnamespace`,
+      );
+      if (rls.rows.length !== 6) {
+        throw new Error("M0015: pg_class missing rows for new tables");
+      }
+      for (const r of rls.rows) {
+        if (r.relrowsecurity !== true || r.relforcerowsecurity !== true) {
+          throw new Error(
+            `M0015: ${r.relname} rls=${r.relrowsecurity} force=${r.relforcerowsecurity} (both required)`,
+          );
+        }
+      }
+
+      // ---------- 18 policies (3 per × 6 tables) ----------
+      const policies = await client.query(
+        `SELECT COUNT(*)::int AS n FROM pg_policies
+          WHERE schemaname = 'public'
+            AND tablename IN (
+              'cycles', 'cycle_snapshot_sections', 'cycle_snapshot_questions',
+              'cycle_snapshot_templates', 'cycle_snapshot_template_sections',
+              'cycle_snapshot_template_questions'
+            )`,
+      );
+      if (policies.rows[0].n !== 18) {
+        throw new Error(
+          `M0015: expected 18 policies, got ${policies.rows[0].n}`,
+        );
+      }
+
+      console.log(
+        `M0015 structural OK: 6 new tables, ${cycleChecks.length} cycle CHECKs, ${newFunctions.length} SECURITY INVOKER functions, ${expectedTriggers.length} triggers, RLS forced on all 6, 18 policies; "4 doors" invariant intact`,
+      );
+    } finally {
+      client.release();
+    }
+  }
+
   // 4. RLS isolation — seed + walkthrough across roles, ROLLBACK at end.
   //
   // The raw `client.query(...)` calls here are equivalent to what
@@ -1592,6 +1756,477 @@ try {
         );
       }
 
+      // 4aa. M0015 behavioral — state machine transitions, snapshot
+      //      creation trigger, immutability + super_admin bypass,
+      //      idempotency, cron orchestrator, CHECK constraints.
+      //      15 sub-tests as enumerated in the M0015 pre-impl spec.
+      await client.query(
+        "SELECT set_config('app.current_user_role', 'super_admin', true)",
+      );
+
+      // Reuses the M0006 fixture (SECTION_A / QUESTION_A / TEMPLATE_A in
+      // COMPANY_A, seeded at 4p) plus a fresh template_sections junction
+      // — the snapshot of M0015's cycles will pick those up.
+      await client.query(
+        `INSERT INTO template_sections (template_id, section_id, display_order)
+         VALUES ($1, $2, 100)`,
+        [TEMPLATE_A, SECTION_A],
+      );
+
+      // ---- Fixture cycles
+      const CYCLE_DIRECT = "22222222-aaaa-4222-8222-000000000001"; // tests 5-11
+      const CYCLE_FOR_CRON_ACTIVATE = "22222222-aaaa-4222-8222-000000000002";
+      const CYCLE_FOR_CRON_CLOSE = "22222222-aaaa-4222-8222-000000000003";
+      const CYCLE_FOR_CASCADE = "22222222-aaaa-4222-8222-000000000004";
+
+      // Direct test cycle — far future, will be activated/closed manually.
+      await client.query(
+        `INSERT INTO cycles (
+           id, company_id, name,
+           evaluation_period_start, evaluation_period_end,
+           response_window_start, response_window_end
+         ) VALUES (
+           $1, $2, 'M0015 direct',
+           now() + interval '60 days', now() + interval '90 days',
+           now() + interval '91 days', now() + interval '120 days'
+         )`,
+        [CYCLE_DIRECT, COMPANY_A],
+      );
+
+      // Cron-activation cycle — response_window_start in the past so
+      // cycle_run_daily picks it up.
+      await client.query(
+        `INSERT INTO cycles (
+           id, company_id, name,
+           evaluation_period_start, evaluation_period_end,
+           response_window_start, response_window_end
+         ) VALUES (
+           $1, $2, 'M0015 cron-activate',
+           now() - interval '90 days', now() - interval '30 days',
+           now() - interval '29 days', now() + interval '30 days'
+         )`,
+        [CYCLE_FOR_CRON_ACTIVATE, COMPANY_A],
+      );
+
+      // Cron-close cycle — inserted directly as 'active' with past
+      // response_window_end so cycle_run_daily picks it up to close.
+      // activated_at must be set (CHECK constraint).
+      await client.query(
+        `INSERT INTO cycles (
+           id, company_id, name, status, activated_at,
+           evaluation_period_start, evaluation_period_end,
+           response_window_start, response_window_end
+         ) VALUES (
+           $1, $2, 'M0015 cron-close', 'active', now() - interval '20 days',
+           now() - interval '120 days', now() - interval '60 days',
+           now() - interval '59 days', now() - interval '10 days'
+         )`,
+        [CYCLE_FOR_CRON_CLOSE, COMPANY_A],
+      );
+
+      // Cascade-delete cycle — will be activated to get a snapshot,
+      // then deleted by super_admin to test cascade with the bypass.
+      await client.query(
+        `INSERT INTO cycles (
+           id, company_id, name,
+           evaluation_period_start, evaluation_period_end,
+           response_window_start, response_window_end
+         ) VALUES (
+           $1, $2, 'M0015 cascade',
+           now() + interval '60 days', now() + interval '90 days',
+           now() + interval '91 days', now() + interval '120 days'
+         )`,
+        [CYCLE_FOR_CASCADE, COMPANY_A],
+      );
+
+      // ============================================================
+      // Tests 8, 9: draft -> active triggers snapshot AND fills
+      //             activated_at
+      // ============================================================
+      await client.query(
+        `UPDATE cycles SET status = 'active' WHERE id = $1`,
+        [CYCLE_DIRECT],
+      );
+      const afterActivate = await client.query(
+        `SELECT status, activated_at FROM cycles WHERE id = $1`,
+        [CYCLE_DIRECT],
+      );
+      if (afterActivate.rows[0].status !== "active") {
+        throw new Error(`M0015 test 8: status not active after UPDATE`);
+      }
+      if (afterActivate.rows[0].activated_at === null) {
+        throw new Error(`M0015 test 9: activated_at not auto-filled`);
+      }
+      const snapshotCheck = await client.query(
+        `SELECT
+           (SELECT count(*) FROM cycle_snapshot_sections WHERE cycle_id = $1)::int AS s,
+           (SELECT count(*) FROM cycle_snapshot_questions WHERE cycle_id = $1)::int AS q,
+           (SELECT count(*) FROM cycle_snapshot_templates WHERE cycle_id = $1)::int AS t`,
+        [CYCLE_DIRECT],
+      );
+      if (
+        snapshotCheck.rows[0].s !== 1 ||
+        snapshotCheck.rows[0].q !== 1 ||
+        snapshotCheck.rows[0].t !== 1
+      ) {
+        throw new Error(
+          `M0015 test 8: snapshot not created correctly: ${JSON.stringify(snapshotCheck.rows[0])}`,
+        );
+      }
+
+      // ============================================================
+      // Test 10: active -> closed fills closed_at
+      // ============================================================
+      await client.query(
+        `UPDATE cycles SET status = 'closed' WHERE id = $1`,
+        [CYCLE_DIRECT],
+      );
+      const afterClose = await client.query(
+        `SELECT status, closed_at FROM cycles WHERE id = $1`,
+        [CYCLE_DIRECT],
+      );
+      if (
+        afterClose.rows[0].status !== "closed" ||
+        afterClose.rows[0].closed_at === null
+      ) {
+        throw new Error(
+          `M0015 test 10: closed_at not auto-filled, got ${JSON.stringify(afterClose.rows[0])}`,
+        );
+      }
+
+      // ============================================================
+      // Test 7: closed -> anything rejected
+      // ============================================================
+      await client.query("SAVEPOINT before_m0015_closed_back_to_active");
+      let closedToActiveRejected = false;
+      try {
+        await client.query(
+          `UPDATE cycles SET status = 'active' WHERE id = $1`,
+          [CYCLE_DIRECT],
+        );
+      } catch (err) {
+        if (/Invalid cycle status transition/.test(String(err))) {
+          closedToActiveRejected = true;
+        } else {
+          throw err;
+        }
+      }
+      await client.query("ROLLBACK TO SAVEPOINT before_m0015_closed_back_to_active");
+      if (!closedToActiveRejected) {
+        throw new Error("M0015 test 7: closed -> active was not rejected");
+      }
+
+      // ============================================================
+      // Test 11: create_cycle_snapshot called 2nd time fails (idempotency)
+      // ============================================================
+      await client.query("SAVEPOINT before_m0015_idempotency");
+      let secondCallRejected = false;
+      try {
+        await client.query(`SELECT create_cycle_snapshot($1)`, [CYCLE_DIRECT]);
+      } catch (err) {
+        if (/Snapshot already exists/.test(String(err))) {
+          secondCallRejected = true;
+        } else {
+          throw err;
+        }
+      }
+      await client.query("ROLLBACK TO SAVEPOINT before_m0015_idempotency");
+      if (!secondCallRejected) {
+        throw new Error("M0015 test 11: 2nd create_cycle_snapshot was not rejected");
+      }
+
+      // ============================================================
+      // Test 5: draft -> closed direct rejected
+      // ============================================================
+      await client.query("SAVEPOINT before_m0015_draft_to_closed");
+      let draftToClosedRejected = false;
+      try {
+        await client.query(
+          `UPDATE cycles SET status = 'closed' WHERE id = $1`,
+          [CYCLE_FOR_CRON_ACTIVATE], // still draft
+        );
+      } catch (err) {
+        if (/Invalid cycle status transition/.test(String(err))) {
+          draftToClosedRejected = true;
+        } else {
+          throw err;
+        }
+      }
+      await client.query("ROLLBACK TO SAVEPOINT before_m0015_draft_to_closed");
+      if (!draftToClosedRejected) {
+        throw new Error("M0015 test 5: draft -> closed direct was not rejected");
+      }
+
+      // ============================================================
+      // Test 6: active -> draft rejected
+      // ============================================================
+      await client.query("SAVEPOINT before_m0015_active_to_draft");
+      let activeToDraftRejected = false;
+      try {
+        await client.query(
+          `UPDATE cycles SET status = 'draft' WHERE id = $1`,
+          [CYCLE_FOR_CRON_CLOSE], // still active
+        );
+      } catch (err) {
+        if (/Invalid cycle status transition/.test(String(err))) {
+          activeToDraftRejected = true;
+        } else {
+          throw err;
+        }
+      }
+      await client.query("ROLLBACK TO SAVEPOINT before_m0015_active_to_draft");
+      if (!activeToDraftRejected) {
+        throw new Error("M0015 test 6: active -> draft was not rejected");
+      }
+
+      // ============================================================
+      // Tests 12, 13: cycle_run_daily activates and closes ready cycles
+      // ============================================================
+      const cronResult = await client.query(`SELECT cycle_run_daily() AS j`);
+      const j = cronResult.rows[0].j;
+      if (j.activated_cycles < 1) {
+        throw new Error(
+          `M0015 test 12: cycle_run_daily activated_cycles=${j.activated_cycles} (expected >= 1)`,
+        );
+      }
+      if (j.closed_cycles < 1) {
+        throw new Error(
+          `M0015 test 13: cycle_run_daily closed_cycles=${j.closed_cycles} (expected >= 1)`,
+        );
+      }
+      const cronStateAfter = await client.query(
+        `SELECT id::text AS id, status FROM cycles
+          WHERE id::text IN ($1, $2)
+          ORDER BY id`,
+        [CYCLE_FOR_CRON_ACTIVATE, CYCLE_FOR_CRON_CLOSE],
+      );
+      const stateByCycle = Object.fromEntries(
+        cronStateAfter.rows.map((r) => [r.id, r.status]),
+      );
+      if (stateByCycle[CYCLE_FOR_CRON_ACTIVATE] !== "active") {
+        throw new Error(
+          `M0015 test 12: CYCLE_FOR_CRON_ACTIVATE status=${stateByCycle[CYCLE_FOR_CRON_ACTIVATE]} (expected active)`,
+        );
+      }
+      if (stateByCycle[CYCLE_FOR_CRON_CLOSE] !== "closed") {
+        throw new Error(
+          `M0015 test 13: CYCLE_FOR_CRON_CLOSE status=${stateByCycle[CYCLE_FOR_CRON_CLOSE]} (expected closed)`,
+        );
+      }
+
+      // ============================================================
+      // Test 14: response_window_start < evaluation_period_end rejected
+      // ============================================================
+      await client.query("SAVEPOINT before_m0015_check_response_before_eval");
+      let checkResponseBeforeEvalRejected = false;
+      try {
+        await client.query(
+          `INSERT INTO cycles (
+             company_id, name,
+             evaluation_period_start, evaluation_period_end,
+             response_window_start, response_window_end
+           ) VALUES (
+             $1, 'M0015 bad-dates-1',
+             now(), now() + interval '30 days',
+             now() + interval '15 days', now() + interval '20 days'
+           )`,
+          [COMPANY_A],
+        );
+      } catch (err) {
+        if (/cycles_response_after_evaluation/.test(String(err))) {
+          checkResponseBeforeEvalRejected = true;
+        } else {
+          throw err;
+        }
+      }
+      await client.query(
+        "ROLLBACK TO SAVEPOINT before_m0015_check_response_before_eval",
+      );
+      if (!checkResponseBeforeEvalRejected) {
+        throw new Error(
+          "M0015 test 14: cycles_response_after_evaluation CHECK did not reject",
+        );
+      }
+
+      // ============================================================
+      // Test 15: response_window_end < response_window_start rejected
+      // ============================================================
+      await client.query("SAVEPOINT before_m0015_check_response_inverted");
+      let checkResponseInvertedRejected = false;
+      try {
+        await client.query(
+          `INSERT INTO cycles (
+             company_id, name,
+             evaluation_period_start, evaluation_period_end,
+             response_window_start, response_window_end
+           ) VALUES (
+             $1, 'M0015 bad-dates-2',
+             now(), now() + interval '10 days',
+             now() + interval '20 days', now() + interval '15 days'
+           )`,
+          [COMPANY_A],
+        );
+      } catch (err) {
+        if (/cycles_response_window_ordered/.test(String(err))) {
+          checkResponseInvertedRejected = true;
+        } else {
+          throw err;
+        }
+      }
+      await client.query(
+        "ROLLBACK TO SAVEPOINT before_m0015_check_response_inverted",
+      );
+      if (!checkResponseInvertedRejected) {
+        throw new Error(
+          "M0015 test 15: cycles_response_window_ordered CHECK did not reject",
+        );
+      }
+
+      // ============================================================
+      // Activate CYCLE_FOR_CASCADE to give it a snapshot for tests 1-4
+      // ============================================================
+      await client.query(
+        `UPDATE cycles SET status = 'active' WHERE id = $1`,
+        [CYCLE_FOR_CASCADE],
+      );
+      const cascadeSnapshot = await client.query(
+        `SELECT id FROM cycle_snapshot_sections WHERE cycle_id = $1 LIMIT 1`,
+        [CYCLE_FOR_CASCADE],
+      );
+      if (cascadeSnapshot.rows.length !== 1) {
+        throw new Error(
+          "M0015: failed to create snapshot for CYCLE_FOR_CASCADE",
+        );
+      }
+      const cascadeSnapshotSectionId = cascadeSnapshot.rows[0].id;
+
+      // ============================================================
+      // Tests 2, 3: admin UPDATE/DELETE on snapshot row rejected loud
+      // ============================================================
+      await client.query(
+        "SELECT set_config('app.current_user_role', 'admin', true)",
+      );
+      await client.query(
+        "SELECT set_config('app.current_company_id', $1, true)",
+        [COMPANY_A],
+      );
+
+      await client.query("SAVEPOINT before_m0015_admin_snapshot_update");
+      let adminUpdateRejected = false;
+      try {
+        await client.query(
+          `UPDATE cycle_snapshot_sections SET name = 'hack' WHERE id = $1`,
+          [cascadeSnapshotSectionId],
+        );
+      } catch (err) {
+        if (/Snapshot tables are immutable/.test(String(err))) {
+          adminUpdateRejected = true;
+        } else {
+          throw err;
+        }
+      }
+      await client.query(
+        "ROLLBACK TO SAVEPOINT before_m0015_admin_snapshot_update",
+      );
+      if (!adminUpdateRejected) {
+        throw new Error(
+          "M0015 test 2: admin UPDATE on snapshot was not rejected",
+        );
+      }
+
+      await client.query("SAVEPOINT before_m0015_admin_snapshot_delete");
+      let adminDeleteRejected = false;
+      try {
+        await client.query(
+          `DELETE FROM cycle_snapshot_sections WHERE id = $1`,
+          [cascadeSnapshotSectionId],
+        );
+      } catch (err) {
+        if (/Snapshot tables are immutable/.test(String(err))) {
+          adminDeleteRejected = true;
+        } else {
+          throw err;
+        }
+      }
+      await client.query(
+        "ROLLBACK TO SAVEPOINT before_m0015_admin_snapshot_delete",
+      );
+      if (!adminDeleteRejected) {
+        throw new Error(
+          "M0015 test 3: admin DELETE on snapshot was not rejected",
+        );
+      }
+
+      // ============================================================
+      // Test 4: member UPDATE/DELETE — silently 0 rows (no policy)
+      // ============================================================
+      await client.query(
+        "SELECT set_config('app.current_user_role', 'member', true)",
+      );
+      const memberSnapshotUpdate = await client.query(
+        `UPDATE cycle_snapshot_sections SET name = 'hack' WHERE id = $1`,
+        [cascadeSnapshotSectionId],
+      );
+      if (memberSnapshotUpdate.rowCount !== 0) {
+        throw new Error(
+          `M0015 test 4: member UPDATE affected ${memberSnapshotUpdate.rowCount} rows (expected 0 — RLS fails-closed)`,
+        );
+      }
+      const memberSnapshotDelete = await client.query(
+        `DELETE FROM cycle_snapshot_sections WHERE id = $1`,
+        [cascadeSnapshotSectionId],
+      );
+      if (memberSnapshotDelete.rowCount !== 0) {
+        throw new Error(
+          `M0015 test 4: member DELETE affected ${memberSnapshotDelete.rowCount} rows (expected 0 — RLS fails-closed)`,
+        );
+      }
+
+      // ============================================================
+      // Test 1: super_admin can delete cycle with snapshots (cascade
+      //         works because reject trigger has super_admin bypass).
+      // ============================================================
+      await client.query(
+        "SELECT set_config('app.current_user_role', 'super_admin', true)",
+      );
+      const beforeCascade = await client.query(
+        `SELECT count(*)::int AS n FROM cycle_snapshot_sections WHERE cycle_id = $1`,
+        [CYCLE_FOR_CASCADE],
+      );
+      if (beforeCascade.rows[0].n < 1) {
+        throw new Error(
+          "M0015 test 1: precondition failed — no snapshot rows to cascade",
+        );
+      }
+      await client.query(`DELETE FROM cycles WHERE id = $1`, [CYCLE_FOR_CASCADE]);
+      const afterCascadeCycles = await client.query(
+        `SELECT count(*)::int AS n FROM cycles WHERE id = $1`,
+        [CYCLE_FOR_CASCADE],
+      );
+      if (afterCascadeCycles.rows[0].n !== 0) {
+        throw new Error(
+          "M0015 test 1: cycle still exists after super_admin DELETE",
+        );
+      }
+      const afterCascadeSnapshots = await client.query(
+        `SELECT count(*)::int AS n FROM cycle_snapshot_sections WHERE cycle_id = $1`,
+        [CYCLE_FOR_CASCADE],
+      );
+      if (afterCascadeSnapshots.rows[0].n !== 0) {
+        throw new Error(
+          `M0015 test 1: ON DELETE CASCADE didn't propagate (${afterCascadeSnapshots.rows[0].n} snapshot rows remain)`,
+        );
+      }
+
+      console.log("M0015 behavioral OK:");
+      console.log("  - state machine (5): draft->closed direct rejected, active->draft rejected, closed->* rejected");
+      console.log("  - transitions (8,9,10): draft->active fires snapshot + sets activated_at; active->closed sets closed_at");
+      console.log("  - idempotency (11): 2nd create_cycle_snapshot rejected");
+      console.log("  - cron orchestrator (12,13): cycle_run_daily activated + closed ready cycles");
+      console.log("  - CHECK constraints (14,15): response_after_evaluation + response_window_ordered rejected bad inserts");
+      console.log("  - immutability (2,3,4): admin UPDATE/DELETE rejected loud; member silently 0 rows (RLS fail-closed)");
+      console.log("  - cascade (1): super_admin DELETE cycle removed snapshots via bypass");
+
       // 4y. Intentional ROLLBACK — sonar-dev stays clean.
       await client.query("ROLLBACK");
 
@@ -1683,14 +2318,20 @@ try {
     //       verification_tokens  → SELECT, INSERT, UPDATE, DELETE (4, M0008 adapter)
     //       evaluator_role_categories → SELECT, INSERT, UPDATE, DELETE (4, M0014)
     //       template_sections    → SELECT, INSERT, UPDATE, DELETE (4, M0014)
-    //                                                       total 47
+    //       cycles               → SELECT, INSERT, UPDATE, DELETE (4, M0015)
+    //       cycle_snapshot_sections → SELECT, INSERT, UPDATE, DELETE (4, M0015)
+    //       cycle_snapshot_questions → SELECT, INSERT, UPDATE, DELETE (4, M0015)
+    //       cycle_snapshot_templates → SELECT, INSERT, UPDATE, DELETE (4, M0015)
+    //       cycle_snapshot_template_sections → SELECT, INSERT, UPDATE, DELETE (4, M0015)
+    //       cycle_snapshot_template_questions → SELECT, INSERT, UPDATE, DELETE (4, M0015)
+    //                                                       total 71
     const grants = await pool.query(
       `SELECT table_name, privilege_type
        FROM information_schema.table_privileges
        WHERE grantee = 'sonar_app' AND table_schema = 'public'
        ORDER BY table_name, privilege_type`,
     );
-    const EXPECTED_GRANT_COUNT = 47;
+    const EXPECTED_GRANT_COUNT = 71;
     if (grants.rows.length !== EXPECTED_GRANT_COUNT) {
       throw new Error(
         `expected ${EXPECTED_GRANT_COUNT} grants for sonar_app on public.*, got ${grants.rows.length}: ${JSON.stringify(grants.rows)}`,
@@ -1700,7 +2341,7 @@ try {
     console.log("post-migration role state OK:");
     console.log(`  - current_user: ${rolname}, rolbypassrls=${rolbypassrls}`);
     console.log(
-      `  - sonar_app grants on public: ${grants.rows.length} rows (4+4 base + 1+2 restrictive + 4×4 cycle structure + 4×3 auth adapter)`,
+      `  - sonar_app grants on public: ${grants.rows.length} rows (4+4 base + 1+2 restrictive + 4×4 cycle structure + 4×3 auth adapter + 4×2 M0014 + 4×6 M0015)`,
     );
   }
 } catch (err) {

@@ -5,6 +5,40 @@
 
 ---
 
+## Documentação pendente
+
+### ANONYMITY.md §3.12 — exceção super_admin bypass em reject_snapshot_mutation
+
+A M0015 introduziu o trigger `reject_snapshot_mutation` nas 5
+tabelas `cycle_snapshot_*`. Imutabilidade default; bypass quando
+`app.current_user_role = 'super_admin'`. O bypass existe pra
+permitir `ON DELETE CASCADE` quando super_admin remove um cycle de
+teste (sem o bypass, a cascade falha no primeiro snapshot row e o
+DELETE não acontece).
+
+Adicionar parágrafo em `docs/ANONYMITY.md` §3.12 documentando:
+
+1. A imutabilidade declarada em §3.12 tem UMA exceção técnica: o
+   super_admin bypass.
+2. Razão: `ON DELETE CASCADE` de `cycles` dispara o trigger nos
+   snapshot rows; sem bypass, super_admin não consegue limpar dados
+   de teste.
+3. Mitigação: super_admin (Serraggio) opera raramente e
+   intencionalmente; toda sessão SQL super_admin é logada no serviço
+   externo de auditoria (§3.11). Quem audita o histórico tem trilha
+   completa.
+4. Por que admin/member NÃO têm bypass: ataques realistas de
+   manipulação de relatório vêm de admin (insider), não de
+   super_admin (entidade contratualmente responsável). Admin precisa
+   ser bloqueada loud; super_admin opera com confiança contratual +
+   log externo como rede.
+
+Não é mudança de design — só explicitar a exceção que o código já
+implementa. Out of scope da Parte 3 (M0015); fica pra próximo PR de
+docs (Parte 4 ou separado).
+
+---
+
 ## Dívidas técnicas
 
 ### Numeração de migrations (Sprint 1)
