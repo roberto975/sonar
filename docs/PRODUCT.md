@@ -12,13 +12,20 @@
 
 - **Empresa**: a organização cliente do Sonar (ex.: Jobin). **O Sonar é multi-tenant desde o V1** — uma instância do Sonar hospeda várias empresas simultaneamente, com isolamento absoluto entre elas (via RLS no Postgres + helper centralizado de autorização).
 - **Usuário**: pessoa cadastrada no sistema, com papel `super_admin` (Serraggio, opera transversal), `admin` (admin da empresa-cliente) ou `member` (funcionário comum). Exceto `super_admin`, todo usuário pertence a exatamente uma empresa.
-- **Ciclo de Avaliação**: uma rodada de avaliação 360, com período (data início/fim), nome e descrição. Pertence a uma empresa.
-- **Pergunta**: uma questão de escala Likert 1-5, pertencente a uma **Seção** (ex.: "Liderança", "Competências Técnicas"). Perguntas e seções são por empresa — cada empresa tem as suas.
-- **Seção**: agrupamento temático de perguntas (ex.: "Comportamental", "Engajamento").
-- **Template de Avaliação**: subconjunto de perguntas selecionadas — define quais perguntas um determinado avaliador responde sobre um determinado avaliado.
-- **Assignment**: o vínculo "X avalia Y neste ciclo usando o template Z, no papel de par/líder/gestor/autoavaliação". Tem status (pendente / concluído) e dois campos de papel: `evaluator_role_original` (papel real configurado pelo admin) e `effective_role_for_report` (papel que aparece no relatório após aplicação da regra de agrupamento — ver §3.6).
-- **Response**: uma resposta individual (nota + comentário opcional) a uma pergunta de um ciclo, **sem identificação do respondente** (apenas o papel efetivo).
-- **Comentário final**: comentário textual livre que o respondente pode (ou deve, se obrigatório) deixar ao fim da pesquisa, separado dos comentários por pergunta.
+- **Ciclo de Avaliação**: uma rodada de avaliação 360, pertencente a uma empresa. Tem **dois períodos distintos** (ver §3.10):
+  - **Período avaliado** (`evaluation_period_start`/`_end`): sobre qual período o respondente reflete (ex.: Q1 2026, 1/jan–31/mar).
+  - **Janela de resposta** (`response_window_start`/`_end`): quando o respondente pode submeter (ex.: 5/abr–30/abr). Constraint: `response_window_start ≥ evaluation_period_end`.
+
+  Estado (`draft` / `active` / `closed`, **irreversível** — ver §3.10).
+- **Pergunta** (`questions`): questão de escala Likert 1-5, pertencente a uma **Seção** (ex.: "Liderança", "Competências Técnicas"). Editável no pool da empresa.
+- **Seção** (`sections`): agrupamento temático de perguntas (ex.: "Comportamental", "Engajamento"). Editável no pool. Perguntas e seções são por empresa — cada empresa tem as suas.
+- **Template de Avaliação** (`templates`): conjunto de seções/perguntas que define a pesquisa **aplicada a um avaliado específico**, com base no cargo do avaliado (não do avaliador — ver "Modelo de avaliação 360" abaixo). Editável no pool.
+- **Categoria de avaliador** (`evaluator_role_categories`, per-empresa): hierarquia dos papéis que um respondente pode ter. Cada categoria tem `slug`, `display_name`, `hierarchy_level` (int — defaults `self=0`, `peer=5`, `leader=10`, `manager=15`; gaps de 5 permitem inserção de customizadas) e `is_system` (true pros 4 defaults, false pras customizadas). Empresa pode adicionar customizadas (ex.: "Cliente interno", "Subordinado direto") via tela admin "Categorias de avaliadores" (Sprint 1 dia 4-5+); **não pode** deletar nem alterar `slug`/`hierarchy_level` das 4 system, mas pode renomear `display_name`. Categorias customizadas usam soft-delete (`is_deleted`); relatórios antigos preservam o `display_name`. Ver §3.6.
+- **Snapshot do ciclo** (`cycle_snapshot_sections` / `_questions` / `_templates` / `_template_sections` / `_section_questions`): cópia **imutável** das perguntas, seções e templates relevantes congelada no momento em que o ciclo vira `active`. Pool da empresa continua editável; pesquisas em andamento e finalizadas mantêm o texto exato. Imutabilidade explícita via trigger READ ONLY no banco. Ver `ANONYMITY.md` §3.12.
+- **Atribuição** (`cycle_assignments`): vínculo "X avalia Y neste ciclo, no papel R, usando o template T". Campos: `evaluator_id`, `evaluatee_id`, `evaluator_role` (papel **real** configurado pelo admin — sem "original/effective"; a regra de agrupamento §3.6 é aplicada **pelo worker em tempo de shuffle**, não congelada aqui), `template_id` (template congelado no snapshot, atribuído ao avaliado), `is_completed` (boolean, default false — único bit que indica "respondeu sim/não", **sem progresso parcial**; ver §3.11). Sem `created_at` de submissão (não existe submissão parcial — ver `ANONYMITY.md` §3.9).
+- **Buffer de submissão** (`pending_submissions`): tabela intermediária no mesmo banco (Neon) onde respostas ficam temporariamente entre o submit e o cron de shuffle (diário, meia-noite Brasil). Cron lê, embaralha, aplica cascata de agrupamento (§3.6), grava em `responses`, limpa. Acesso é auditado por logs externos (ver `ANONYMITY.md` §3.11). Campos: `evaluatee_id`, `cycle_id`, `question_snapshot_id`, `evaluator_role` (slug real), `score`, `comment` — **sem `evaluator_id`, sem `assignment_id`, sem timestamp preciso**.
+- **Resposta** (`responses`): registro permanente, **sem identificação do respondente**. Campos: `id` (UUID v4), `cycle_id`, `evaluatee_id`, `question_snapshot_id`, `evaluator_role` (slug **pós-cascata** gravado pelo worker — pode ser a categoria original ou `'general'` se cascateou pra Geral), `score`, `comment`, `inserted_at_day` (`DATE`, não timestamp — sem hora/minuto/segundo). Sem `evaluator_id`, sem `assignment_id`. Ver `ANONYMITY.md` §3.9–§3.10.
+- **Comentário final** (`response_final_comments`): comentário textual livre opcional ao fim da pesquisa, separado dos comentários por pergunta. Mesmo tratamento de anonimato — sem identidade, apenas o papel pós-cascata + `inserted_at_day`.
 
 ### Modelo de cobrança
 
@@ -28,13 +35,34 @@ A empresa pode estar `is_active = true` (operando) ou `is_active = false` (pagam
 
 ### Hierarquia de papéis no ciclo
 
-Os papéis de quem avalia quem:
-- **Autoavaliação** (`self`): o próprio avaliado.
-- **Par** (`peer`): colega em nível hierárquico equivalente.
-- **Líder** (`leader`): chefe imediato ou liderança.
-- **Gestor** (`manager`): nível acima da liderança.
+Categorias padrão (entidade `evaluator_role_categories`):
+- **Autoavaliação** (`self`, `hierarchy_level=0`): o próprio avaliado.
+- **Par** (`peer`, `hierarchy_level=5`): colega em nível hierárquico equivalente.
+- **Líder** (`leader`, `hierarchy_level=10`): chefe imediato ou liderança.
+- **Gestor** (`manager`, `hierarchy_level=15`): nível acima da liderança.
 
-Um mesmo ciclo pode ter qualquer combinação dessas — alguns avaliados terão só par + líder + autoavaliação; outros terão peer + leader + manager + self; etc. Quem define é o admin no wizard.
+Estas 4 categorias são `is_system = true` e são seedadas em toda empresa nova. Empresa pode **adicionar customizadas** (ex.: "Cliente interno", "Subordinado direto") via tela admin "Categorias de avaliadores" (Sprint 1 dia 4-5+). Os gaps de 5 em 5 existem pra permitir inserção de customizadas em níveis intermediários (ex.: `level=3` entre `self` e `peer`). Empresa **não pode** deletar nem alterar `slug`/`hierarchy_level` das 4 system; pode renomear `display_name` (tradução, ajuste vocabular). Customizadas podem ser soft-deletadas (`is_deleted=true`); ciclos antigos preservam o `display_name` original via lookup tolerante a deletadas.
+
+Um mesmo ciclo pode ter qualquer combinação dessas — alguns avaliados terão só par + líder + autoavaliação; outros terão peer + leader + manager + self + customizadas; etc. Quem define é o admin no wizard. A **regra de agrupamento de classes** (§3.6) usa `hierarchy_level` pra decidir como categorias com poucos respondentes são agregadas no relatório, preservando anonimato sem descartar respostas.
+
+### Modelo de avaliação 360
+
+O Sonar implementa 360 graus configurável. Cada `cycle_assignment` vincula um avaliado a um avaliador num papel específico, com um template aplicado ao avaliado.
+
+**Templates são por cargo do AVALIADO, não do avaliador.** Quando o admin cria o ciclo, atribui um template a cada avaliado baseado no cargo dele (ex.: "Template Estagiário" pra Roberto, "Template Líder" pra Carla). Quem responde a pesquisa sobre um avaliado vê as perguntas do template **daquele avaliado**, não do template do próprio avaliador.
+
+Exemplo concreto:
+- Roberto (estagiário) tem aplicado "Template Estagiário" com 19 perguntas.
+- Carla (líder) tem aplicado "Template Líder" com 23 perguntas.
+- Quando Roberto avalia Carla, vê as **23 perguntas do template DELA**.
+- Quando Carla avalia Roberto, vê as **19 perguntas do template DELE**.
+- Roberto se autoavalia: vê as 19 do próprio template (mesma pesquisa — autoavaliação reusa o template do avaliado).
+
+Isso permite que líderes sejam avaliados em perguntas específicas de liderança que estagiários não têm — sem que estagiários respondam perguntas que não fazem sentido pra eles.
+
+**Snapshot imutável.** Quando um ciclo vira `active`, o sistema **congela** via snapshot todas as perguntas, seções e templates relevantes (`cycle_snapshot_*`). O pool da empresa continua editável (admin pode renomear "Comunica bem" pra "Comunica-se com eficácia"), mas pesquisas em andamento e finalizadas mantêm o texto exato de quando o ciclo começou. Razão: comparação temporal honesta — um dashboard de 2027 que diz "você melhorou em comunicação desde 2026" só faz sentido se a pergunta de 2026 for exatamente a mesma de 2026, não a versão atual editada. Detalhe técnico em `ANONYMITY.md` §3.12 (tabelas separadas + trigger READ ONLY).
+
+**Mínimo ≥3 por categoria + cascata híbrida.** Pra preservar anonimato, sistema só mostra uma categoria separada no relatório quando ela tem **≥3 respondentes**. Categorias com <3 são absorvidas via **cascata híbrida** numa categoria vizinha (na hierarquia) com mais respondentes (algoritmo em §3.6). Auto-avaliação (`self`) é exceção estrutural: sempre aparece separada, mesmo com 1 respondente, e nunca é destino nem origem de absorção.
 
 ---
 
@@ -60,20 +88,32 @@ Seções:
 #### Onboarding (`/onboarding?token=...`)
 - Acessada via link enviado por e-mail quando o usuário é incluído pela primeira vez numa pesquisa.
 - Mostra: nome e email pré-preenchidos (do token), campo "criar senha", campo "confirmar senha".
-- Após submeter, faz login automático e redireciona pra dashboard.
+- Após submeter, é redirecionado pra `/login` com banner "Senha definida. Faça login com sua nova senha." **Sem auto-login** (decisão M0012-app B): o member redigita a nova senha na tela real de login, o que (a) deixa a senha gravada no password manager do navegador, (b) reforça o hábito de uso da própria credencial, (c) evita 1 caminho de redirecionamento extra que dobraria a complexidade da auth pré-sessão.
 - Mesmo link/fluxo se o usuário **já tem** conta (apenas vai direto pro login) — sem revelar status de cadastro pra observadores de e-mail.
 
 ### 2.2 Área autenticada (todos os usuários)
 
 #### Dashboard (`/dashboard`)
 A tela inicial após login. Mostra:
-- **Minhas avaliações pendentes**: lista de pesquisas que o usuário precisa responder, cada uma com nome do ciclo, "avaliando: [nome do avaliado]", papel (par/líder/gestor/auto), e prazo. Botão "Responder".
-- **Minhas avaliações enviadas**: lista de pesquisas já submetidas, com indicação visual de status. Sem permitir editar.
-- **Meu relatório** (quando aplicável): card com link pra `/relatorio/[cycle_id]` quando o ciclo terminou e há respondentes suficientes.
+
+- **Cabeçalho** com nome + e-mail do member + **botão olho** (padrão Itaú/Nubank): toggle que esconde dados sensíveis visualmente (notas, comentários, nomes de avaliados) sem precisar deslogar — útil quando o member abre o dashboard em tela compartilhada/reunião.
+- **Suas pesquisas em aberto**: tabela com **1 linha por avaliação** que o member precisa responder. Colunas:
+  - **Nome avaliado** + **e-mail** (e-mail discrimina homônimos — "Roberto Souza" vs "Roberto Serraggio")
+  - **Tipo** (auto/par/líder/gestor + customizadas)
+  - **Etapa** (não iniciada / em andamento / concluída) — "em andamento" só faz sentido com auto-save, que **não existe** no Sonar (single-session, §3.11); portanto na prática rola apenas "não iniciada" ↔ "concluída". Mantido na coluna pra simetria caso o produto evolua.
+  - **Deadline** (data do `response_window_end` do ciclo)
+  - **Nome do template** aplicado ao avaliado (ex.: "Template Líder")
+  - **Ação**: botão "Responder" (vai pra `/avaliar/[assignment_id]`)
+- **Suas avaliações** (ciclos onde o member foi avaliado): lista de ciclos `closed` com link pra cada relatório (`/relatorio/[cycle_id]`).
+- **Score geral atual**: agregado das avaliações concluídas do ciclo `closed` mais recente. Se nenhum ciclo fechado: "Sem dados ainda."
+
+V1 **sem gráfico de linha temporal**. Comparação ano-sobre-ano fica pra Sprint 2+ (depende do segundo ciclo existir).
 
 #### Responder pesquisa (`/avaliar/[assignment_id]`)
+- **Aviso de single-session no topo** (banner informativo, semantic neutral/info): "Esta pesquisa tem **N perguntas** e leva cerca de **M minutos**. Responda em uma sessão — **não é possível salvar para continuar depois**. Se você fechar o navegador antes de enviar, o progresso é perdido." Ver §3.11 pra arquitetura.
+- **`beforeunload` warning** no JS: se há respostas não enviadas e o user tenta fechar a aba/recarregar, o browser pergunta "Sair? Você tem respostas não enviadas." (mensagem default do browser — o JS apenas dispara o gatilho).
 - Cabeçalho: nome do ciclo, avaliado, papel.
-- Lista de perguntas, agrupadas por seção.
+- Lista de perguntas, agrupadas por seção. Member pode **navegar livremente entre perguntas e alterar respostas anteriores** dentro da sessão (estado em memória React, zero escrita no banco antes do submit final — §3.11).
 - Cada pergunta tem o componente Likert 1-5 (do design system).
 - **Comentário por pergunta** (somente se `enable_per_question_comments = true` no ciclo): logo abaixo de cada pergunta, campo de texto livre. Opcional por padrão; obrigatório se `per_question_comments_required = true`.
 - **Comentário final** (somente se `enable_final_comment = true` no ciclo): ao fim da pesquisa, antes do botão de enviar, campo de texto livre. Opcional por padrão; obrigatório se `final_comment_required = true`.
@@ -93,8 +133,8 @@ Aparece apenas quando o ciclo terminou e há respondentes suficientes (ver `ANON
 - **Gráfico radar**: cada eixo é uma seção (Comportamental, Técnica, etc.), mostrando nota média geral.
 - **Por seção**: bloco expansível mostrando, dentro da seção:
   - Nota média geral
-  - Notas por classe (par/líder/gestor) **conforme regra de agrupamento** (`ANONYMITY.md` §3.5 + §3.6).
-  - Autoavaliação sempre destacada separadamente.
+  - Notas por categoria (par/líder/gestor + customizadas) **conforme regra de agrupamento** (§3.6 + `ANONYMITY.md` §3.5). Categorias com <3 respondentes são absorvidas via cascata híbrida em vizinhos populosos; bucket exibido com o `display_name` da categoria receptora, **sem revelar a composição** (privacidade de cardinalidade).
+  - Autoavaliação (`self`) sempre destacada separadamente, mesmo com 1 respondente (exceção estrutural — o avaliado já sabe o que respondeu).
 - **Por pergunta**: detalhamento por pergunta individual com nota média e distribuição.
 - **Comentários por pergunta** (se o ciclo teve `enable_per_question_comments`): lista de comentários textuais embaralhados (ver `ANONYMITY.md` §3.4), exibidos dentro do bloco da pergunta correspondente. Agrupados pela mesma regra das notas.
 - **Comentários finais** (se o ciclo teve `enable_final_comment`): lista de comentários gerais sobre o avaliado, em seção separada ao fim do relatório, embaralhados. Agrupados pela mesma regra.
@@ -113,6 +153,12 @@ Acesso via item de menu visível apenas pra usuários com papel `admin`.
 - Botão "Cadastrar novo": modal com nome, email, papel. Após salvar, o usuário **não recebe e-mail imediatamente** — apenas é registrado.
 - Botão "Importar CSV": upload de arquivo com colunas `nome,email,papel`. Sistema valida e cria em lote.
 - Cada funcionário tem ação "Editar" e "Desativar" (não deletar — preserva histórico).
+
+#### Categorias de avaliadores (`/admin/categorias`) — Sprint 1 dia 4-5+
+
+CRUD das `evaluator_role_categories` da empresa. As 4 system (`self`/`peer`/`leader`/`manager`) aparecem como read-only — admin pode renomear o `display_name` (tradução, ajuste vocabular), mas não pode deletar nem alterar `slug`/`hierarchy_level`. Admin pode criar categorias customizadas inserindo no espaço entre os defaults (level=3 entre self e peer, level=7 entre peer e leader, etc) ou acima do topo (level=20). Customizadas podem ser soft-deletadas (`is_deleted=true`); ciclos antigos preservam o `display_name`. UI: tabela ordenada por `hierarchy_level` com indicador visual do gap disponível pra inserção.
+
+Tela é **deferida** — entra na Sprint 1 dia 4-5+; até lá, super_admin pode adicionar customizadas via SQL se um cliente precisar.
 
 #### Criar ciclo de avaliação (`/admin/ciclos/novo`)
 Wizard de 4 telas, navegação linear com indicador de progresso (stepper do design system).
@@ -202,13 +248,12 @@ Usuários cadastrados pelo admin **não recebem e-mail imediatamente**. Só rece
 O e-mail de notificação de ciclo tem **conteúdo idêntico** pra novos e já cadastrados. O link contém um token que o servidor inspeciona pra decidir o redirecionamento (`/onboarding` ou `/login`). Razão: ver `ANONYMITY.md` §5 — evita vazamento de metadata via observação de padrões de e-mail.
 
 ### 3.3 Submissão é única e final
-Não há "salvar rascunho" na V1. Ao clicar "Enviar avaliação", todas as respostas vão de uma vez pro buffer. Razão: simplicidade + reduzir superfície de logging.
+Não há "salvar rascunho" na V1. A pesquisa é respondida em **uma sessão** — estado em memória React, **zero escrita no banco antes do submit final**. Ao clicar "Enviar avaliação", todas as respostas vão de uma vez (transação atômica) pra `pending_submissions` + `cycle_assignments.is_completed = true`. Fechar o navegador antes do submit perde tudo. Razão arquitetural: máximo anonimato — sem `pending_session_id` ou progresso parcial correlacionável a `evaluator_id`. Detalhe completo em §3.11.
 
 ### 3.4 Mínimo de respondentes
-- Com autoavaliação: 3 totais (1 auto + 2 outros).
-- Sem autoavaliação: 2 outros.
-- Pra liberar relatório ao avaliado: 2 totais respondentes.
-- Pra exibir notas separadas por classe no relatório: 2 em cada classe.
+- **Pra liberar o relatório ao avaliado:** ≥2 respondentes não-self (peer/leader/manager + customizadas). Abaixo disso, sem relatório — tela exibe badge "Aguardando avaliações adicionais".
+- **Pra exibir uma categoria separada no relatório:** **≥3** respondentes nela. Categorias com <3 são absorvidas via **cascata híbrida** numa categoria vizinha populosa (§3.6) — a resposta é preservada no agregado, sem revelar cardinalidade de outlier.
+- **Autoavaliação (`self`) é exceção estrutural:** sempre aparece separada, mesmo com 1 respondente. O avaliado é o único respondente possível da autoavaliação, ele sabe o que respondeu, e é ele quem lê o relatório — sem vazamento de identidade. `self` **nunca** participa de cascata (nem como origem nem como destino).
 
 ### 3.5 Comentários
 - O ciclo suporta **dois tipos independentes** de comentário, configurados pelo admin no wizard:
@@ -224,32 +269,73 @@ Não há "salvar rascunho" na V1. Ao clicar "Enviar avaliação", todas as respo
 
 ### 3.6 Agrupamento de classes no relatório
 
-Quando o admin clica "Iniciar ciclo", o sistema aplica esta regra pra cada avaliado e congela o resultado em `assignments.effective_role_for_report`:
+A regra é aplicada **pelo worker de shuffle** (cron diário, ver §3.10) ao processar `pending_submissions` antes de gravar em `responses` — **não** é congelada no "Iniciar ciclo". Single source of truth: `responses.evaluator_role`, gravado pelo worker já pós-cascata.
+
+Razão arquitetural: snapshot imutável (`cycle_snapshot_*`) + cascata aplicada em tempo de shuffle tornam um `effective_role_for_report` em `cycle_assignments` redundante. A regra usa `hierarchy_level` da entidade `evaluator_role_categories` (per-empresa, ver §1 "Hierarquia de papéis") pra decidir vizinhos na hierarquia.
+
+**Algoritmo (pseudo-código):**
 
 ```
-Para cada avaliado:
-  counts = contagem de respondentes por classe não-self (peer, leader, manager)
-  classes_with_2_or_more = classes onde count >= 2
-  classes_singular = classes onde count == 1
+Para cada avaliado, ao final da janela de resposta:
+  counts = contagem de respostas no buffer por evaluator_role
+  hierarchies = lookup de hierarchy_level via evaluator_role_categories
 
-  Cenário A — TODAS as classes têm >= 2 respondentes:
-    Cada assignment mantém o role original (peer/leader/manager).
+  # Self é exceção estrutural
+  Se 'self' em counts:
+    bucket['self'] = counts['self']        # sempre separado, sem cascata
 
-  Cenário B — EXATAMENTE UMA classe tem >= 2 e o resto tem 1 cada:
-    Assignments dessa classe mantêm o role original.
-    Assignments do resto recebem role 'aggregated'.
-    No relatório aparece: "[classe principal] (N)" + "Feedback geral (M)".
+  strong = { role : counts[role] | counts[role] >= 3, role != 'self' }
+  weak   = { role : counts[role] | 0 < counts[role] < 3, role != 'self' }
 
-  Cenário C — Qualquer outra configuração:
-    Todos os assignments não-self recebem role 'aggregated'.
-    No relatório aparece apenas: "Feedback geral (total)".
+  # Strongs já têm bucket próprio
+  Para cada role em strong:
+    bucket[role] = counts[role]
 
-  Autoavaliação SEMPRE mantém role 'self', nunca é agregada.
+  # Weaks cascateiam (iterativamente até convergir)
+  Enquanto existir role em weak não processado:
+    vizinhos = roles em (strong ∪ weak) adjacentes a role em hierarchy_level,
+               excluindo 'self', excluindo o próprio role, excluindo já-mesclados
+    Se vizinhos vazio:
+      # nenhum vizinho não-self → vai pra Geral
+      bucket['general'] += counts[role]
+    Senão:
+      # Escolhe o vizinho com MAIS respondentes;
+      # empate em count → menor hierarchy_level (mais "comum").
+      alvo = vizinhos ordenados desc por (count, -hierarchy_level)[0]
+      bucket[alvo] += counts[role]
+      # se alvo era weak e ainda <3, será processado na próxima iteração
+      # (a cadeia continua até bucket[alvo] >= 3 OU alvo absorver em outro)
+    Marca role como processado
+
+  # Nome do bucket combinado entre weaks-que-se-fundiram:
+  # role com MAIOR count; empate → menor hierarchy_level.
+  # Bucket com role 'strong' como alvo: nome do strong (o weak some pra dentro).
+
+  # Renderização final do relatório:
+  # - bucket['self'] sempre exibido.
+  # - bucket[role_não-self] exibido se count >= 3.
+  # - bucket['general'] exibido se count >= 2; senão omitido
+  #   (respostas silenciosamente descartadas — privacy > completude).
 ```
 
-O worker, ao processar o buffer Redis, lê `effective_role_for_report` (não o original) e grava esse valor em `responses.evaluator_role`.
+**Cenários ilustrativos:**
 
-**Por que congelar no início do ciclo**: estabilidade pro respondente (mesma regra durante todo o ciclo, mesmo que algum respondente desista) e simplicidade na query de relatório (sem lógica de agregação em read time).
+| Cenário | Composição | Resultado no relatório |
+|---|---|---|
+| **α** | 5 pares + 5 líderes + 1 gestor + self | 1 gestor cascateia em líderes (único vizinho com mais respondentes). → **Self / Pares (5) / Líderes (6)** |
+| **β** | 1 par + 5 líderes + 5 gestores + self | Par só tem líder como vizinho não-self (self é exempt). → **Self / Líderes (6) / Gestores (5)** |
+| **γ** | 2 pares + 1 líder + 5 gestores + self | Par(2) cascateia em líder(1) → 3 juntos; pares=2 vs líder=1, maior count = pares → **Self / Pares (3) / Gestores (5)** |
+| **δ** | 1 par + 1 líder + 1 gestor + self | Todos weak. Cadeia par→líder=2, segue líder→gestor=3. Tied counts (todos 1), menor `hierarchy_level` ganha o nome → **Self / Pares (3)** |
+| **ε** | 5 pares + 5 líderes + 5 gestores + self | Todos ≥3, sem cascata. → **Self / Pares (5) / Líderes (5) / Gestores (5)** |
+| **ζ** | 1 par + self apenas | Par(1) sem vizinhos não-self → Geral=1 (omitido, <2). Total não-self=1 — abaixo do mínimo. → **Relatório não gerado**, badge "Aguardando avaliações adicionais" (§3.4). |
+
+**Edge cases adicionais:**
+
+- **Empate em `hierarchy_level`** (ex.: empresa cadastrou "Líder técnico" e "Líder de pessoas" ambos level=10): ambas ≥3 → ambas separadas; uma <3 + outra ≥3 → a fraca absorve na forte **antes** de cascatar pra outro nível; ambas <3 → somam entre si; se total ≥3, vira **um** bucket com o `display_name` da que tem mais respondentes (empate → menor `hierarchy_level`).
+- **Nome do bucket após cascata:** **sempre o `display_name` do receptor**, **nunca** uma composição tipo "Líderes + Gestores". Composição exata é deliberadamente omitida — listar quem foi absorvido vazaria cardinalidade do outlier.
+- **"Geral" como bucket sintético:** valor literal `'general'` em `responses.evaluator_role`, sem row correspondente em `evaluator_role_categories`. UI hardcoda o `display_name` "Geral" pra esse slug.
+
+**Por que esta versão é justa:** cascata híbrida (escolhe a direção pelo vizinho com mais respondentes, não por convenção fixa) **minimiza descarte** de respostas (quase nada vai pra Geral) e **minimiza distorção semântica** (1 gestor entre 5 líderes é mais semanticamente próximo que 1 gestor entre 5 pares). O custo é uma regra mais elaborada — documentada aqui e em `ANONYMITY.md` §3.5.
 
 ### 3.7 Relatório só disponível após ciclo encerrado
 Mesmo que todas as respostas cheguem antes do prazo, o relatório só é gerado após a data fim do ciclo. Razão: garantir que o worker de shuffle tenha rodado pelo menos uma vez sobre o conjunto completo.
@@ -277,6 +363,53 @@ Enforcement em duas camadas:
 Usuários **pendentes de onboarding contam para o `max_users`**. Um member recém-cadastrado pelo admin é criado `is_active = true` (apenas `onboarding_completed = false` até ele escolher a senha — ver M0011), então o trigger acima já o conta e o limite é enforçado **no cadastro**, não só na ativação. Razão: o pendente é um slot reservado — a decisão administrativa de incluir aquela pessoa já foi tomada; tratá-lo como inexistente até o onboarding permitiria estourar o contrato comercial com cadastros em massa que "não contam ainda". É a postura conservadora que protege o contrato Serraggio × cliente. Nenhuma mudança no trigger M0001 — `WHERE is_active = true` já implementa isso.
 
 Quando o cliente solicita aumento, o super_admin atualiza `max_users` e o sistema registra a mudança em `company_changes` (auditoria).
+
+### 3.10 Estados do ciclo e cron
+
+Ciclos têm 3 estados: **`draft` → `active` → `closed`**, transições **irreversíveis** (defesa em profundidade contra erro humano — voltar de `active` pra `draft` significaria desfazer snapshot + perder respostas já submetidas).
+
+- **`draft`**: admin montando o ciclo. Pode editar tudo — lista de avaliados, atribuições, templates aplicados. Snapshot **ainda não existe**. Admin pode descartar o ciclo (delete) enquanto estiver em `draft`.
+- **`active`**: pesquisa em curso. Snapshot foi criado (imutável — `cycle_snapshot_*`, ver `ANONYMITY.md` §3.12). Respondentes podem submeter. Admin **não pode mais** editar a estrutura do ciclo.
+- **`closed`**: pesquisa fechada. Ninguém mais responde. Worker termina de processar `pending_submissions` no próximo cron, e os relatórios ficam disponíveis pros members + admin.
+
+**Dois períodos distintos** (entidade `Ciclo`, §1):
+- **Período avaliado** (`evaluation_period_start`/`_end`): sobre qual período o respondente reflete (ex.: Q1 2026, 1/jan–31/mar).
+- **Janela de resposta** (`response_window_start`/`_end`): quando o respondente pode submeter (ex.: 5/abr–30/abr).
+- Constraints: `evaluation_period_start < evaluation_period_end`, `response_window_start < response_window_end`, e **`response_window_start ≥ evaluation_period_end`** (não responde durante o período avaliado — é retroativo).
+
+UI no admin mostra ambos os períodos explícitos: "Você está criando ciclo Q1 2026 (1/jan–31/mar). Funcionários terão de 5/abr a 30/abr para responder."
+
+**Cron diário automatiza transições** (1×/dia, meia-noite Brasil = 03:00 UTC):
+- Ciclos `draft` com `response_window_start ≤ NOW()` → vira `active` (cria snapshot, dispara e-mail inicial).
+- Ciclos `active` com `response_window_end ≤ NOW()` → vira `closed` (dispara e-mail final).
+- Admin **não precisa clicar** "ativar"/"fechar". Sistema mantém consistência sozinho.
+
+**Pipeline de e-mail pros respondentes** (cron usa Resend, ver `M0012-app`):
+- **E-mail inicial**: quando ciclo vira `active`. "A empresa X criou uma avaliação. Você tem N pesquisas pra responder até DD/MM."
+- **Lembretes a cada 3 dias**: só pra members com pesquisa(s) ainda pendente(s). "Você ainda tem N pesquisas pendentes."
+- **E-mail final**: 24h antes do `response_window_end`. "A pesquisa fecha amanhã. Você ainda tem N pesquisas pendentes."
+- **E-mail "ciclo fechado"**: quando ciclo vira `closed`. "Os resultados da pesquisa Q1 2026 estão disponíveis no seu dashboard."
+
+E-mails **não contêm link de login direto** (token-in-link só pro fluxo de onboarding, M0012). O botão CTA leva pra `/login` → member loga normal → dashboard.
+
+### 3.11 Submissão single-session detalhada
+
+A pesquisa é respondida em **uma sessão**. State da pesquisa (qual pergunta o respondente está, quais já foram respondidas, scores, comentários) vive **exclusivamente no React state** durante a sessão. **Zero escrita no banco antes do submit final.**
+
+**Razão arquitetural (anonimato):** qualquer estado intermediário no banco (rascunho, `pending_session_id`, "última pergunta visitada") cria correlação direta entre respostas parciais e `evaluator_id` — via timing, sessão de auth, ou IP do request. Eliminar o estado intermediário elimina o vínculo. Detalhe em `ANONYMITY.md` §3.9.
+
+**Trade-off (UX):** member que fechar o browser perde tudo e refaz. Mitigações:
+- `beforeunload` warning JS: "Você tem respostas não enviadas. Sair perderá todo o progresso. Continuar?"
+- Banner informativo no topo ao abrir a pesquisa: "Esta pesquisa tem N perguntas e leva cerca de M minutos. Responda em uma sessão — não é possível salvar para continuar depois."
+- Member pode **navegar livremente entre perguntas e alterar respostas anteriores dentro da sessão** (state local permite). Sacrifica progresso entre sessões pra ganhar liberdade total dentro da sessão (decisão E3).
+
+**Submit atômico:** quando member clica "Enviar pesquisa":
+1. Transação ACID começa.
+2. N rows inseridas em `pending_submissions` (uma por pergunta), + 1 row em `response_final_comments` se houver comentário final.
+3. `cycle_assignments.is_completed = true`.
+4. Transação commit.
+
+Falha em qualquer etapa = nada persistido. Não existe estado meio-submetido.
 
 ---
 

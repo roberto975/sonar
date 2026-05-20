@@ -35,7 +35,7 @@ Estes existem antes de qualquer código. Toda decisão técnica precisa respeit�
 - A tabela `responses` armazena `evaluatee_id`, `cycle_id`, `evaluator_role` (peer/leader/manager/self/**aggregated**), `question_id`, `score`, `comment_per_question` (nullable) — e nada mais que identifique o respondente. Comentários finais ficam em tabela própria `response_final_comments`, mesma filosofia.
 - A tabela `assignments` controla quem deve avaliar quem, registra `evaluator_role_original` e `effective_role_for_report` (este último congelado no "Iniciar ciclo"), mas **nunca compartilha chave que reconstrua o vínculo** com `responses` ou `response_final_comments`.
 - IDs em `responses` e `response_final_comments` são UUID v4 (não serial), pra não permitir reconstrução por ordem de inserção.
-- Submissões passam por **buffer + embaralhamento**: respostas vão pra um buffer no **Redis (Upstash)** — infra separada do Postgres, ver `ANONYMITY.md` §3.3 — e um worker diário embaralha e grava em batch nas tabelas de resposta, eliminando correlação por timestamp.
+- Submissões passam por **buffer + embaralhamento**: respostas vão pra `pending_submissions` **no mesmo banco** (Neon, transação ACID atômica com `cycle_assignments.is_completed`), e um worker diário embaralha + aplica a cascata de agrupamento + grava em batch em `responses` (com `inserted_at_day` `DATE`, sem timestamp preciso), eliminando correlação por timestamp. Ver `ANONYMITY.md` §3.3 + §3.9–§3.11. (Design original era Redis/Upstash; migrado pra Postgres em 2026-05-21 — atomicidade ACID + auditabilidade via SQL + uma dependência a menos.)
 - Logs da aplicação **nunca** registram conjuntamente identidade do respondente + conteúdo da resposta. Em rotas de submissão, logging é mínimo.
 - Relatórios aplicam regra de agrupamento de classes em 3 cenários (todas as classes ≥2 / uma classe ≥2 e resto singular / qualquer outra config) — detalhe em `ANONYMITY.md` §3.5. O role efetivo é **congelado** em `assignments.effective_role_for_report` no momento "Iniciar ciclo" pra estabilidade e simplicidade de read-time.
 
@@ -45,7 +45,7 @@ Estes existem antes de qualquer código. Toda decisão técnica precisa respeit�
 - O contrato Serraggio × cliente é parte do mecanismo. O produto sozinho não é suficiente; é produto + contrato + auditabilidade.
 
 ### 2.3 Auditabilidade é feature
-- Logs de acesso ao banco e ao Redis são enviados pra serviço externo (Better Stack, Axiom, ou similar) numa conta separada da conta principal. Nem eu posso editar os logs depois.
+- Logs de acesso ao banco (especialmente toda query em `pending_submissions`) são enviados pra serviço externo (Better Stack, Axiom, ou similar) numa conta separada da conta principal. Nem eu posso editar os logs depois.
 - Toda mudança em produção exige PR aprovado (mesmo que seja eu mesmo aprovando — o registro fica).
 - Um endpoint público de status mostra hash do schema em produção, pra qualquer pessoa comparar com o repo.
 
@@ -73,7 +73,7 @@ Reutilizando o que já domino bem (SharpStack):
 - **Banco**: PostgreSQL no Neon
 - **ORM**: Drizzle ORM
 - **Isolamento multi-tenant**: helper `getCompanyContext()` em `src/lib/auth/context.ts` (camada de aplicação) + Row-Level Security no Postgres (`SET app.current_company_id` por conexão). Ver `ANONYMITY.md` §3.8.
-- **Buffer de submissões**: Redis (Upstash) — `@upstash/redis` (cliente) + `@upstash/ratelimit` (rate limit em rotas sensíveis). Persistência em disco obrigatória, TTL 48h. Ver `ANONYMITY.md` §3.3.
+- **Buffer de submissões**: tabela `pending_submissions` no Neon (mesma DB que `responses`, isolada por RLS + auditada por logs externos). Worker do cron diário (1×/dia, 03:00 UTC) embaralha + aplica cascata de agrupamento + grava em batch em `responses`, em uma transação ACID. Ver `ANONYMITY.md` §3.3 + §3.9–§3.11. `@upstash/ratelimit` permanece no projeto pra **rate limit em rotas sensíveis** (login, eventual `/onboarding`); `@upstash/redis` foi removido junto com a migração.
 - **E-mail transacional**: Resend
 - **Hospedagem**: Vercel
 - **Deploy**: GitHub → Vercel automático
@@ -114,7 +114,7 @@ sonar/
 │   │   └── index.ts      # client Neon HTTP (db); dbPool via Pool quando precisar transação
 │   ├── lib/
 │   │   ├── auth/         # config Auth.js + getCompanyContext() (multi-tenant)
-│   │   ├── anonymity/    # buffer Redis, shuffle worker, validações
+│   │   ├── anonymity/    # shuffle worker (lê pending_submissions, aplica cascata, grava responses), validações
 │   │   └── ...
 │   └── styles/
 │       └── globals.css   # tokens do design system

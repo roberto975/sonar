@@ -35,33 +35,38 @@ A empresa contratante **não pode pedir à Serraggio** que quebre o anonimato �
 
 ### 3.1 Separação física no banco de dados
 
-O ciclo de avaliação envolve três tabelas principais com responsabilidades distintas:
+O ciclo de avaliação envolve **cinco** famílias de tabelas com responsabilidades distintas e disjuntas:
 
-- **`assignments`**: registra quem deve avaliar quem (`evaluator_id`, `evaluatee_id`, `template_id`), o papel real configurado (`evaluator_role_original`), o papel efetivo após aplicação da regra de agrupamento (`effective_role_for_report` — ver §3.5), e o status de conclusão (`is_completed`). Esta tabela **tem identidade**, mas **não tem respostas**.
-- **`responses`**: registra notas e comentários por pergunta, com o papel efetivo do avaliador (par/líder/gestor/autoavaliação/agregado), mas **nunca** com `evaluator_id` nem `assignment_id`. Esta tabela **tem respostas, mas não tem identidade**.
-- **`response_final_comments`**: registra comentários finais (um por respondente, sobre o avaliado em geral), também sem identidade — apenas o papel efetivo.
+- **`cycle_assignments`**: registra quem deve avaliar quem (`evaluator_id`, `evaluatee_id`, `template_id` apontando pro snapshot do template do avaliado), o papel real configurado pelo admin (`evaluator_role`, **slug único** — sem "original/effective"; a regra de agrupamento é aplicada pelo worker em tempo de shuffle, ver §3.5/§3.10), e o status de conclusão (`is_completed`, único bit de "respondeu sim/não"). Esta tabela **tem identidade**, mas **não tem respostas**, e **não tem progresso parcial** (sem coluna de "última pergunta", sem `created_at` de submissão).
+- **`pending_submissions`** (buffer): respostas recém-submetidas, antes do shuffle. Campos: `evaluatee_id`, `cycle_id`, `question_snapshot_id`, `evaluator_role` (slug real), `score`, `comment`. **Sem `evaluator_id`, sem `assignment_id`, sem timestamp preciso.** Vive no mesmo banco (Neon) que `responses`, mas é apenas zona temporária; o cron diário (§3.10) lê, embaralha, aplica cascata, e limpa. Acesso é auditado por logs externos (§3.11). Ver §3.3 pra justificativa de Postgres e não Redis.
+- **`responses`**: registro permanente. Notas e comentários por pergunta, com o papel **pós-cascata** do avaliador (peer/leader/manager/customizada/`'general'`/`'self'`), mas **nunca** com `evaluator_id` nem `assignment_id`. `inserted_at_day` é `DATE` (não timestamp) — só data, sem hora/minuto/segundo (ordem dentro do dia é embaralhada pelo worker e perdida ao gravar). Esta tabela **tem respostas, mas não tem identidade**.
+- **`response_final_comments`**: comentários finais (um por respondente, sobre o avaliado em geral). Mesmo tratamento de anonimato — sem identidade, apenas `cycle_id`, `evaluatee_id`, `evaluator_role` pós-cascata, `comment`, `inserted_at_day`.
+- **`cycle_snapshot_*`** (`_sections` / `_questions` / `_templates` / `_template_sections` / `_section_questions`): cópias imutáveis das perguntas/seções/templates congeladas quando o ciclo vira `active`. Responses apontam pra `cycle_snapshot_questions.id` (não `questions.id`) — mesmo se admin renomear a pergunta no pool, a resposta histórica mantém o texto original. Imutabilidade por trigger READ ONLY. Ver §3.12.
 
-As três tabelas **não compartilham nenhuma chave** que permita reconstruir o vínculo resposta → respondente.
+As cinco famílias **não compartilham nenhuma chave** que permita reconstruir o vínculo resposta → respondente. `cycle_assignments` diz "X respondeu sim/não"; `responses`/`response_final_comments` dizem "alguém de papel pós-cascata Y respondeu isto sobre Z" — nenhuma chave em comum cruza os dois lados.
 
 ### 3.2 IDs não-sequenciais
 
 Todos os IDs de `responses` são **UUID v4** (aleatórios), não inteiros sequenciais. Isso impede reconstruir a ordem de inserção e correlacionar com a ordem de conclusão dos assignments.
 
-### 3.3 Buffer com embaralhamento via Redis
+### 3.3 Buffer com embaralhamento no Postgres (`pending_submissions`)
 
-Quando um avaliador submete suas respostas, elas **não vão direto pra `responses` no Postgres**. O fluxo é:
+Quando um avaliador submete suas respostas, elas **não vão direto pra `responses`**. O fluxo é:
 
-1. As respostas (notas + comentários por pergunta + comentário final) vão pra um **buffer no Redis** (Upstash, infraestrutura separada do Postgres).
-2. O `assignment` correspondente é marcado como concluído imediatamente (pra atualizar o dashboard do avaliador).
-3. **Uma vez por dia**, um worker pega todas as submissões pendentes do buffer, **embaralha aleatoriamente** a ordem, e grava em batch em `responses` e `response_final_comments` no Postgres. As keys são deletadas do Redis em seguida.
+1. As respostas (notas + comentários por pergunta + comentário final) vão pra `pending_submissions` no Postgres (Neon, mesmo banco das tabelas de avaliação). O schema dessa tabela **não carrega `evaluator_id` nem `assignment_id` nem timestamp preciso** (ver §3.1).
+2. O `cycle_assignment` correspondente é marcado como concluído imediatamente — `is_completed = true`, único bit (sem progresso parcial). Atualiza o dashboard do avaliador.
+3. **Uma vez por dia, à meia-noite Brasil** (03:00 UTC), um worker pega tudo de `pending_submissions`, **embaralha aleatoriamente** a ordem (Fisher-Yates), **aplica a regra de cascata** (§3.5) gravando `evaluator_role` pós-cascata, grava em batch em `responses` (com `inserted_at_day = NOW()::date`) + `response_final_comments`, e **limpa** `pending_submissions` (DELETE all) — tudo em **uma única transação ACID**.
 
-Resultado: mesmo que alguém tente correlacionar timestamps no Postgres, **não há correlação a explorar** — várias submissões entram juntas, fora da ordem original, com `created_at` truncado por dia (apenas DATE, sem hora).
+Resultado: mesmo que alguém tente correlacionar timestamps em `responses`, **não há correlação a explorar** — várias submissões entram juntas, fora da ordem original, sem qualquer hora/minuto/segundo (`inserted_at_day` é `DATE`, não `timestamp`).
 
-**Por que Redis e não tabela no mesmo banco**: dados em buffer ainda têm identidade implícita (estrutura de uma submissão completa). Manter no mesmo banco das respostas anônimas misturaria níveis de sensibilidade. Redis separa fisicamente as duas zonas.
+**Por que `pending_submissions` no Postgres e não em Redis** (mudança do design original):
 
-**Persistência**: o Redis é configurado com persistência em disco. Perda de buffer = perda silenciosa de resposta — inaceitável.
+- **Transação ACID atômica.** Submit grava N rows em `pending_submissions` + marca `cycle_assignments.is_completed = true` numa única transação no mesmo banco. Com Redis + Postgres, isso seria dois sistemas independentes — se um sucesso e outro falha, fica estado inconsistente (assignment marcado como concluído mas respostas perdidas, ou vice-versa). No mesmo banco, isso é impossível por construção.
+- **Auditabilidade via SQL.** Toda query em `pending_submissions` é uma query SQL no Postgres, logada pelos mecanismos do banco. Logs externos (§3.11) capturam isso sem precisar interceptar dois sistemas distintos. Em Redis seria preciso instrumentar separado, com risco de gap entre os logs.
+- **Menos infra, menos custo de operação.** Uma dependência a menos (Upstash) é uma conta a menos, uma chave de API a menos pra rotacionar, uma superfície a menos pra hardening. Em V1 com baixo volume, Postgres é mais que suficiente.
+- **Segregação por privilégio de role, não por sistema.** O `pending_submissions` tem RLS (`sonar_app` só `INSERT/SELECT` mediante session vars; sem `UPDATE`/`DELETE` exceto pelo worker via role privilegiado). A "separação física" é dada pelo modelo de privilégios + logs externos auditáveis, não pela tecnologia subjacente.
 
-**TTL**: keys no buffer expiram em 48h (worker roda diário, com margem pra falha de 1 dia).
+**TTL natural:** `pending_submissions` vive no máximo ~24h (até o próximo cron). Após o shuffle, é limpa. Atacante tem janela curta pra explorar — não acumula histórico atacável (ver §3.11).
 
 ### 3.4 Comentários textuais
 
@@ -76,49 +81,93 @@ O Sonar suporta dois tipos de comentário (por pergunta e final — ver `PRODUCT
 
 ### 3.5 Mínimo de respondentes e regra de agrupamento de classes
 
-**Mínimo absoluto pra liberar relatório**: 2 respondentes totais (somando todas as classes não-self). Abaixo disso, o relatório **não é gerado** — o avaliado vê uma mensagem clara explicando que o ciclo não teve respondentes suficientes pra preservar anonimato.
+**Mínimo absoluto pra liberar relatório**: 2 respondentes não-self totais (somando todas as categorias `peer`/`leader`/`manager` + customizadas). Abaixo disso, o relatório **não é gerado** — o avaliado vê uma mensagem clara explicando que o ciclo não teve respondentes suficientes pra preservar anonimato.
 
-Quando o ciclo é iniciado pelo admin, o sistema aplica esta regra de agrupamento pra cada avaliado e congela o resultado em `assignments.effective_role_for_report`. O worker, ao processar o buffer, lê esse campo (não o `evaluator_role_original`) e grava o valor em `responses.evaluator_role`. Resultado: a tabela `responses` já contém o role agregado pronto pra exibição, sem lógica de agrupamento em read time.
+**Pra mostrar uma categoria separada no relatório**: **≥3 respondentes nela**. Categorias com <3 são absorvidas via **cascata híbrida** numa categoria vizinha populosa (na hierarquia de `evaluator_role_categories`, ver `PRODUCT.md` §1 "Hierarquia de papéis"), preservando a resposta sem revelar cardinalidade do outlier.
 
-**A regra**:
+A regra é aplicada **pelo worker em tempo de shuffle** (cron diário, §3.10), gravando `evaluator_role` pós-cascata direto em `responses.evaluator_role`. Não há campo "effective" congelado em `cycle_assignments` — single source of truth é o conteúdo de `responses`.
+
+**Por que ≥3 (e não ≥2 como o design anterior)**: ≥2 era proteção fraca — em "5 pares + 5 líderes + 2 gestores", os 2 gestores apareciam separados, e basta o avaliado saber que existem só ~2 pessoas no papel de gestor pra inferir as identidades. ≥3 fecha esse vão. O custo é maior pressão pra empresa garantir massa em cada categoria; pra mitigar, usamos cascata em vez de descartar respostas.
+
+**Por que cascata híbrida (e não "vai pra Geral" direto)**: 1 gestor entre 5 líderes é semanticamente mais próximo do bloco "Líderes" do que de um bloco genérico "Geral". Cascata absorvendo no vizinho com mais respondentes (a) minimiza descarte de respostas e (b) minimiza distorção semântica. O custo é regra mais elaborada — documentada aqui.
+
+**Algoritmo (worker aplica por avaliado):**
 
 ```
-Para cada avaliado:
-  counts = contagem de respondentes por classe não-self (peer, leader, manager)
-  classes_with_2_or_more = classes onde count >= 2
-  classes_singular = classes onde count == 1
+Para cada avaliado, ao processar pending_submissions:
+  counts        = contagem por evaluator_role no buffer
+  hierarchies   = lookup de hierarchy_level via evaluator_role_categories
 
-  Cenário A — TODAS as classes têm >= 2 respondentes:
-    Cada assignment mantém o role original.
-    Relatório mostra: peer (N), leader (N), manager (N), self.
+  # Self é exceção estrutural, sempre separado
+  Se 'self' em counts:
+    bucket['self'] = counts['self']
 
-  Cenário B — EXATAMENTE UMA classe tem >= 2 e o resto tem 1 cada:
-    Assignments dessa classe mantêm o role original.
-    Assignments do resto recebem role 'aggregated'.
-    Relatório mostra: [classe principal] (N), Feedback geral (M), self.
+  strong = roles não-self com count >= 3
+  weak   = roles não-self com 0 < count < 3
 
-  Cenário C — Qualquer outra configuração:
-    Todos os assignments não-self recebem role 'aggregated'.
-    Relatório mostra apenas: Feedback geral (total), self.
+  Para cada role em strong:
+    bucket[role] = counts[role]
 
-  Autoavaliação SEMPRE mantém role 'self', nunca é agregada.
+  Enquanto existir role em weak ainda não processado:
+    vizinhos = roles em (strong ∪ weak ainda não processados)
+               com hierarchy_level adjacente a role
+               (próximo maior E próximo menor que existam no buffer),
+               excluindo 'self' (exempt) e excluindo o próprio role.
+
+    Se vizinhos vazio:
+      bucket['general'] += counts[role]            # fallback Geral
+    Senão:
+      # Escolhe vizinho com MAIS respondentes;
+      # empate em count → menor hierarchy_level (mais "comum").
+      alvo = vizinhos ordenados desc por (count, -hierarchy_level)[0]
+      bucket[alvo] += counts[role]
+      # Se alvo era weak e o agregado ainda <3, próxima iteração
+      # processa o alvo, podendo cascatear de novo (cadeia).
+
+    Marca role como processado.
+
+  # Nome do bucket combinado entre weaks-que-se-fundiram:
+  # role com MAIOR count; empate → menor hierarchy_level.
+  # Bucket com receptor strong: nome do strong (weak some pra dentro).
+
+  # Renderização final:
+  # - bucket['self']           : sempre.
+  # - bucket[role_não-self]    : se count >= 3.
+  # - bucket['general']        : se count >= 2; senão omitido
+  #                              (respostas silenciosamente descartadas
+  #                              — privacy > completude).
 ```
 
-**Por que essa regra é necessária**: se houvesse uma classe com 1 único respondente e o relatório mostrasse essa classe separadamente, o avaliado saberia exatamente quem respondeu (pelo conhecimento prévio de quem foi convidado naquele papel). Agrupar elimina essa inferência.
+**Cenários ilustrativos:**
 
-**Por que o caso B existe**: quando uma classe tem volume suficiente pra esconder respondentes individuais (≥2), faz sentido mostrá-la separada — desde que as outras classes singulares sejam somadas em "Feedback geral" pra esconderem-se mutuamente.
+| Cenário | Composição | Resultado no relatório |
+|---|---|---|
+| **α** | 5 pares + 5 líderes + 1 gestor + self | 1 gestor cascateia em líderes (único vizinho não-self com mais respondentes). → **Self / Pares (5) / Líderes (6)** |
+| **β** | 1 par + 5 líderes + 5 gestores + self | Par só tem líder como vizinho não-self (self é exempt). → **Self / Líderes (6) / Gestores (5)** |
+| **γ** | 2 pares + 1 líder + 5 gestores + self | Par(2) cascateia em líder(1) → 3 juntos; pares=2 vs líder=1, maior count = pares → **Self / Pares (3) / Gestores (5)** |
+| **δ** | 1 par + 1 líder + 1 gestor + self | Todos weak. Cadeia par→líder=2; segue líder→gestor=3. Tied counts (todos 1), menor `hierarchy_level` ganha o nome → **Self / Pares (3)** |
+| **ε** | 5 pares + 5 líderes + 5 gestores + self | Todos ≥3, sem cascata. → **Self / Pares (5) / Líderes (5) / Gestores (5)** |
+| **ζ** | 1 par + self apenas | Par(1) sem vizinhos não-self → Geral=1 (omitido, <2). Total não-self=1 — abaixo do mínimo. → **Relatório não gerado**, badge "Aguardando avaliações adicionais". |
+
+**Edge cases adicionais:**
+
+- **Empate em `hierarchy_level`** (ex.: empresa cadastrou "Líder técnico" e "Líder de pessoas" ambos level=10): ambas ≥3 → ambas separadas; uma <3 + outra ≥3 → a fraca absorve na forte **dentro do mesmo nível** antes de cascatar pra outro; ambas <3 → somam entre si; se total ≥3, vira **um** bucket com o `display_name` da que tem mais respondentes (empate em count → menor `hierarchy_level`).
+- **Nome do bucket após cascata: privacidade de cardinalidade.** O bucket exibido carrega **apenas o `display_name` da categoria receptora** (a forte que absorveu, ou a weak vencedora em chain). **Nunca** uma composição tipo "Líderes + Gestores" ou "Pares (inclui 1 líder)" — listar quem foi absorvido vazaria cardinalidade do outlier, que é exatamente o que a cascata existe pra esconder. Mesmo princípio se aplica ao bucket Geral: sempre rotulado "Geral", nunca lista categorias que compõem.
+- **`self` é exempt nas duas pontas.** Nunca cascata (1 respondente, mas estruturalmente único e sabido) e **nunca é destino** de absorção (uma categoria fraca não vira "Autoavaliação" ao cascatear). Em termos do algoritmo: `self` é removido tanto da lista de vizinhos quanto de candidatos a receber.
+- **"Geral" como bucket sintético.** Valor literal `'general'` em `responses.evaluator_role`, sem row correspondente em `evaluator_role_categories`. UI hardcoda o `display_name` "Geral" pra esse slug.
 
 Esta regra é **codificada e fixa** — não é configurável pelo administrador.
 
 ### 3.6 Transparência da regra de agrupamento durante a configuração
 
-Pra não esconder a regra do admin que cria o ciclo, a UI mostra em tempo real, na Tela 4 do wizard de criação:
+Pra não esconder a regra do admin que cria o ciclo, a UI mostra em tempo real, na Tela 4 do wizard de criação, uma **simulação da cascata** baseada nas atribuições configuradas:
 
-- Cada classe que **será agregada** (por ter <2 respondentes considerando a regra acima) recebe borda amarela em destaque.
-- Tooltip explicativo: "Esta classe terá menos de 2 respondentes e aparecerá como 'Feedback geral' no relatório pra preservar anonimato."
-- O admin pode (a) ignorar e prosseguir, (b) adicionar mais respondentes pra evitar agregação, (c) remover respondentes singulares e simplificar o ciclo.
+- Cada categoria que **será absorvida** (por ter <3 respondentes) recebe borda amarela e mostra o destino da cascata: "1 gestor → será agregado em **Líderes**" (com seta visual).
+- Categorias que cairiam em "Geral" (sem vizinho não-self) mostram borda laranja: "1 par → agregado em **Geral**" + aviso "se Geral ficar <2, será omitido do relatório".
+- Categorias que terão ≥3 respondentes ficam neutras (sem destaque).
+- O admin pode (a) ignorar e prosseguir, (b) adicionar mais respondentes pra evitar absorção, (c) remover respondentes singulares e simplificar o ciclo.
 
-Isso transforma uma regra escondida no backend em decisão consciente do admin. Coerente com a filosofia do projeto: anonimato auditável é também *transparente sobre como funciona*.
+Isso transforma uma regra escondida no backend em decisão consciente do admin. Coerente com a filosofia do projeto: anonimato auditável é também *transparente sobre como funciona*. A simulação reproduz o algoritmo exato que o worker rodará (§3.5) — mesmo código compartilhado entre wizard e worker.
 
 ### 3.7 Logging mínimo em rotas sensíveis
 
@@ -317,6 +366,82 @@ Sem qualquer um dos dois lados, o outro fica inútil: SQL sem a função sempre-
 
 Implicação importante pra future-proofing: regenerar a constante `FAKE_PASSWORD_HASH` por deploy, mover pra env var ou tornar dependente de ambiente **quebra** a defesa porque introduz variância. A constância é intencional, hardcoded por design — o comentário inline na própria função reforça isso pra quem ler o SQL futuramente.
 
+### 3.9 Pipeline de submissão anônima
+
+A submissão de respostas no Sonar foi projetada pra **eliminar todo estado intermediário identificável** entre o avaliador e o conteúdo do que ele respondeu.
+
+**Single-session no client.** Durante a pesquisa, o estado vive em `useState`/`useReducer` no React. **Zero escrita no banco** antes do submit final. Nem progresso parcial, nem rascunho, nem `pending_session_id`. Member que fechar o browser perde tudo e refaz. O custo é UX (sacrifica progresso entre sessões); o ganho é a eliminação completa de qualquer estado intermediário no banco que pudesse vincular respostas parciais a `evaluator_id` via timing, sessão de auth, ou IP do request.
+
+**Submit atômico.** Quando o member clica "Enviar pesquisa":
+
+1. Transação ACID começa.
+2. N rows inseridas em `pending_submissions` (uma por pergunta) + 1 row em `response_final_comments` se houver comentário final.
+3. `cycle_assignments.is_completed = true`.
+4. Transação commit.
+
+Falha em qualquer etapa = nada persistido. Não existe estado meio-submetido entre `pending_submissions` e `is_completed`.
+
+**`pending_submissions` (schema completo):** `evaluatee_id` (FK), `cycle_id` (FK), `question_snapshot_id` (FK), `evaluator_role` (slug real — o worker reescreve pós-cascata ao mover pra `responses`), `score` (int 1–5), `comment` (text nullable, max 1000 chars). **Não tem** `evaluator_id`, `assignment_id`, `created_at` preciso, nem IP de origem. O único elo de "quem respondeu" é `cycle_assignments.is_completed = true` — e esse é um único bit, não diz **quais** respostas.
+
+**`cycle_assignments` (schema mínimo intencional):** `id`, `cycle_id`, `evaluator_id`, `evaluatee_id`, `evaluator_role`, `template_id`, `is_completed`. **Não tem** `questions_answered`, `last_question_index`, `created_at` de submissão, nem qualquer campo que registre progresso parcial. Cada campo de "progresso" seria uma correlação direta com `pending_submissions`/`responses`; eliminar esses campos elimina a correlação.
+
+### 3.10 Cron shuffle diário
+
+**Frequência: 1×/dia, meia-noite Brasil (UTC-3 → 03:00 UTC).** Madrugada local = mínimo de respondentes ativos = menos chance de race condition entre submit em curso e shuffle. Frequência baixa também é **deliberada**: cron horário rodaria com 1-2 respostas no buffer e não embaralharia nada útil. Cron diário acumula 40-60+ respostas em pesquisa ativa, o shuffle é estatisticamente forte.
+
+**Processo (uma única transação):**
+
+1. Lê todas as rows de `pending_submissions`.
+2. Embaralha em memória (Fisher-Yates).
+3. **Para cada `evaluatee` no batch**, lê `evaluator_role_categories` da empresa do evaluatee, conta respostas por `hierarchy_level`, e **aplica o algoritmo de cascata (§3.5)** — produz o `evaluator_role` final pra cada response (pode ser o original, pode ser o de outra categoria após cascata, pode ser `'general'`).
+4. INSERT em batch em `responses` com `inserted_at_day = NOW()::date` e `evaluator_role` pós-cascata. Idem `response_final_comments`.
+5. `DELETE FROM pending_submissions` (zera o buffer).
+6. Commit.
+
+Resultado: `responses` recebe N respostas embaralhadas e já agregadas conforme a regra de privacidade. **Zero timestamps em hora/minuto/segundo.** Ordem dentro do dia é perdida (embaralhada e gravada sem horário).
+
+**`responses` (schema final, permanente):** `id` (UUID v4), `cycle_id`, `evaluatee_id`, `question_snapshot_id`, `evaluator_role` (slug pós-cascata: `'self'` / categoria do snapshot / `'general'`), `score`, `comment`, `inserted_at_day` (`DATE`). **Não tem `evaluator_id`, `assignment_id`, timestamp preciso, IP, user-agent.** UUID v4 evita reconstrução por ordem de inserção (§3.2).
+
+**Trade-off explícito (worker mais complexo):** o worker precisa ler `evaluator_role_categories` por empresa e aplicar a cascata por evaluatee — mais código, mais testes — em troca de schema mais limpo (sem `effective_role_for_report` congelado em `cycle_assignments`). Single source of truth da regra: `responses.evaluator_role`, gravado pelo worker.
+
+### 3.11 Mitigação de buffer attack
+
+**Ataque considerado.** Atacante com acesso ao Neon (operador Serraggio hipoteticamente malicioso, ou intruso com credencial roubada) pode ler `pending_submissions` **antes** do cron rodar, cruzar com `cycle_assignments` (registros `is_completed = true` recentes via auditoria de log/replay), e deduzir qual row do buffer corresponde a qual `evaluator_id`. Janela teórica: até 24h, até o próximo shuffle.
+
+**Mitigação 1 — Logs externos.** Toda query a `pending_submissions` (do app, do worker, **e** ad-hoc por operador) é registrada em serviço externo (Better Stack ou Axiom — decisão pendente; ver `CLAUDE.md` §6). Log captura: timestamp wall-clock, role/usuário do banco que fez a query, query SQL exata, count de rows afetadas/retornadas. Logs externos:
+
+- **Não podem ser editados pelo atacante.** Conta separada da conta principal Serraggio; permissões mínimas (Roberto não pode deletar logs).
+- **Auditáveis pelo cliente.** Serraggio publica acesso read-only pra funcionários da empresa-cliente que pedirem (Jobin pode auditar tudo).
+- **Retention mínimo 90 dias.**
+
+**Mitigação 2 — Cláusula penal contratual.** Serraggio Consultoria e Serviços Ltda assina contrato com cada empresa cliente com **cláusula penal anti-corrupção**. Caso seja provado (via logs externos) que houve tentativa de quebra de anonimato, a empresa-cliente pode acionar Serraggio pelo valor acordado em contrato. A cláusula cria **custo concreto** pra quebra. Combinada com logs externos imutáveis, o ataque vira detectável **e** caro — não é só "confia em mim".
+
+**Mitigação 3 — TTL natural curto.** `pending_submissions` dura no máximo ~24h (até o próximo cron). Após o shuffle, é limpa por `DELETE`. O atacante tem janela curta pra explorar — **não acumula histórico atacável**.
+
+**Mitigação 4 — Privilégio mínimo do role da aplicação.** `sonar_app` (role usado pelo app) tem RLS forçada em `pending_submissions`: pode INSERT (submit) e SELECT (worker), **não pode UPDATE/DELETE**. O `DELETE` final vai pelo role privilegiado que roda o cron (`neondb_owner` ou role dedicado), e fica auditado nos logs externos. Mesmo se um atacante comprometer `sonar_app`, não consegue limpar o buffer pra esconder rastro — qualquer leitura é loggada.
+
+A combinação 1+2+3+4 não torna o ataque impossível — torna o ataque **detectável, custoso e com janela curta**. Esse é o nível de defesa honesto do modelo "anonimato auditável" do Sonar (§1).
+
+### 3.12 Snapshot imutável de perguntas/templates
+
+**Razão.** Comparação temporal entre ciclos (member quer ver evolução ano após ano) só é honesta se perguntas antigas mantiverem o texto **exato** de quando foram respondidas. Edição do pool (admin renomear "Comunica bem" pra "Comunica-se com eficácia") **não pode** alterar pesquisas em andamento ou finalizadas — senão um dashboard de 2027 dizendo "você melhorou em comunicação desde 2026" estaria mentindo (medindo perguntas diferentes).
+
+**Implementação: tabelas separadas.**
+
+| Pool (editável) | Snapshots (imutáveis) |
+|---|---|
+| `sections` | `cycle_snapshot_sections` |
+| `questions` | `cycle_snapshot_questions` |
+| `templates` | `cycle_snapshot_templates` |
+| `template_sections` (junction) | `cycle_snapshot_template_sections` |
+| `section_questions` (junction) | `cycle_snapshot_section_questions` |
+
+Quando um ciclo vira `active`, o sistema **copia** as rows relevantes do pool pras tabelas de snapshot, e popula `cycle_assignments.template_id` apontando pro snapshot do template do avaliado (não pro pool). `responses.question_snapshot_id` aponta pra `cycle_snapshot_questions.id` (não `questions.id`) — assim, mesmo se admin renomear a question no pool, a resposta histórica mantém o texto original.
+
+**READ ONLY via trigger.** Tabelas `cycle_snapshot_*` têm trigger Postgres que **bloqueia UPDATE e DELETE**. Apenas INSERT é permitido (no momento da criação do snapshot, em uma transação que vira `active`). Razão: imutabilidade explícita no banco — mesmo SQL ad-hoc por super_admin não pode alterar. Defesa em profundidade, não substituição da boa intenção.
+
+**Decisão arquitetural: tabelas separadas vs flag.** Considerada a alternativa de manter `sections`/`questions`/`templates` com uma flag `is_snapshot` e `cycle_id` opcional, mas rejeitada: (a) torna toda query do CRUD do pool ter que filtrar `is_snapshot = false`, fácil esquecer e vazar snapshot pra UI de edição; (b) torna toda query de pesquisa filtrar por `cycle_id` e `is_snapshot = true`, idem; (c) READ ONLY via trigger fica mais complicado (precisa diferenciar UPDATE em snapshot vs pool). Tabelas separadas mantêm os dois contextos (pool/CRUD vs pesquisa/snapshot) com queries naturalmente disjuntas e schema mais legível.
+
 ---
 
 ## 4. O que cada parte precisa confiar
@@ -360,11 +485,12 @@ Se um chefe coage subordinados a mostrarem suas respostas antes de submeter, o S
 
 O código fonte completo do Sonar está em [GitHub - link a definir]. Você pode:
 
-1. **Clonar o repositório** e ler o `schema.ts` em `src/db/` pra confirmar a separação descrita em §3.1.
-2. **Ler os endpoints de submissão** em `src/app/api/responses/` pra confirmar o logging mínimo descrito em §3.6.
-3. **Ler o worker de shuffle** em `src/lib/anonymity/shuffle-worker.ts` pra confirmar o embaralhamento descrito em §3.3.
-4. **Comparar o hash do schema em produção** (`GET /audit/schema-hash`) com o do repositório.
-5. **Pedir os logs externos** (acessíveis em conta separada) pra auditar ações administrativas.
+1. **Clonar o repositório** e ler o schema em `src/db/schema/` pra confirmar a separação descrita em §3.1 (`cycle_assignments`, `pending_submissions`, `responses`, `response_final_comments`, `cycle_snapshot_*`).
+2. **Ler os endpoints de submissão** em `src/app/api/responses/` (ou a server action equivalente) pra confirmar o logging mínimo descrito em §3.7 + o submit atômico descrito em §3.9.
+3. **Ler o worker de shuffle** em `src/lib/anonymity/shuffle-worker.ts` pra confirmar o embaralhamento + a aplicação da cascata descritos em §3.5 + §3.10.
+4. **Ler o trigger READ ONLY** das tabelas `cycle_snapshot_*` (migration de criação) pra confirmar a imutabilidade descrita em §3.12.
+5. **Comparar o hash do schema em produção** (`GET /audit/schema-hash`) com o do repositório.
+6. **Pedir os logs externos** (acessíveis em conta separada, ver §3.11) pra auditar acessos a `pending_submissions` e ações administrativas.
 
 Se você encontrar uma falha que vaze anonimato, abra uma issue no GitHub — ou, se preferir contato privado, envie email para o canal listado no README.
 
@@ -374,4 +500,6 @@ Se você encontrar uma falha que vaze anonimato, abra uma issue no GitHub — ou
 
 Cada mudança neste documento é registrada em commit no repositório público. Não há versão "interna" deste documento — o que está aqui é o que está no produto.
 
-**Última atualização**: revisão de schema crítico (multi-tenancy, Redis buffer, regra de agrupamento detalhada, dois tipos de comentário, suspensão granular).
+**Última atualização** (2026-05-21): buffer migrado de Redis pra Neon `pending_submissions` (mesma DB, transação ACID atômica, RLS + logs externos pra auditoria). Modelo de avaliação 360 documentado em detalhe (templates por cargo do avaliado; snapshot imutável em tabelas separadas `cycle_snapshot_*` com trigger READ ONLY; hierarquia de categorias `evaluator_role_categories` com cascata híbrida ≥3). Submissão single-session no client com zero escrita pré-submit. Cron shuffle diário aplica cascata em tempo de gravação (`responses.evaluator_role` pós-cascata, sem `effective_role_for_report` congelado em assignments). Mitigação de buffer attack via logs externos + cláusula penal contratual + TTL natural curto.
+
+**Anterior**: revisão de schema crítico (multi-tenancy, Redis buffer, regra de agrupamento detalhada, dois tipos de comentário, suspensão granular).
