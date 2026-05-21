@@ -74,6 +74,26 @@ function IconUsers() {
   );
 }
 
+function IconListChecks() {
+  return (
+    <svg
+      width="15"
+      height="15"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="m3 17 2 2 4-4" />
+      <path d="m3 7 2 2 4-4" />
+      <path d="M13 6h8M13 12h8M13 18h8" />
+    </svg>
+  );
+}
+
 function IconList() {
   return (
     <svg
@@ -136,6 +156,7 @@ export function AdminNav({
       label: "Categorias de Avaliadores",
       icon: <IconLayers />,
     },
+    { href: "/admin/questions", label: "Perguntas", icon: <IconListChecks /> },
     { href: "/admin/sections", label: "Seções", icon: <IconList /> },
   ];
 
