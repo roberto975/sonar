@@ -30,13 +30,15 @@ import {
  * role and tenant — no possible mismatch between argument and the
  * RLS context the query runs under.
  *
- * Chrome: the global `<Topbar />` plus a persistent left sidebar
- * MENU (Sprint 1 dia 4 — COMMIT 1). On md+ the menu is a full-height
- * rail flush against the content (border-r + surface-card, sticky
- * below the 67px Topbar); below md it collapses into a hamburger
- * drawer (AdminSidebarMobile). Each page keeps its own inner
- * max-width/padding, so the menu shifts existing screens right
- * without reflowing their content.
+ * Chrome: the global `<Topbar />` (already glass — surface-translucent
+ * + backdrop-blur) plus a COLLAPSIBLE GLASS rail. On md+ the rail is a
+ * fixed 64px strip of icons that expands to 240px on hover/focus
+ * (animated width), OVERLAYING the content rather than pushing it — so
+ * there's no layout reflow AND the rail's backdrop-blur frosts the
+ * content beneath it when expanded (real glass, not just a tint). The
+ * main column reserves the 64px collapsed width via padding. Below md
+ * the rail is hidden and a hamburger drawer (AdminSidebarMobile) takes
+ * over — touch has no hover, so the drawer stays.
  *
  * "Home" target is role-derived here (the menu is a client component,
  * so the role is resolved server-side and handed down): admin/
@@ -57,20 +59,28 @@ export default async function AdminLayout({
   return (
     <>
       <Topbar />
-      <div className="flex flex-1">
-        {/* Full-height menu rail. self-start + fixed height stop it
-            from stretching with the main column; sticky top-[67px]
-            parks it just under the sticky Topbar as the page scrolls. */}
-        <aside className="sticky top-[67px] hidden h-[calc(100dvh-67px)] w-[240px] shrink-0 self-start overflow-y-auto border-r border-border-subtle bg-surface-card md:block">
-          <AdminNav homeHref={homeHref} />
-        </aside>
-        <main className="min-w-0 flex-1">
-          <div className="px-6 pt-6 md:hidden">
-            <AdminSidebarMobile homeHref={homeHref} />
-          </div>
-          {children}
-        </main>
-      </div>
+      {/* Collapsible glass rail (md+). Fixed below the 67px Topbar,
+          full height. w-16 collapsed → w-60 on hover/focus-within, with
+          a width transition; it overlays the content (z-40, fixed) so
+          expanding never reflows the page. Translucent + backdrop-blur
+          (matching the Topbar) so the expanded rail frosts the content
+          underneath. `group/sidebar` drives the label fade-in. */}
+      <aside
+        className="group/sidebar fixed bottom-0 left-0 top-[67px] z-40 hidden w-16 overflow-hidden border-r border-border-subtle transition-[width] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] hover:w-60 focus-within:w-60 md:block"
+        style={{
+          background: "var(--surface-translucent)",
+          backdropFilter: "saturate(140%) blur(14px)",
+          WebkitBackdropFilter: "saturate(140%) blur(14px)",
+        }}
+      >
+        <AdminNav homeHref={homeHref} collapsible />
+      </aside>
+      <main className="min-w-0 md:pl-16">
+        <div className="px-6 pt-6 md:hidden">
+          <AdminSidebarMobile homeHref={homeHref} />
+        </div>
+        {children}
+      </main>
     </>
   );
 }

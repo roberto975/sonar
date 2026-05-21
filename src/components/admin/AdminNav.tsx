@@ -139,11 +139,22 @@ function isActive(pathname: string, href: string, exact?: boolean): boolean {
 export function AdminNav({
   homeHref,
   onNavigate,
+  collapsible = false,
 }: {
   homeHref: string;
   onNavigate?: () => void;
+  // When true (the desktop rail), labels are hidden until the rail is
+  // hovered/focused — they fade in via the `group/sidebar` on the
+  // <aside>. When false (the mobile drawer), labels are always shown.
+  collapsible?: boolean;
 }) {
   const pathname = usePathname();
+
+  // Label visibility: gated on the rail's hover/focus when collapsible,
+  // always visible in the drawer.
+  const labelClass = collapsible
+    ? "whitespace-nowrap opacity-0 transition-opacity duration-200 group-hover/sidebar:opacity-100 group-focus-within/sidebar:opacity-100"
+    : "whitespace-nowrap";
 
   // Glass treatment for the active item: a translucent sonar tint +
   // backdrop-blur + a 3px left bar. The base carries a transparent left
@@ -206,6 +217,7 @@ export function AdminNav({
             href={item.href}
             onClick={onNavigate}
             aria-current={active ? "page" : undefined}
+            title={collapsible ? item.label : undefined}
             className={
               active
                 ? "flex items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-2 font-medium text-sonar-700"
@@ -213,8 +225,8 @@ export function AdminNav({
             }
             style={active ? activeStyle : baseStyle}
           >
-            {item.icon}
-            {item.label}
+            <span className="flex shrink-0 items-center">{item.icon}</span>
+            <span className={labelClass}>{item.label}</span>
           </Link>
         );
       })}
