@@ -31,12 +31,18 @@ import {
  * RLS context the query runs under.
  *
  * Chrome: the global `<Topbar />` plus a persistent left sidebar
- * (Sprint 1 dia 4 — COMMIT 1). The sidebar is the design-system
- * showcase `.sidebar` card (AdminNav), rendered as a fixed-width
- * aside on md+ and as a hamburger drawer (AdminSidebarMobile) below
- * md. Each page keeps its own inner max-width/padding, so adding the
- * sidebar shifts existing screens right without reflowing their
- * content. The Topbar's brand link still resolves to /admin.
+ * MENU (Sprint 1 dia 4 — COMMIT 1). On md+ the menu is a full-height
+ * rail flush against the content (border-r + surface-card, sticky
+ * below the 67px Topbar); below md it collapses into a hamburger
+ * drawer (AdminSidebarMobile). Each page keeps its own inner
+ * max-width/padding, so the menu shifts existing screens right
+ * without reflowing their content.
+ *
+ * "Home" target is role-derived here (the menu is a client component,
+ * so the role is resolved server-side and handed down): admin/
+ * super_admin → /admin, member → /dashboard. In practice this layout
+ * only renders for non-members (the proxy bounces members off
+ * /admin/*), but the link stays correct by construction.
  */
 export default async function AdminLayout({
   children,
@@ -45,18 +51,22 @@ export default async function AdminLayout({
 }) {
   const ctx = await getCompanyContext();
   await assertCompanyActive(ctx);
+
+  const homeHref = ctx.role === "member" ? "/dashboard" : "/admin";
+
   return (
     <>
       <Topbar />
       <div className="flex flex-1">
-        <aside className="hidden shrink-0 p-6 md:block">
-          <div className="sticky top-6 w-[220px]">
-            <AdminNav />
-          </div>
+        {/* Full-height menu rail. self-start + fixed height stop it
+            from stretching with the main column; sticky top-[67px]
+            parks it just under the sticky Topbar as the page scrolls. */}
+        <aside className="sticky top-[67px] hidden h-[calc(100dvh-67px)] w-[240px] shrink-0 self-start overflow-y-auto border-r border-border-subtle bg-surface-card md:block">
+          <AdminNav homeHref={homeHref} />
         </aside>
         <main className="min-w-0 flex-1">
           <div className="px-6 pt-6 md:hidden">
-            <AdminSidebarMobile />
+            <AdminSidebarMobile homeHref={homeHref} />
           </div>
           {children}
         </main>

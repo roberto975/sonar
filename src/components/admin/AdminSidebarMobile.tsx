@@ -53,7 +53,7 @@ function IconClose() {
   );
 }
 
-export function AdminSidebarMobile() {
+export function AdminSidebarMobile({ homeHref }: { homeHref: string }) {
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
@@ -103,7 +103,7 @@ export function AdminSidebarMobile() {
                 <IconClose />
               </button>
             </div>
-            <AdminNav onNavigate={() => setOpen(false)} />
+            <AdminNav homeHref={homeHref} onNavigate={() => setOpen(false)} />
           </div>
         </div>
       ) : null}

@@ -1,28 +1,58 @@
 "use client";
 
 /**
- * Admin sidebar navigation — mirrors the design-system showcase
- * `.sidebar` (showcase.html lines 369-373 + 854-864): a rounded,
- * bordered surface-card holding nav links, active item tinted
- * sonar-50 / sonar-700. Reproduced with Tailwind utilities + var()
- * tokens (no new globals.css classes), the same styling discipline
- * as funcionarios and LoginContent.
+ * Admin sidebar navigation — a real menu rail (not a floating card).
+ * The bordered surface + full-height framing is owned by the layout's
+ * <aside> (desktop) / drawer panel (mobile); this component is just
+ * the link list, so it drops into both without double-framing.
  *
- * Icons are inline SVG (15px, currentColor) — the codebase's
- * established convention (see ThemeToggle.tsx: "the codebase uses
- * inline SVG everywhere, no icon library"). Glyphs mirror the
- * showcase's lucide `users` / `layers`.
+ * Styling is Tailwind utilities + var() tokens (no globals.css
+ * classes, no deps), matching funcionarios/LoginContent. Active item
+ * is tinted sonar-50 / sonar-700 (the showcase's active treatment).
+ * Icons are inline SVG (the codebase convention — see ThemeToggle).
  *
- * Client component because the active item is derived from
- * usePathname(). Reused by both the desktop aside and the mobile
- * drawer; `onNavigate` lets the drawer close on navigation.
+ * "Home" resolves by role, decided server-side and passed as
+ * `homeHref`: admin/super_admin → /admin (painel), member →
+ * /dashboard. It uses exact-match highlighting so it doesn't light
+ * up on the deeper /admin/* pages.
+ *
+ * Client component: active state comes from usePathname(). Reused by
+ * the desktop aside and the mobile drawer; `onNavigate` lets the
+ * drawer close on navigation.
  */
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 
-type NavItem = { href: string; label: string; icon: ReactNode };
+type NavItem = {
+  href: string;
+  label: string;
+  icon: ReactNode;
+  // Exact-match highlight (no prefix match) — for index routes like
+  // Home (/admin) that would otherwise stay active on every child.
+  exact?: boolean;
+};
+
+function IconHome() {
+  return (
+    <svg
+      width="15"
+      height="15"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M3 10.5 12 3l9 7.5" />
+      <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5" />
+      <path d="M9.5 21v-6h5v6" />
+    </svg>
+  );
+}
 
 function IconUsers() {
   return (
@@ -63,32 +93,37 @@ function IconLayers() {
   );
 }
 
-const NAV_ITEMS: NavItem[] = [
-  { href: "/admin/funcionarios", label: "Funcionários", icon: <IconUsers /> },
-  {
-    href: "/admin/evaluator-role-categories",
-    label: "Categorias de Avaliadores",
-    icon: <IconLayers />,
-  },
-];
-
-function isActive(pathname: string, href: string): boolean {
+function isActive(pathname: string, href: string, exact?: boolean): boolean {
+  if (exact) return pathname === href;
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
-export function AdminNav({ onNavigate }: { onNavigate?: () => void }) {
+export function AdminNav({
+  homeHref,
+  onNavigate,
+}: {
+  homeHref: string;
+  onNavigate?: () => void;
+}) {
   const pathname = usePathname();
 
+  const items: NavItem[] = [
+    { href: homeHref, label: "Home", icon: <IconHome />, exact: true },
+    { href: "/admin/funcionarios", label: "Funcionários", icon: <IconUsers /> },
+    {
+      href: "/admin/evaluator-role-categories",
+      label: "Categorias de Avaliadores",
+      icon: <IconLayers />,
+    },
+  ];
+
   return (
-    <nav
-      aria-label="Navegação do admin"
-      className="flex flex-col gap-0.5 rounded-[var(--radius-lg)] border border-border-subtle bg-surface-card p-3"
-    >
-      {NAV_ITEMS.map((item) => {
-        const active = isActive(pathname, item.href);
+    <nav aria-label="Navegação do admin" className="flex flex-col gap-0.5 p-3">
+      {items.map((item) => {
+        const active = isActive(pathname, item.href, item.exact);
         return (
           <Link
-            key={item.href}
+            key={item.label}
             href={item.href}
             onClick={onNavigate}
             aria-current={active ? "page" : undefined}
