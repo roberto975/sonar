@@ -1,5 +1,7 @@
 "use client";
 
+import { useTransition } from "react";
+
 import {
   moveQuestionDown,
   moveQuestionUp,
@@ -9,10 +11,10 @@ import type { QuestionRow as QuestionRowData } from "../queries";
 
 /**
  * One question line inside a section block. Actions sit at the TOP of
- * the line (items-start, D10) since the text can wrap to several lines.
- * Reorder ↑/↓ and the toggle are inline server-action forms carrying
- * the current view (empresa + sections) so the redirect lands back on
- * the same filtered/expanded list.
+ * the line (items-start, D10) since the text can wrap. Reorder ↑/↓ and
+ * the toggle call server actions via useTransition + revalidatePath —
+ * NO navigation — so the section stays expanded after the action (the
+ * row visibly moves / dims as feedback). Buttons disable while pending.
  */
 
 const iconBtn =
@@ -23,18 +25,16 @@ export function QuestionRow({
   index,
   isFirst,
   isLast,
-  empresa,
-  sectionsCsv,
   onEdit,
 }: {
   question: QuestionRowData;
   index: number;
   isFirst: boolean;
   isLast: boolean;
-  empresa: string;
-  sectionsCsv: string;
   onEdit: (question: QuestionRowData) => void;
 }) {
+  const [isPending, startTransition] = useTransition();
+
   const toggleToken = question.isActive
     ? "var(--color-danger)"
     : "var(--color-success)";
@@ -63,48 +63,54 @@ export function QuestionRow({
         <button
           type="button"
           onClick={() => onEdit(question)}
-          className="rounded-[var(--radius-sm)] border border-border-default px-2 py-1 text-text-secondary transition-colors hover:text-text-primary"
+          disabled={isPending}
+          className="rounded-[var(--radius-sm)] border border-border-default px-2 py-1 text-text-secondary transition-colors hover:text-text-primary disabled:opacity-50"
         >
           Editar
         </button>
 
-        <form action={moveQuestionUp}>
-          <input type="hidden" name="id" value={question.id} />
-          <input type="hidden" name="empresa" value={empresa} />
-          <input type="hidden" name="sections" value={sectionsCsv} />
-          <button type="submit" disabled={isFirst} aria-label="Mover para cima" className={iconBtn}>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="m6 15 6-6 6 6" />
-            </svg>
-          </button>
-        </form>
-        <form action={moveQuestionDown}>
-          <input type="hidden" name="id" value={question.id} />
-          <input type="hidden" name="empresa" value={empresa} />
-          <input type="hidden" name="sections" value={sectionsCsv} />
-          <button type="submit" disabled={isLast} aria-label="Mover para baixo" className={iconBtn}>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="m6 9 6 6 6-6" />
-            </svg>
-          </button>
-        </form>
+        <button
+          type="button"
+          disabled={isFirst || isPending}
+          aria-label="Mover para cima"
+          className={iconBtn}
+          onClick={() =>
+            startTransition(() => moveQuestionUp(question.id))
+          }
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="m6 15 6-6 6 6" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          disabled={isLast || isPending}
+          aria-label="Mover para baixo"
+          className={iconBtn}
+          onClick={() =>
+            startTransition(() => moveQuestionDown(question.id))
+          }
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="m6 9 6 6 6-6" />
+          </svg>
+        </button>
 
-        <form action={toggleQuestionActive}>
-          <input type="hidden" name="id" value={question.id} />
-          <input type="hidden" name="empresa" value={empresa} />
-          <input type="hidden" name="sections" value={sectionsCsv} />
-          <button
-            type="submit"
-            className="rounded-[var(--radius-sm)] border px-2 py-1"
-            style={{
-              color: toggleToken,
-              borderColor: `color-mix(in oklab, ${toggleToken} 35%, transparent)`,
-              background: `color-mix(in oklab, ${toggleToken} 10%, transparent)`,
-            }}
-          >
-            {question.isActive ? "Desativar" : "Reativar"}
-          </button>
-        </form>
+        <button
+          type="button"
+          disabled={isPending}
+          onClick={() =>
+            startTransition(() => toggleQuestionActive(question.id))
+          }
+          className="rounded-[var(--radius-sm)] border px-2 py-1 disabled:opacity-50"
+          style={{
+            color: toggleToken,
+            borderColor: `color-mix(in oklab, ${toggleToken} 35%, transparent)`,
+            background: `color-mix(in oklab, ${toggleToken} 10%, transparent)`,
+          }}
+        >
+          {question.isActive ? "Desativar" : "Reativar"}
+        </button>
       </div>
     </div>
   );

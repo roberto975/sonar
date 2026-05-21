@@ -35,12 +35,15 @@ export function CreateQuestionForm({
   activeSections: ActiveSection[];
   defaultSectionId?: string;
   onCancel: () => void;
-  onSuccess: () => void;
+  onSuccess: (sectionId: string) => void;
 }) {
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [text, setText] = useState("");
+  // Controlled so submit can require a real section (no auto-pick of
+  // the first one — D: "Selecione" placeholder, blocked until chosen).
+  const [sectionId, setSectionId] = useState(defaultSectionId ?? "");
 
   const over = text.length > MAX;
   const noSections = activeSections.length === 0;
@@ -51,7 +54,7 @@ export function CreateQuestionForm({
     startTransition(async () => {
       const result = await createQuestion(formData);
       if (result.ok) {
-        onSuccess();
+        onSuccess(sectionId);
       } else {
         setError(result.error);
         setFieldErrors(result.fieldErrors ?? {});
@@ -145,11 +148,13 @@ export function CreateQuestionForm({
         <select
           id="sectionId"
           name="sectionId"
-          defaultValue={defaultSectionId ?? activeSections[0]?.id}
+          value={sectionId}
+          onChange={(e) => setSectionId(e.target.value)}
           disabled={isPending}
           className={INPUT_CLASS}
           style={INPUT_STYLE}
         >
+          <option value="">Selecione…</option>
           {activeSections.map((s) => (
             <option key={s.id} value={s.id}>
               {s.name}
@@ -183,7 +188,7 @@ export function CreateQuestionForm({
       <div className="flex items-center gap-3">
         <button
           type="submit"
-          disabled={isPending || over}
+          disabled={isPending || over || !sectionId}
           className="inline-flex items-center justify-center rounded-md bg-sonar-500 px-5 font-medium text-text-on-accent hover:bg-sonar-700 disabled:cursor-not-allowed disabled:opacity-50"
           style={{
             height: "var(--btn-lg-height)",

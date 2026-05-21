@@ -148,16 +148,17 @@ export function AdminNav({
   const items: NavItem[] = [
     { href: homeHref, label: "Home", icon: <IconHome />, exact: true },
     // Order mirrors the survey-setup fill sequence: Funcionários →
-    // Categorias de Avaliadores → Perguntas → Seções → Configs. Only
-    // the screens that exist are listed; future items slot into place.
+    // Categorias de Avaliadores → Seções → Perguntas → Configs (you
+    // define sections before the questions that live in them). Only the
+    // screens that exist are listed; future items slot into place.
     { href: "/admin/funcionarios", label: "Funcionários", icon: <IconUsers /> },
     {
       href: "/admin/evaluator-role-categories",
       label: "Categorias de Avaliadores",
       icon: <IconLayers />,
     },
-    { href: "/admin/questions", label: "Perguntas", icon: <IconListChecks /> },
     { href: "/admin/sections", label: "Seções", icon: <IconList /> },
+    { href: "/admin/questions", label: "Perguntas", icon: <IconListChecks /> },
   ];
 
   return (

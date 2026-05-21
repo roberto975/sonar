@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { Modal } from "@/components/Modal";
@@ -14,11 +13,8 @@ import type {
 import { EmpresaFilter } from "../../funcionarios/components/EmpresaFilter";
 import { CreateQuestionForm } from "./CreateQuestionForm";
 import { EditQuestionForm } from "./EditQuestionForm";
-import { QuestionFlash } from "./QuestionFlash";
 import { SectionBlock } from "./SectionBlock";
 import { SectionMultiFilter } from "./SectionMultiFilter";
-
-const LIST_PATH = "/admin/questions";
 
 type ModalState =
   | { mode: "closed" }
@@ -46,7 +42,6 @@ export function QuestionsList({
   selected: string[];
   empresa?: string;
 }) {
-  const router = useRouter();
   const [modal, setModal] = useState<ModalState>({ mode: "closed" });
   // Manual open/close overrides. Without an override a section is open
   // iff it is part of an active filter (filtered sections auto-expand).
@@ -57,8 +52,6 @@ export function QuestionsList({
   const activeSections = allSections
     .filter((s) => s.isActive)
     .map((s) => ({ id: s.id, name: s.name }));
-  const sectionsCsv = selected.join(",");
-  const empresaValue = empresa ?? "";
 
   function isOpen(sectionId: string): boolean {
     const override = manualExpanded[sectionId];
@@ -69,14 +62,12 @@ export function QuestionsList({
     setManualExpanded((prev) => ({ ...prev, [sectionId]: !isOpen(sectionId) }));
   }
 
-  function onModalSuccess() {
-    const flag = modal.mode === "edit" ? "updated" : "created";
+  // Close the modal and make sure the (possibly new) section is open,
+  // so the created/edited question is visible. No navigation — the
+  // action already revalidated, so the expanded layout is preserved.
+  function onModalSuccess(sectionId: string) {
     setModal({ mode: "closed" });
-    const params = new URLSearchParams();
-    params.set(flag, "true");
-    if (empresaValue) params.set("empresa", empresaValue);
-    if (sectionsCsv) params.set("sections", sectionsCsv);
-    router.replace(`${LIST_PATH}?${params.toString()}`, { scroll: false });
+    setManualExpanded((prev) => ({ ...prev, [sectionId]: true }));
   }
 
   const modalOpen = modal.mode !== "closed";
@@ -116,8 +107,6 @@ export function QuestionsList({
         <EmpresaFilter companies={companies} selected={selectedCompany} />
       )}
 
-      <QuestionFlash />
-
       {noSections ? (
         <p
           className="rounded-[var(--radius-lg)] border border-border-subtle bg-surface-card px-6 py-10 text-center text-text-secondary"
@@ -144,8 +133,6 @@ export function QuestionsList({
                 group={group}
                 open={isOpen(group.id)}
                 onToggle={() => toggle(group.id)}
-                empresa={empresaValue}
-                sectionsCsv={sectionsCsv}
                 onEditQuestion={(question, section) =>
                   setModal({
                     mode: "edit",

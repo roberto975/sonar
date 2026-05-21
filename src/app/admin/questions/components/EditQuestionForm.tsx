@@ -43,7 +43,7 @@ export function EditQuestionForm({
   currentSection: { id: string; name: string; isActive: boolean };
   activeSections: ActiveSection[];
   onCancel: () => void;
-  onSuccess: () => void;
+  onSuccess: (sectionId: string) => void;
 }) {
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -64,10 +64,11 @@ export function EditQuestionForm({
   function handleSubmit(formData: FormData) {
     setError(null);
     setFieldErrors({});
+    const submittedSectionId = String(formData.get("sectionId") ?? "");
     startTransition(async () => {
       const result = await updateQuestion(formData);
       if (result.ok) {
-        onSuccess();
+        onSuccess(submittedSectionId);
       } else {
         setError(result.error);
         setFieldErrors(result.fieldErrors ?? {});

@@ -5,31 +5,35 @@ import { QuestionRow } from "./QuestionRow";
 
 /**
  * One collapsible block per section (the intentional break from the
- * flat table — sections → questions is a real hierarchy). Header is
- * always visible and toggles the body; inactive sections render in a
- * muted tone with a "Seção desativada" tag (D9). Body lists the
- * questions (full text, no truncate — D3) plus a quick-create shortcut.
+ * flat table — sections → questions is a real hierarchy). Header always
+ * visible, toggles the body; inactive sections render muted with a
+ * "Seção desativada" tag (D9).
+ *
+ * Body rules:
+ *   - active + empty: just the centered "+ Nova pergunta" button (D3).
+ *   - active + questions: the list, then the create button at the foot.
+ *   - inactive: never a create button (D12 — you can't add questions to
+ *     an inactive section; offering it would mislead). Empty inactive
+ *     shows a muted note instead.
  */
 export function SectionBlock({
   group,
   open,
   onToggle,
-  empresa,
-  sectionsCsv,
   onEditQuestion,
   onQuickCreate,
 }: {
   group: SectionWithQuestions;
   open: boolean;
   onToggle: () => void;
-  empresa: string;
-  sectionsCsv: string;
   onEditQuestion: (question: QuestionRowData, section: SectionWithQuestions) => void;
   onQuickCreate: (sectionId: string) => void;
 }) {
   const statusToken = group.isActive
     ? "var(--color-success)"
     : "var(--color-warning)";
+
+  const hasQuestions = group.questions.length > 0;
 
   return (
     <div
@@ -98,36 +102,53 @@ export function SectionBlock({
       </button>
 
       {open && (
-        <div className="border-t border-border-subtle px-4 pb-2">
-          {group.questions.length === 0 ? (
+        <div className="border-t border-border-subtle px-4">
+          {hasQuestions ? (
+            <>
+              {group.questions.map((q, i) => (
+                <QuestionRow
+                  key={q.id}
+                  question={q}
+                  index={i + 1}
+                  isFirst={i === 0}
+                  isLast={i === group.questions.length - 1}
+                  onEdit={(question) => onEditQuestion(question, group)}
+                />
+              ))}
+              {group.isActive && (
+                <div className="py-3">
+                  <button
+                    type="button"
+                    onClick={() => onQuickCreate(group.id)}
+                    className="text-sonar-500 underline-offset-2 hover:underline"
+                    style={{ fontSize: "var(--text-sm)" }}
+                  >
+                    + Nova pergunta nesta seção
+                  </button>
+                </div>
+              )}
+            </>
+          ) : group.isActive ? (
+            // Empty active section: just the centered create button.
+            <div className="flex justify-center py-8">
+              <button
+                type="button"
+                onClick={() => onQuickCreate(group.id)}
+                className="text-sonar-500 underline-offset-2 hover:underline"
+                style={{ fontSize: "var(--text-sm)" }}
+              >
+                + Nova pergunta nesta seção
+              </button>
+            </div>
+          ) : (
+            // Empty inactive section: no create button (D12).
             <p
-              className="py-6 text-center text-text-secondary"
+              className="py-8 text-center text-text-tertiary"
               style={{ fontSize: "var(--text-sm)" }}
             >
-              Nenhuma pergunta cadastrada nesta seção.
+              Nenhuma pergunta cadastrada.
             </p>
-          ) : (
-            group.questions.map((q, i) => (
-              <QuestionRow
-                key={q.id}
-                question={q}
-                index={i + 1}
-                isFirst={i === 0}
-                isLast={i === group.questions.length - 1}
-                empresa={empresa}
-                sectionsCsv={sectionsCsv}
-                onEdit={(question) => onEditQuestion(question, group)}
-              />
-            ))
           )}
-          <button
-            type="button"
-            onClick={() => onQuickCreate(group.id)}
-            className="mt-1 mb-2 text-sonar-500 underline-offset-2 hover:underline"
-            style={{ fontSize: "var(--text-sm)" }}
-          >
-            + Nova pergunta nesta seção
-          </button>
         </div>
       )}
     </div>

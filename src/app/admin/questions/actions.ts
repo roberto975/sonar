@@ -2,7 +2,6 @@
 
 import { and, asc, desc, eq, gt, lt } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
 
 import { withTenant } from "@/db";
 import { questions } from "@/db/schema";
@@ -12,11 +11,16 @@ import { CreateQuestionSchema, UpdateQuestionSchema } from "./schema";
 import { nextQuestionDisplayOrder, type ActionResult } from "./queries";
 
 /**
- * Perguntas — mutations. Same discipline as the other admin CRUDs.
- *   - create/update run in the Modal → return ActionResult.
- *   - toggle + reorder are inline <form>s → redirect with a flash,
- *     preserving the ?empresa= + ?sections= view (passed as hidden
- *     fields) so the filtered/expanded view survives the round-trip.
+ * Perguntas — mutations. All called from the client (the modal forms
+ * and the inline row buttons) and all refresh via revalidatePath
+ * WITHOUT navigating. That's deliberate: a redirect/navigation would
+ * reset the client-side collapse state and snap expanded sections shut
+ * on every reorder/toggle. revalidatePath re-renders the server tree
+ * in place, so the expanded/collapsed layout is preserved and only the
+ * data changes.
+ *   - create/update return an ActionResult (the modal reads ok/errors).
+ *   - toggle/reorder return void (the visible row change is the
+ *     feedback) and swallow+log failures.
  *
  * questions has no company_id; RLS scopes via section_id → sections.
  * company_id. Reorder swaps display_order WITHIN one section (D7); the
@@ -54,20 +58,6 @@ function fieldErrorsFrom(
     out[key] ??= issue.message;
   }
   return out;
-}
-
-/** Build the list URL preserving the view (empresa + sections filter)
- *  plus a flash flag, for the redirect after toggle/reorder. */
-function listUrl(
-  flag: string,
-  empresa: string,
-  sectionsCsv: string,
-): string {
-  const params = new URLSearchParams();
-  params.set(flag, "true");
-  if (empresa) params.set("empresa", empresa);
-  if (sectionsCsv) params.set("sections", sectionsCsv);
-  return `${LIST_PATH}?${params.toString()}`;
 }
 
 export async function createQuestion(
@@ -182,29 +172,20 @@ export async function updateQuestion(
   return { ok: true };
 }
 
-export async function toggleQuestionActive(formData: FormData): Promise<void> {
+export async function toggleQuestionActive(id: string): Promise<void> {
   const ctx = await requireManager();
-  const id = formData.get("id");
-  const empresa = String(formData.get("empresa") ?? "");
-  const sectionsCsv = String(formData.get("sections") ?? "");
-
-  if (typeof id !== "string" || id.length === 0) {
-    redirect(listUrl("error", empresa, sectionsCsv));
-  }
-
-  const existing = await withTenant(ctx, (tx) =>
-    tx
-      .select({ isActive: questions.isActive })
-      .from(questions)
-      .where(eq(questions.id, id))
-      .limit(1),
-  );
-  const current = existing[0];
-  if (!current) {
-    redirect(listUrl("error", empresa, sectionsCsv));
-  }
+  if (typeof id !== "string" || id.length === 0) return;
 
   try {
+    const existing = await withTenant(ctx, (tx) =>
+      tx
+        .select({ isActive: questions.isActive })
+        .from(questions)
+        .where(eq(questions.id, id))
+        .limit(1),
+    );
+    const current = existing[0];
+    if (!current) return;
     await withTenant(ctx, (tx) =>
       tx
         .update(questions)
@@ -213,16 +194,10 @@ export async function toggleQuestionActive(formData: FormData): Promise<void> {
     );
   } catch (err) {
     console.error("toggleQuestionActive failed:", err);
-    redirect(listUrl("error_unknown", empresa, sectionsCsv));
+    return;
   }
 
-  redirect(
-    listUrl(
-      current.isActive ? "deactivated" : "reactivated",
-      empresa,
-      sectionsCsv,
-    ),
-  );
+  revalidatePath(LIST_PATH);
 }
 
 /**
@@ -231,66 +206,55 @@ export async function toggleQuestionActive(formData: FormData): Promise<void> {
  * the section's extreme. Two updates in one withTenant transaction.
  */
 async function moveQuestion(
-  formData: FormData,
+  id: string,
   direction: "up" | "down",
 ): Promise<void> {
   const ctx = await requireManager();
-  const id = formData.get("id");
-  const empresa = String(formData.get("empresa") ?? "");
-  const sectionsCsv = String(formData.get("sections") ?? "");
-
-  if (typeof id !== "string" || id.length === 0) {
-    redirect(listUrl("error", empresa, sectionsCsv));
-  }
-
-  const selfRows = await withTenant(ctx, (tx) =>
-    tx
-      .select({
-        id: questions.id,
-        sectionId: questions.sectionId,
-        displayOrder: questions.displayOrder,
-      })
-      .from(questions)
-      .where(eq(questions.id, id))
-      .limit(1),
-  );
-  const self = selfRows[0];
-  if (!self) {
-    redirect(listUrl("error", empresa, sectionsCsv));
-  }
-
-  const neighbor = await withTenant(ctx, (tx) => {
-    const base = tx
-      .select({ id: questions.id, displayOrder: questions.displayOrder })
-      .from(questions);
-    return direction === "up"
-      ? base
-          .where(
-            and(
-              eq(questions.sectionId, self.sectionId),
-              lt(questions.displayOrder, self.displayOrder),
-            ),
-          )
-          .orderBy(desc(questions.displayOrder))
-          .limit(1)
-      : base
-          .where(
-            and(
-              eq(questions.sectionId, self.sectionId),
-              gt(questions.displayOrder, self.displayOrder),
-            ),
-          )
-          .orderBy(asc(questions.displayOrder))
-          .limit(1);
-  });
-
-  const neighborRow = neighbor[0];
-  if (!neighborRow) {
-    // Already first/last in the section — nothing to swap.
-    redirect(listUrl("reordered", empresa, sectionsCsv));
-  }
+  if (typeof id !== "string" || id.length === 0) return;
 
   try {
+    const selfRows = await withTenant(ctx, (tx) =>
+      tx
+        .select({
+          id: questions.id,
+          sectionId: questions.sectionId,
+          displayOrder: questions.displayOrder,
+        })
+        .from(questions)
+        .where(eq(questions.id, id))
+        .limit(1),
+    );
+    const self = selfRows[0];
+    if (!self) return;
+
+    const neighbor = await withTenant(ctx, (tx) => {
+      const base = tx
+        .select({ id: questions.id, displayOrder: questions.displayOrder })
+        .from(questions);
+      return direction === "up"
+        ? base
+            .where(
+              and(
+                eq(questions.sectionId, self.sectionId),
+                lt(questions.displayOrder, self.displayOrder),
+              ),
+            )
+            .orderBy(desc(questions.displayOrder))
+            .limit(1)
+        : base
+            .where(
+              and(
+                eq(questions.sectionId, self.sectionId),
+                gt(questions.displayOrder, self.displayOrder),
+              ),
+            )
+            .orderBy(asc(questions.displayOrder))
+            .limit(1);
+    });
+
+    const neighborRow = neighbor[0];
+    if (!neighborRow) return; // already first/last in the section
+
     await withTenant(ctx, async (tx) => {
       await tx
         .update(questions)
@@ -303,16 +267,16 @@ async function moveQuestion(
     });
   } catch (err) {
     console.error("moveQuestion failed:", err);
-    redirect(listUrl("error_unknown", empresa, sectionsCsv));
+    return;
   }
 
-  redirect(listUrl("reordered", empresa, sectionsCsv));
+  revalidatePath(LIST_PATH);
 }
 
-export async function moveQuestionUp(formData: FormData): Promise<void> {
-  return moveQuestion(formData, "up");
+export async function moveQuestionUp(id: string): Promise<void> {
+  return moveQuestion(id, "up");
 }
 
-export async function moveQuestionDown(formData: FormData): Promise<void> {
-  return moveQuestion(formData, "down");
+export async function moveQuestionDown(id: string): Promise<void> {
+  return moveQuestion(id, "down");
 }
