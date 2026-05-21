@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 
+import { AdminNav } from "@/components/admin/AdminNav";
+import { AdminSidebarMobile } from "@/components/admin/AdminSidebarMobile";
 import { Topbar } from "@/components/topbar/Topbar";
 import {
   assertCompanyActive,
@@ -28,9 +30,13 @@ import {
  * role and tenant — no possible mismatch between argument and the
  * RLS context the query runs under.
  *
- * Chrome: the global `<Topbar />` (Sprint 1). The brand link
- * inside it resolves to /admin for admin/super_admin from the
- * session role. Admin sidebar is out of scope (see ROADMAP).
+ * Chrome: the global `<Topbar />` plus a persistent left sidebar
+ * (Sprint 1 dia 4 — COMMIT 1). The sidebar is the design-system
+ * showcase `.sidebar` card (AdminNav), rendered as a fixed-width
+ * aside on md+ and as a hamburger drawer (AdminSidebarMobile) below
+ * md. Each page keeps its own inner max-width/padding, so adding the
+ * sidebar shifts existing screens right without reflowing their
+ * content. The Topbar's brand link still resolves to /admin.
  */
 export default async function AdminLayout({
   children,
@@ -42,7 +48,19 @@ export default async function AdminLayout({
   return (
     <>
       <Topbar />
-      <main className="flex-1">{children}</main>
+      <div className="flex flex-1">
+        <aside className="hidden shrink-0 p-6 md:block">
+          <div className="sticky top-6 w-[220px]">
+            <AdminNav />
+          </div>
+        </aside>
+        <main className="min-w-0 flex-1">
+          <div className="px-6 pt-6 md:hidden">
+            <AdminSidebarMobile />
+          </div>
+          {children}
+        </main>
+      </div>
     </>
   );
 }
