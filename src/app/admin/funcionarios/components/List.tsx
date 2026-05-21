@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 
 import { truncateWithEllipsis } from "@/lib/strings";
 
-import type { MemberRow } from "../queries";
+import type { MemberRow, MemberSortKey, SortDir } from "../queries";
 import { FlashMessage } from "./FlashMessage";
 import { ResendOnboardingButton } from "./ResendOnboardingButton";
 import { SearchBox } from "./SearchBox";
@@ -59,7 +59,81 @@ function RowActions({ member }: { member: MemberRow }) {
   );
 }
 
-export function List({ members }: { members: MemberRow[] }) {
+/** Sort direction chevron — up for asc, down for desc. Only rendered
+ *  on the active column. Inline SVG, the codebase convention. */
+function SortArrow({ dir }: { dir: SortDir }) {
+  return (
+    <svg
+      width="12"
+      height="12"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.25"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {dir === "asc" ? <path d="m6 15 6-6 6 6" /> : <path d="m6 9 6 6 6-6" />}
+    </svg>
+  );
+}
+
+/** A sortable column header. Renders a Link that flips the URL's
+ *  ?sort/?dir; clicking the active column toggles asc↔desc, clicking
+ *  another column starts at asc. `?empresa=` is preserved so the
+ *  super_admin filter survives a sort. Server-side ORDER BY does the
+ *  actual ordering — the Link just steers the param. */
+function SortableHeader({
+  col,
+  label,
+  sort,
+  dir,
+  empresa,
+}: {
+  col: MemberSortKey;
+  label: string;
+  sort: MemberSortKey;
+  dir: SortDir;
+  empresa?: string;
+}) {
+  const active = sort === col;
+  const nextDir: SortDir = active && dir === "asc" ? "desc" : "asc";
+  const params = new URLSearchParams();
+  params.set("sort", col);
+  params.set("dir", nextDir);
+  if (empresa) params.set("empresa", empresa);
+
+  return (
+    <th className="px-4 py-3 font-medium">
+      <Link
+        href={`/admin/funcionarios?${params.toString()}`}
+        scroll={false}
+        aria-label={`Ordenar por ${label}, ${nextDir === "asc" ? "crescente" : "decrescente"}`}
+        className={
+          active
+            ? "inline-flex items-center gap-1 text-text-primary"
+            : "inline-flex items-center gap-1 transition-colors hover:text-text-primary"
+        }
+      >
+        {label}
+        {active ? <SortArrow dir={dir} /> : null}
+      </Link>
+    </th>
+  );
+}
+
+export function List({
+  members,
+  sort,
+  dir,
+  empresa,
+}: {
+  members: MemberRow[];
+  sort: MemberSortKey;
+  dir: SortDir;
+  empresa?: string;
+}) {
   const [search, setSearch] = useState("");
   const [showInactive, setShowInactive] = useState(false);
 
@@ -101,11 +175,11 @@ export function List({ members }: { members: MemberRow[] }) {
                 className="border-b border-border-subtle bg-surface-shallow text-text-secondary"
                 style={{ fontSize: "var(--text-xs)" }}
               >
-                <th className="px-4 py-3 font-medium">Nome</th>
-                <th className="px-4 py-3 font-medium">E-mail</th>
-                <th className="px-4 py-3 font-medium">Status</th>
-                <th className="px-4 py-3 font-medium">Criado em</th>
-                <th className="px-4 py-3 font-medium">Criado por</th>
+                <SortableHeader col="name" label="Nome" sort={sort} dir={dir} empresa={empresa} />
+                <SortableHeader col="email" label="E-mail" sort={sort} dir={dir} empresa={empresa} />
+                <SortableHeader col="status" label="Status" sort={sort} dir={dir} empresa={empresa} />
+                <SortableHeader col="createdAt" label="Criado em" sort={sort} dir={dir} empresa={empresa} />
+                <SortableHeader col="createdByEmail" label="Criado por" sort={sort} dir={dir} empresa={empresa} />
                 <th className="px-4 py-3 text-right font-medium">Ações</th>
               </tr>
             </thead>

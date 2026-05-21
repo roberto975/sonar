@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import { withTenant } from "@/db";
@@ -66,6 +66,19 @@ function deriveStatus(isActive: boolean, onboarded: boolean): MemberStatus {
   return onboarded ? "active" : "pending";
 }
 
+/** Columns the members table can be ordered by. This is the SQL-side
+ *  whitelist: the page validates the `?sort=` param against it before
+ *  it ever reaches the query, so an attacker can't steer ORDER BY. */
+export const MEMBER_SORT_KEYS = [
+  "name",
+  "email",
+  "status",
+  "createdAt",
+  "createdByEmail",
+] as const;
+export type MemberSortKey = (typeof MEMBER_SORT_KEYS)[number];
+export type SortDir = "asc" | "desc";
+
 /**
  * List ALL members of one company (active + inactive). The Server
  * Component page awaits this and hands the full array to the client
@@ -76,8 +89,33 @@ function deriveStatus(isActive: boolean, onboarded: boolean): MemberStatus {
 export async function listMembers(
   ctx: CompanyContext,
   companyId: string,
+  sort: MemberSortKey = "name",
+  dir: SortDir = "asc",
 ): Promise<MemberRow[]> {
   const creator = alias(users, "creator");
+  const direction = dir === "desc" ? desc : asc;
+
+  // "status" is derived (is_active + onboarding_completed), so it has
+  // no column to sort on — order by a semantic rank instead:
+  // active (0) → pending (1) → inactive (2). This is also what
+  // deriveStatus() encodes, kept in sync here.
+  const statusRank = sql`CASE
+    WHEN NOT ${users.isActive} THEN 2
+    WHEN ${users.onboardingCompleted} THEN 0
+    ELSE 1 END`;
+
+  // A name tiebreaker keeps ordering stable when the primary key has
+  // duplicates (e.g. several pending members, same created date).
+  const orderBy =
+    sort === "email"
+      ? [direction(users.email), asc(users.name)]
+      : sort === "status"
+        ? [direction(statusRank), asc(users.name)]
+        : sort === "createdAt"
+          ? [direction(users.createdAt), asc(users.name)]
+          : sort === "createdByEmail"
+            ? [direction(creator.email), asc(users.name)]
+            : [direction(users.name)];
 
   const rows = await withTenant(ctx, (tx) =>
     tx
@@ -93,7 +131,7 @@ export async function listMembers(
       .from(users)
       .leftJoin(creator, eq(users.createdBy, creator.id))
       .where(and(eq(users.role, "member"), eq(users.companyId, companyId)))
-      .orderBy(users.name),
+      .orderBy(...orderBy),
   );
 
   return rows.map((r) => ({

@@ -2,7 +2,13 @@ import Link from "next/link";
 
 import { getCompanyContext } from "@/lib/auth/context";
 
-import { listCompanies, listMembers } from "./queries";
+import {
+  listCompanies,
+  listMembers,
+  MEMBER_SORT_KEYS,
+  type MemberSortKey,
+  type SortDir,
+} from "./queries";
 import { EmpresaFilter } from "./components/EmpresaFilter";
 import { List } from "./components/List";
 
@@ -36,10 +42,20 @@ import { List } from "./components/List";
 export default async function FuncionariosPage({
   searchParams,
 }: {
-  searchParams: Promise<{ empresa?: string }>;
+  searchParams: Promise<{ empresa?: string; sort?: string; dir?: string }>;
 }) {
   const ctx = await getCompanyContext();
   const sp = await searchParams;
+
+  // Validate sort against the whitelist (never trust ?sort=); default
+  // Nome ASC. Server-side ORDER BY, so the order survives refresh and
+  // shared links.
+  const sort: MemberSortKey = (MEMBER_SORT_KEYS as readonly string[]).includes(
+    sp.sort ?? "",
+  )
+    ? (sp.sort as MemberSortKey)
+    : "name";
+  const dir: SortDir = sp.dir === "desc" ? "desc" : "asc";
 
   const companies = await listCompanies(ctx); // [] unless super_admin
 
@@ -76,7 +92,7 @@ export default async function FuncionariosPage({
     companyId = ctx.companyId;
   }
 
-  const members = await listMembers(ctx, companyId);
+  const members = await listMembers(ctx, companyId, sort, dir);
 
   return (
     <div className="mx-auto max-w-5xl px-6 py-12">
@@ -111,7 +127,12 @@ export default async function FuncionariosPage({
       )}
 
       <div className="mt-6">
-        <List members={members} />
+        <List
+          members={members}
+          sort={sort}
+          dir={dir}
+          empresa={ctx.role === "super_admin" ? selectedCompany : undefined}
+        />
       </div>
     </div>
   );
