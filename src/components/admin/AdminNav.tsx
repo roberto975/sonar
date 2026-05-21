@@ -145,6 +145,41 @@ export function AdminNav({
 }) {
   const pathname = usePathname();
 
+  // Glass treatment for the active item: a translucent sonar tint +
+  // backdrop-blur + a 3px left bar. The base carries a transparent left
+  // border of the same width so switching active state doesn't shift
+  // the label. (Over the solid sidebar surface the blur is mostly
+  // imperceptible — the tint + bar carry the effect; the blur is there
+  // for surfaces that do have something behind, e.g. the mobile drawer
+  // over the dimmed backdrop.)
+  // All-longhand border props (never the `borderLeft` shorthand): React
+  // warns and mis-diffs when a shorthand and its longhand override mix
+  // across rerenders, which left the sonar bar stuck on the previously
+  // active item. Same keys in both objects → clean toggle.
+  const baseStyle: React.CSSProperties = {
+    fontSize: "var(--text-sm)",
+    borderLeftWidth: "3px",
+    borderLeftStyle: "solid",
+    borderLeftColor: "transparent",
+    transition: "all 200ms var(--ease-out-water)",
+  };
+  // Glassmorphism: a diagonal sonar sheen, a bright top edge (the glass
+  // catching light), and a soft sonar-tinted drop shadow for depth.
+  // True frosted backdrop-blur needs texture BEHIND the element; the
+  // sidebar is a solid surface, so the glass read comes from the sheen
+  // + highlight + shadow rather than the blur (kept for the mobile
+  // drawer, which sits over the dimmed backdrop).
+  const activeStyle: React.CSSProperties = {
+    ...baseStyle,
+    backgroundImage:
+      "linear-gradient(135deg, color-mix(in srgb, var(--sonar-500) 24%, transparent), color-mix(in srgb, var(--sonar-500) 7%, transparent))",
+    backdropFilter: "blur(10px)",
+    WebkitBackdropFilter: "blur(10px)",
+    boxShadow:
+      "inset 0 1px 0 color-mix(in srgb, #ffffff 35%, transparent), 0 2px 10px color-mix(in srgb, var(--sonar-500) 20%, transparent)",
+    borderLeftColor: "var(--sonar-500)",
+  };
+
   const items: NavItem[] = [
     { href: homeHref, label: "Home", icon: <IconHome />, exact: true },
     // Order mirrors the survey-setup fill sequence: Funcionários →
@@ -173,10 +208,10 @@ export function AdminNav({
             aria-current={active ? "page" : undefined}
             className={
               active
-                ? "flex items-center gap-2.5 rounded-[var(--radius-sm)] bg-sonar-50 px-2.5 py-2 font-medium text-sonar-700"
-                : "flex items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-2 text-text-secondary transition-colors hover:bg-neutral-100 hover:text-text-primary"
+                ? "flex items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-2 font-medium text-sonar-700"
+                : "flex items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-2 text-text-secondary hover:bg-neutral-100 hover:text-text-primary"
             }
-            style={{ fontSize: "var(--text-sm)" }}
+            style={active ? activeStyle : baseStyle}
           >
             {item.icon}
             {item.label}
