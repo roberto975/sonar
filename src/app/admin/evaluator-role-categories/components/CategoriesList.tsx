@@ -40,20 +40,25 @@ function CategoryStatusBadge({ status }: { status: CategoryStatus }) {
   );
 }
 
-/** "Sistema" tag for is_system rows (sonar-tinted), shown next to the
- *  name so it's clear which rows are locked. */
-function SystemTag() {
+/** Origem pill: "Sistema" (the 4 seeded defaults, locked) vs "Manual"
+ *  (admin-created customs). Sistema keeps the sonar tint; Manual uses
+ *  --color-info (the closest "azul claro" in the token palette — the
+ *  brand is teal, so there is no truer blue to reach for). Same
+ *  color-mix recipe as the status pill. */
+function OrigemBadge({ isSystem }: { isSystem: boolean }) {
+  const token = isSystem ? "var(--sonar-500)" : "var(--color-info)";
+  const textToken = isSystem ? "var(--sonar-700)" : "var(--color-info)";
   return (
     <span
       className="inline-block whitespace-nowrap rounded-[var(--radius-sm)] border px-2 py-0.5"
       style={{
         fontSize: "var(--text-xs)",
-        color: "var(--sonar-700)",
-        background: "color-mix(in oklab, var(--sonar-500) 12%, transparent)",
-        borderColor: "color-mix(in oklab, var(--sonar-500) 28%, transparent)",
+        color: textToken,
+        background: `color-mix(in oklab, ${token} 12%, transparent)`,
+        borderColor: `color-mix(in oklab, ${token} 28%, transparent)`,
       }}
     >
-      Sistema
+      {isSystem ? "Sistema" : "Manual"}
     </span>
   );
 }
@@ -317,6 +322,7 @@ export function CategoriesList({
                 <SortableHeader col="displayName" label="Nome" sort={sort} dir={dir} empresa={empresa} />
                 <SortableHeader col="slug" label="Identificador" sort={sort} dir={dir} empresa={empresa} />
                 <SortableHeader col="hierarchyLevel" label="Nível" sort={sort} dir={dir} empresa={empresa} align="right" />
+                <th className="px-4 py-3 font-medium">Origem</th>
                 <SortableHeader col="status" label="Status" sort={sort} dir={dir} empresa={empresa} />
                 <th className="px-4 py-3 text-right font-medium">Ações</th>
               </tr>
@@ -328,13 +334,11 @@ export function CategoriesList({
                   className="border-b border-border-subtle last:border-0"
                   style={{ fontSize: "var(--text-sm)" }}
                 >
-                  <td className="px-4 py-3" title={c.displayName}>
-                    <span className="flex items-center gap-2">
-                      <span className="text-text-primary">
-                        {truncateWithEllipsis(c.displayName)}
-                      </span>
-                      {c.isSystem && <SystemTag />}
-                    </span>
+                  <td
+                    className="px-4 py-3 text-text-primary"
+                    title={c.displayName}
+                  >
+                    {truncateWithEllipsis(c.displayName)}
                   </td>
                   <td
                     className="px-4 py-3 text-text-tertiary"
@@ -348,6 +352,9 @@ export function CategoriesList({
                     style={{ fontVariantNumeric: "tabular-nums" }}
                   >
                     {c.hierarchyLevel}
+                  </td>
+                  <td className="px-4 py-3">
+                    <OrigemBadge isSystem={c.isSystem} />
                   </td>
                   <td className="px-4 py-3">
                     <CategoryStatusBadge status={c.status} />
