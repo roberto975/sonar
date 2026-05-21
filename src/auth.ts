@@ -63,6 +63,7 @@ import { verify } from "@/lib/auth/hash";
  */
 type FindUserForLoginRow = {
   id: string | null;
+  name: string | null;
   password_hash: string;
   role: UserRole | null;
   company_id: string | null;
@@ -74,7 +75,7 @@ async function findUserForLogin(
   email: string,
 ): Promise<FindUserForLoginRow> {
   const result = await dbPublic.execute(
-    sql`SELECT id, password_hash, role, company_id, user_is_active, company_is_active FROM find_user_for_login(${email})`,
+    sql`SELECT id, name, password_hash, role, company_id, user_is_active, company_is_active FROM find_user_for_login(${email})`,
   );
   // M0007 contract: the function always returns exactly one row. The
   // cast is at the system boundary (raw Postgres function result);
@@ -192,6 +193,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     // "next-auth/jwt") makes these fields typed on `token`.
     async jwt({ token, user }) {
       if (user) {
+        token.name = user.name;
         token.role = user.role;
         token.companyId = user.companyId;
         token.isActive = user.isActive;
@@ -207,6 +209,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     async session({ session, token }) {
       if (session.user) {
         session.user.id = token.sub!;
+        session.user.name = token.name ?? null;
         session.user.role = token.role;
         session.user.companyId = token.companyId;
         session.user.isActive = token.isActive;
@@ -299,6 +302,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         // `session.maxAge` (1h) — see the config below.
         return {
           id: row.id,
+          name: row.name,
           email,
           role: row.role,
           companyId: row.company_id,

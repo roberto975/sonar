@@ -206,7 +206,9 @@ declare module "next-auth" {
     user: {
       id: string;
       email: string;
-      name: string;
+      // Nullable: a user may have no name (the topbar falls back to
+      // email). Threaded from the JWT since M0019.
+      name: string | null;
       emailVerified: Date | null;
       role: UserRole;
       companyId: string | null;

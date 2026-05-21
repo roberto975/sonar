@@ -37,12 +37,12 @@ export async function Topbar() {
   const brandHref =
     session.user.role === "member" ? "/dashboard" : "/admin";
 
-  // TODO(M0012): display session.user.name once find_user_for_login
-  // returns it (Sprint 1 day 2 — coordinated with the
-  // create_onboarding_token SECURITY DEFINER work + the auth-pipeline
-  // changes; see TODO.md). The session carries no name in V1 JWT
-  // mode, so we fall back to email until then.
-  const displayName = session.user.email ?? "Conta";
+  // Display the user's name (threaded through the JWT since M0019 —
+  // find_user_for_login now returns it). Falls back to the email when
+  // name is empty/null. The email always rides along to the dropdown
+  // as a subtitle.
+  const email = session.user.email ?? "";
+  const displayName = session.user.name || email || "Conta";
 
   const theme = await getThemeCookie();
 
@@ -56,7 +56,7 @@ export async function Topbar() {
 
         <div className="flex items-center gap-[var(--space-3)]">
           <ThemeToggle currentTheme={theme} />
-          <UserMenu displayName={displayName} />
+          <UserMenu displayName={displayName} email={email} />
         </div>
       </div>
     </header>

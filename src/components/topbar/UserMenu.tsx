@@ -5,13 +5,14 @@ import { useEffect, useRef, useState } from "react";
 import { signOutAction } from "@/lib/auth/actions";
 
 /**
- * User menu: a button showing the signed-in identity, with a
- * dropdown whose only item is "Sair".
+ * User menu: a button showing the signed-in identity (name, since
+ * M0019), with a dropdown that shows the email as a subtitle and a
+ * "Sair" item.
  *
- * `displayName` is the user's email today. The session never carries
- * a name in V1 (see the TODO(M0011) note in Topbar.tsx); the prop is
- * named generically so the call site can switch to the real name
- * later without touching this component.
+ * `displayName` is the user's name (the call site falls back to the
+ * email when name is empty); `email` is always the email, shown as the
+ * dropdown subtitle so the identity is unambiguous even when the
+ * trigger shows a name.
  *
  * "Sair" is a `<form action={signOutAction}>` — a server action, so
  * logout works without JS and without `next-auth/react`. Everything
@@ -23,7 +24,13 @@ import { signOutAction } from "@/lib/auth/actions";
  * The menu closes on outside click and on Escape, and Escape
  * returns focus to the trigger so keyboard users are not stranded.
  */
-export function UserMenu({ displayName }: { displayName: string }) {
+export function UserMenu({
+  displayName,
+  email,
+}: {
+  displayName: string;
+  email: string;
+}) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -83,8 +90,17 @@ export function UserMenu({ displayName }: { displayName: string }) {
         <div
           role="menu"
           aria-label="Menu do usuário"
-          className="absolute right-0 z-50 mt-2 min-w-[180px] overflow-hidden rounded-[var(--radius-md)] border border-border-default bg-surface-card shadow-[var(--shadow-md)]"
+          className="absolute right-0 z-50 mt-2 min-w-[220px] max-w-[280px] overflow-hidden rounded-[var(--radius-md)] border border-border-default bg-surface-card shadow-[var(--shadow-md)]"
         >
+          {email && (
+            <div
+              className="truncate border-b border-border-subtle px-4 py-2.5 text-text-tertiary"
+              style={{ fontSize: "var(--text-xs)" }}
+              title={email}
+            >
+              {email}
+            </div>
+          )}
           <form action={signOutAction}>
             <button
               type="submit"

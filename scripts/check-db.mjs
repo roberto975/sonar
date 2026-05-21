@@ -1479,6 +1479,13 @@ try {
           `find_user_for_login (existing) role=${real.role}, expected 'admin'`,
         );
       }
+      // M0019: name is now returned (topbar display). Existing user
+      // has a real name threaded through.
+      if (typeof real.name !== "string" || real.name.length === 0) {
+        throw new Error(
+          `find_user_for_login (existing) name=${JSON.stringify(real.name)}, expected a non-empty string (M0019)`,
+        );
+      }
 
       // 4x. Nonexistent email → FAKE_PASSWORD_HASH returned (COALESCE
       //     substitutes because the LEFT JOIN missed). Proves the
@@ -1517,6 +1524,12 @@ try {
       if (fake.id !== null) {
         throw new Error(
           `find_user_for_login (nonexistent) id=${fake.id}, expected NULL`,
+        );
+      }
+      // M0019: name NULL for a miss (LEFT JOIN), like id/role.
+      if (fake.name !== null) {
+        throw new Error(
+          `find_user_for_login (nonexistent) name=${JSON.stringify(fake.name)}, expected NULL`,
         );
       }
 
@@ -3735,7 +3748,7 @@ try {
       console.log("find_user_for_login (timing-safe lookup) OK:");
       console.log("  - existing email returns seeded hash (COALESCE passthrough, SECURITY DEFINER bypasses RLS)");
       console.log("  - nonexistent email returns FAKE_PASSWORD_HASH constant (COALESCE substitution)");
-      console.log("  - shape identical between cases (1 row, 6 columns) — timing equivalence preserved");
+      console.log("  - shape identical between cases (1 row, 7 columns incl. name) — timing equivalence preserved");
       console.log("");
       console.log("find_session_user (session hydration) OK:");
       console.log("  - existing session token returns 1 row with joined session + user fields");
