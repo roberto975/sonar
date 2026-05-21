@@ -1,6 +1,7 @@
 "use server";
 
 import { and, eq, sql } from "drizzle-orm";
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { withTenant } from "@/db";
@@ -14,7 +15,9 @@ import {
 } from "@/lib/auth/hash";
 
 import { CreateMemberSchema, UpdateMemberSchema } from "./schema";
-import { getCompanyName, type ActionState } from "./queries";
+import { getCompanyName, type MemberActionResult } from "./queries";
+
+const LIST_PATH = "/admin/funcionarios";
 
 /**
  * Funcionários — mutations only. File-level "use server": every
@@ -156,9 +159,8 @@ async function dispatchOnboarding(
  * the real company list (shape check ≠ authorization).
  */
 export async function createMember(
-  _prev: ActionState,
   formData: FormData,
-): Promise<ActionState> {
+): Promise<MemberActionResult> {
   const ctx = await requireManager();
 
   const parsed = CreateMemberSchema.safeParse({
@@ -172,7 +174,7 @@ export async function createMember(
       const key = String(issue.path[0] ?? "_");
       fieldErrors[key] ??= issue.message;
     }
-    return { error: "Verifique os campos.", fieldErrors };
+    return { ok: false, error: "Verifique os campos.", fieldErrors };
   }
 
   // companyId AND companyName resolved together: super_admin from
@@ -183,7 +185,7 @@ export async function createMember(
   let companyName: string;
   if (ctx.role === "super_admin") {
     if (!parsed.data.companyId) {
-      return { error: "Selecione uma empresa antes de cadastrar." };
+      return { ok: false, error: "Selecione uma empresa antes de cadastrar." };
     }
     const exists = await withTenant(ctx, (tx) =>
       tx
@@ -193,7 +195,7 @@ export async function createMember(
         .limit(1),
     );
     if (!exists[0]) {
-      return { error: "Empresa selecionada não encontrada." };
+      return { ok: false, error: "Empresa selecionada não encontrada." };
     }
     companyId = parsed.data.companyId;
     companyName = exists[0].name;
@@ -225,20 +227,19 @@ export async function createMember(
     if (!inserted[0]) {
       // INSERT … RETURNING yields one row on success; none means the
       // write did not land (unreachable — a failed insert throws).
-      return { error: mapDbError(new Error("insert returned no row")) };
+      return { ok: false, error: mapDbError(new Error("insert returned no row")) };
     }
     createdId = inserted[0].id;
   } catch (err) {
-    return { error: mapDbError(err) };
+    return { ok: false, error: mapDbError(err) };
   }
 
   // Onboarding pipeline. NON-FATAL by decision: the admin's job
   // ("create the member") succeeded; sending the e-mail is a
   // separate operational concern. A token/e-mail failure only logs —
   // the member stays pending and the admin can "Reenviar onboarding"
-  // in one click. The admin always sees ?created=true (no
-  // email-status UI). This try/catch only logs; it must sit BEFORE
-  // the redirect (which throws NEXT_REDIRECT and must not be caught).
+  // in one click. The admin always sees the success flash (no
+  // email-status UI). This try/catch only logs.
   try {
     const result = await dispatchOnboarding(ctx, {
       userId: createdId,
@@ -255,11 +256,11 @@ export async function createMember(
     console.error("[createMember] onboarding pipeline error:", err);
   }
 
-  // No revalidatePath — redirect re-renders the dynamic destination;
-  // pairing them would double-fetch. ?created=true drives the flash;
-  // &empresa= keeps super_admin on the company they just acted in
-  // (admin ignores it — its scope is the session).
-  redirect(`/admin/funcionarios?created=true&empresa=${companyId}`);
+  // Modal flow: revalidate the list so the new row is there when the
+  // client closes the modal, and return ok — the client drives the
+  // flash (?created=true) + keeps super_admin on the same company.
+  revalidatePath(LIST_PATH);
+  return { ok: true };
 }
 
 /** Update name/email only. Never role, company, is_active or
@@ -267,14 +268,13 @@ export async function createMember(
  *  super_admin it is transversal by design. A zero-row result means
  *  the target is outside the caller's scope (or gone). */
 export async function updateMember(
-  _prev: ActionState,
   formData: FormData,
-): Promise<ActionState> {
+): Promise<MemberActionResult> {
   const ctx = await requireManager();
 
   const id = formData.get("id");
   if (typeof id !== "string" || id.length === 0) {
-    return { error: "Funcionário inválido." };
+    return { ok: false, error: "Funcionário inválido." };
   }
 
   const parsed = UpdateMemberSchema.safeParse({
@@ -287,10 +287,9 @@ export async function updateMember(
       const key = String(issue.path[0] ?? "_");
       fieldErrors[key] ??= issue.message;
     }
-    return { error: "Verifique os campos.", fieldErrors };
+    return { ok: false, error: "Verifique os campos.", fieldErrors };
   }
 
-  let companyId: string | null = null;
   try {
     const updated = await withTenant(ctx, (tx) =>
       tx
@@ -301,25 +300,21 @@ export async function updateMember(
           updatedAt: new Date(),
         })
         .where(and(eq(users.id, id), eq(users.role, "member")))
-        // companyId comes from the DB row, never the form — the
-        // redirect's &empresa= must reflect the real tenant, not a
-        // spoofable hidden field.
-        .returning({ id: users.id, companyId: users.companyId }),
+        .returning({ id: users.id }),
     );
-    const row = updated[0];
-    if (!row) {
+    if (!updated[0]) {
       // Zero rows = target outside the caller's RLS scope (or gone).
       // For admin, RLS made the UPDATE a no-op on a foreign company.
-      return { error: "Funcionário não encontrado." };
+      return { ok: false, error: "Funcionário não encontrado." };
     }
-    companyId = row.companyId;
   } catch (err) {
-    return { error: mapDbError(err) };
+    return { ok: false, error: mapDbError(err) };
   }
 
-  // No revalidatePath — see createMember. members always have a
-  // companyId (role-coherence CHECK); ?? "" is a type guard only.
-  redirect(`/admin/funcionarios?updated=true&empresa=${companyId ?? ""}`);
+  // Modal flow (see createMember): revalidate the list, return ok, and
+  // let the client drive the flash (?updated=true) + company scope.
+  revalidatePath(LIST_PATH);
+  return { ok: true };
 }
 
 /**

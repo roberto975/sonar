@@ -1,15 +1,13 @@
-import Link from "next/link";
-
 import { getCompanyContext } from "@/lib/auth/context";
 
 import {
+  getCompanyName,
   listCompanies,
   listMembers,
   MEMBER_SORT_KEYS,
   type MemberSortKey,
   type SortDir,
 } from "./queries";
-import { EmpresaFilter } from "./components/EmpresaFilter";
 import { List } from "./components/List";
 
 /**
@@ -94,46 +92,30 @@ export default async function FuncionariosPage({
 
   const members = await listMembers(ctx, companyId, sort, dir);
 
+  // Company name for the create modal's "Empresa: X" line. super_admin
+  // reads it from the already-loaded list; admin fetches its own.
+  const companyName =
+    ctx.role === "super_admin"
+      ? (companies.find((c) => c.id === companyId)?.name ?? null)
+      : await getCompanyName(ctx, companyId);
+
+  // Thin wrapper: the title row, "Cadastrar funcionário" button,
+  // EmpresaFilter, flash, table and the create/edit Modal all live in
+  // <List> now (client) — same structure as the categorias screen, so
+  // the create/edit modals can share state with the row actions.
   return (
     <div className="mx-auto max-w-5xl px-6 py-12">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <h1
-          className="font-extrabold text-text-primary"
-          style={{ fontSize: "var(--text-2xl)", letterSpacing: "-0.02em" }}
-        >
-          Funcionários
-        </h1>
-        <Link
-          href={
-            ctx.role === "super_admin"
-              ? `/admin/funcionarios/novo?empresa=${companyId}`
-              : "/admin/funcionarios/novo"
-          }
-          className="rounded-[var(--radius-md)] bg-sonar-500 px-4 py-2 font-medium text-text-on-accent hover:bg-sonar-700"
-          style={{
-            fontSize: "var(--text-sm)",
-            transition:
-              "background-color var(--duration-fast) var(--ease-out-water)",
-          }}
-        >
-          Cadastrar funcionário
-        </Link>
-      </div>
-
-      {ctx.role === "super_admin" && (
-        <div className="mt-6">
-          <EmpresaFilter companies={companies} selected={selectedCompany} />
-        </div>
-      )}
-
-      <div className="mt-6">
-        <List
-          members={members}
-          sort={sort}
-          dir={dir}
-          empresa={ctx.role === "super_admin" ? selectedCompany : undefined}
-        />
-      </div>
+      <List
+        members={members}
+        companies={companies}
+        isSuperAdmin={ctx.role === "super_admin"}
+        selectedCompany={selectedCompany}
+        companyId={companyId}
+        companyName={companyName}
+        sort={sort}
+        dir={dir}
+        empresa={ctx.role === "super_admin" ? selectedCompany : undefined}
+      />
     </div>
   );
 }

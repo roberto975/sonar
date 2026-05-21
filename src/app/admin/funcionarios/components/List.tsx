@@ -1,17 +1,24 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 
+import { Modal } from "@/components/Modal";
 import { truncateWithEllipsis } from "@/lib/strings";
 
 import type { MemberRow, MemberSortKey, SortDir } from "../queries";
+import { CreateMemberForm } from "./CreateMemberForm";
+import { EditMemberForm } from "./EditMemberForm";
+import { EmpresaFilter } from "./EmpresaFilter";
 import { FlashMessage } from "./FlashMessage";
 import { ResendOnboardingButton } from "./ResendOnboardingButton";
 import { SearchBox } from "./SearchBox";
 import { StatusBadge } from "./StatusBadge";
 import { ToggleActiveButton } from "./ToggleActiveButton";
 import { ToggleInativos } from "./ToggleInativos";
+
+const LIST_PATH = "/admin/funcionarios";
 
 /**
  * Funcionários table (Client Component).
@@ -34,18 +41,25 @@ import { ToggleInativos } from "./ToggleInativos";
 
 const DATE_FMT = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short" });
 
-function RowActions({ member }: { member: MemberRow }) {
+function RowActions({
+  member,
+  onEdit,
+}: {
+  member: MemberRow;
+  onEdit: (member: MemberRow) => void;
+}) {
   return (
     <div
       className="flex items-center justify-end gap-2"
       style={{ fontSize: "var(--text-xs)" }}
     >
-      <Link
-        href={`/admin/funcionarios/${member.id}`}
-        className="rounded-[var(--radius-sm)] border border-border-default px-2 py-1 text-text-secondary hover:text-text-primary"
+      <button
+        type="button"
+        onClick={() => onEdit(member)}
+        className="rounded-[var(--radius-sm)] border border-border-default px-2 py-1 text-text-secondary transition-colors hover:text-text-primary"
       >
         Editar
-      </Link>
+      </button>
       <ToggleActiveButton
         memberId={member.id}
         isActive={member.isActive}
@@ -123,19 +137,36 @@ function SortableHeader({
   );
 }
 
+type ModalState =
+  | { mode: "closed" }
+  | { mode: "create" }
+  | { mode: "edit"; row: MemberRow };
+
 export function List({
   members,
+  companies,
+  isSuperAdmin,
+  selectedCompany,
+  companyId,
+  companyName,
   sort,
   dir,
   empresa,
 }: {
   members: MemberRow[];
+  companies: { id: string; name: string }[];
+  isSuperAdmin: boolean;
+  selectedCompany: string;
+  companyId: string;
+  companyName: string | null;
   sort: MemberSortKey;
   dir: SortDir;
   empresa?: string;
 }) {
+  const router = useRouter();
   const [search, setSearch] = useState("");
   const [showInactive, setShowInactive] = useState(false);
+  const [modal, setModal] = useState<ModalState>({ mode: "closed" });
 
   const filtered = useMemo(() => {
     const q = search.toLowerCase().trim();
@@ -149,8 +180,46 @@ export function List({
     });
   }, [members, search, showInactive]);
 
+  function onModalSuccess() {
+    const flag = modal.mode === "edit" ? "updated" : "created";
+    setModal({ mode: "closed" });
+    const params = new URLSearchParams();
+    params.set(flag, "true");
+    params.set("sort", sort);
+    params.set("dir", dir);
+    if (empresa) params.set("empresa", empresa);
+    router.replace(`${LIST_PATH}?${params.toString()}`, { scroll: false });
+  }
+
+  const modalOpen = modal.mode !== "closed";
+
   return (
     <div className="flex flex-col gap-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <h1
+          className="font-extrabold text-text-primary"
+          style={{ fontSize: "var(--text-2xl)", letterSpacing: "-0.02em" }}
+        >
+          Funcionários
+        </h1>
+        <button
+          type="button"
+          onClick={() => setModal({ mode: "create" })}
+          className="rounded-[var(--radius-md)] bg-sonar-500 px-4 py-2 font-medium text-text-on-accent hover:bg-sonar-700"
+          style={{
+            fontSize: "var(--text-sm)",
+            transition:
+              "background-color var(--duration-fast) var(--ease-out-water)",
+          }}
+        >
+          Cadastrar funcionário
+        </button>
+      </div>
+
+      {isSuperAdmin && (
+        <EmpresaFilter companies={companies} selected={selectedCompany} />
+      )}
+
       <FlashMessage />
 
       <div className="flex flex-wrap items-center gap-4">
@@ -215,7 +284,10 @@ export function List({
                     {truncateWithEllipsis(m.createdByEmail)}
                   </td>
                   <td className="px-4 py-3">
-                    <RowActions member={m} />
+                    <RowActions
+                      member={m}
+                      onEdit={(row) => setModal({ mode: "edit", row })}
+                    />
                   </td>
                 </tr>
               ))}
@@ -223,6 +295,32 @@ export function List({
           </table>
         </div>
       )}
+
+      <Modal
+        open={modalOpen}
+        onClose={() => setModal({ mode: "closed" })}
+        title={
+          modal.mode === "edit" ? "Editar funcionário" : "Cadastrar funcionário"
+        }
+      >
+        {modal.mode === "create" && (
+          <CreateMemberForm
+            companyId={companyId}
+            companyName={companyName}
+            onCancel={() => setModal({ mode: "closed" })}
+            onSuccess={onModalSuccess}
+          />
+        )}
+        {modal.mode === "edit" && (
+          <EditMemberForm
+            id={modal.row.id}
+            defaultName={modal.row.name}
+            defaultEmail={modal.row.email}
+            onCancel={() => setModal({ mode: "closed" })}
+            onSuccess={onModalSuccess}
+          />
+        )}
+      </Modal>
     </div>
   );
 }

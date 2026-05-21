@@ -1,12 +1,8 @@
 "use client";
 
-import Link from "next/link";
-import { useActionState } from "react";
+import { useState, useTransition } from "react";
 
 import { createMember } from "../actions";
-import type { ActionState } from "../queries";
-
-const INITIAL: ActionState = {};
 
 const INPUT_CLASS =
   "w-full rounded-md border border-border-strong bg-surface-card text-text-primary focus:border-sonar-500 focus:outline-none focus:shadow-[0_0_0_3px_color-mix(in_oklab,var(--sonar-500)_18%,transparent)]";
@@ -22,34 +18,49 @@ const INPUT_STYLE: React.CSSProperties = {
 };
 
 /**
- * Create form. Mirrors LoginContent's token-driven styling (no
- * `.btn`/`.input` classes exist in globals.css — they live only in
- * the showcase). `useActionState` arity-3 gives `isPending` directly
- * — no SubmitButton/useFormStatus dependency.
+ * Create form, rendered inside the shared <Modal> (COMMIT 4 — same
+ * pattern as categorias). Token-driven styling unchanged. Submits via
+ * a client form-action that reads createMember's ActionResult: on
+ * success it bubbles up (the parent closes the modal + flashes); on
+ * failure it paints inline errors and keeps the modal open. The
+ * action no longer redirects — a redirect can't close a client-state
+ * modal.
  *
- * Field names match actions.ts exactly: name, email, companyId. For
- * admin, createMember ignores the hidden companyId and uses the
- * session; it is rendered anyway so super_admin's selected company
- * travels with the form. On success the action redirects (flash +
- * &empresa=); errors come back in `state` (rich inline UI), not the
- * querystring.
+ * Field names match actions.ts: name, email, companyId. For admin,
+ * createMember ignores the hidden companyId and uses the session; it
+ * is rendered anyway so super_admin's selected company travels along.
  */
 export function CreateMemberForm({
   companyId,
   companyName,
-  backHref,
+  onCancel,
+  onSuccess,
 }: {
   companyId: string;
   companyName: string | null;
-  backHref: string;
+  onCancel: () => void;
+  onSuccess: () => void;
 }) {
-  const [state, formAction, isPending] = useActionState(
-    createMember,
-    INITIAL,
-  );
+  const [isPending, startTransition] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+
+  function handleSubmit(formData: FormData) {
+    setError(null);
+    setFieldErrors({});
+    startTransition(async () => {
+      const result = await createMember(formData);
+      if (result.ok) {
+        onSuccess();
+      } else {
+        setError(result.error);
+        setFieldErrors(result.fieldErrors ?? {});
+      }
+    });
+  }
 
   return (
-    <form action={formAction} className="flex flex-col gap-5">
+    <form action={handleSubmit} className="flex flex-col gap-5">
       <input type="hidden" name="companyId" value={companyId} />
 
       {companyName && (
@@ -61,7 +72,7 @@ export function CreateMemberForm({
         </p>
       )}
 
-      {state.error && (
+      {error && (
         <div
           role="alert"
           className="rounded-md border px-4 py-3"
@@ -74,7 +85,7 @@ export function CreateMemberForm({
             fontSize: "var(--text-sm)",
           }}
         >
-          {state.error}
+          {error}
         </div>
       )}
 
@@ -84,7 +95,8 @@ export function CreateMemberForm({
         type="text"
         autoComplete="name"
         maxLength={255}
-        error={state.fieldErrors?.name}
+        disabled={isPending}
+        error={fieldErrors.name}
       />
       <Field
         label="E-mail"
@@ -92,13 +104,11 @@ export function CreateMemberForm({
         type="email"
         autoComplete="email"
         maxLength={320}
-        error={state.fieldErrors?.email}
+        disabled={isPending}
+        error={fieldErrors.email}
       />
 
-      <p
-        className="text-text-tertiary"
-        style={{ fontSize: "var(--text-xs)" }}
-      >
+      <p className="text-text-tertiary" style={{ fontSize: "var(--text-xs)" }}>
         O funcionário receberá um e-mail com link para definir a senha e
         concluir o onboarding.
       </p>
@@ -117,13 +127,15 @@ export function CreateMemberForm({
         >
           {isPending ? "Cadastrando…" : "Cadastrar funcionário"}
         </button>
-        <Link
-          href={backHref}
-          className="text-text-secondary underline-offset-2 hover:underline"
+        <button
+          type="button"
+          onClick={onCancel}
+          disabled={isPending}
+          className="text-text-secondary underline-offset-2 hover:underline disabled:opacity-50"
           style={{ fontSize: "var(--text-sm)" }}
         >
           Cancelar
-        </Link>
+        </button>
       </div>
     </form>
   );
@@ -135,6 +147,7 @@ function Field({
   type,
   autoComplete,
   maxLength,
+  disabled,
   error,
 }: {
   label: string;
@@ -142,6 +155,7 @@ function Field({
   type: string;
   autoComplete: string;
   maxLength: number;
+  disabled: boolean;
   error?: string;
 }) {
   return (
@@ -160,6 +174,7 @@ function Field({
         required
         autoComplete={autoComplete}
         maxLength={maxLength}
+        disabled={disabled}
         className={INPUT_CLASS}
         style={INPUT_STYLE}
       />

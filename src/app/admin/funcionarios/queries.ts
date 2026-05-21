@@ -43,16 +43,6 @@ export interface MemberRow {
   createdByEmail: string | null;
 }
 
-export interface MemberDetail {
-  id: string;
-  name: string;
-  email: string;
-  status: MemberStatus;
-  companyId: string;
-  createdAt: Date;
-  createdByEmail: string | null;
-}
-
 /** Shared action result shape. Lives here (not actions.ts) so client
  *  forms can `import type` it without importing the "use server"
  *  module for a type. */
@@ -60,6 +50,15 @@ export interface ActionState {
   error?: string;
   fieldErrors?: Record<string, string>;
 }
+
+/** Discriminated result for the modal mutations (create/edit). The
+ *  client reads `ok` to close the modal + flash on success, or paints
+ *  inline errors on failure. Same shape as the categorias CRUD — the
+ *  create/edit forms now live in the shared Modal, so they can't rely
+ *  on a server redirect to close themselves. */
+export type MemberActionResult =
+  | { ok: true }
+  | { ok: false; error: string; fieldErrors?: Record<string, string> };
 
 function deriveStatus(isActive: boolean, onboarded: boolean): MemberStatus {
   if (!isActive) return "inactive";
@@ -186,43 +185,3 @@ export async function getCompanyName(
   return rows[0]?.name ?? null;
 }
 
-/**
- * Load one member for the edit page. RLS-scoped: admin sees only
- * their company; super_admin any. Returns null when not found OR
- * outside scope — same generic outcome for "absent" and "other
- * tenant", so nothing leaks across companies. Always role='member'.
- */
-export async function findMemberById(
-  ctx: CompanyContext,
-  id: string,
-): Promise<MemberDetail | null> {
-  const creator = alias(users, "creator");
-  const rows = await withTenant(ctx, (tx) =>
-    tx
-      .select({
-        id: users.id,
-        name: users.name,
-        email: users.email,
-        isActive: users.isActive,
-        onboardingCompleted: users.onboardingCompleted,
-        companyId: users.companyId,
-        createdAt: users.createdAt,
-        createdByEmail: creator.email,
-      })
-      .from(users)
-      .leftJoin(creator, eq(users.createdBy, creator.id))
-      .where(and(eq(users.id, id), eq(users.role, "member")))
-      .limit(1),
-  );
-  const r = rows[0];
-  if (!r) return null;
-  return {
-    id: r.id,
-    name: r.name,
-    email: r.email,
-    status: deriveStatus(r.isActive, r.onboardingCompleted),
-    companyId: r.companyId ?? "",
-    createdAt: r.createdAt,
-    createdByEmail: r.createdByEmail,
-  };
-}
