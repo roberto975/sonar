@@ -74,6 +74,24 @@ function IconUsers() {
   );
 }
 
+function IconList() {
+  return (
+    <svg
+      width="15"
+      height="15"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />
+    </svg>
+  );
+}
+
 function IconLayers() {
   return (
     <svg
@@ -110,6 +128,7 @@ export function AdminNav({
   const items: NavItem[] = [
     { href: homeHref, label: "Home", icon: <IconHome />, exact: true },
     { href: "/admin/funcionarios", label: "Funcionários", icon: <IconUsers /> },
+    { href: "/admin/sections", label: "Seções", icon: <IconList /> },
     {
       href: "/admin/evaluator-role-categories",
       label: "Categorias de Avaliadores",
