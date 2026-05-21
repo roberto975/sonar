@@ -35,6 +35,18 @@
  *     intentional ("comunicação" under both Comportamental and
  *     Liderança, with different framing), so it stays unconstrained.
  *
+ * Columns/constraints added in migration 0017 (M0018):
+ *   - `display_order` (integer NOT NULL DEFAULT 100): admin-defined
+ *     order WITHIN a section. Plain integer, no unique constraint —
+ *     generous spacing (100, 200, …) so the reorder arrows can swap
+ *     adjacent values and an insert can land between without
+ *     renumbering. Same precedent as sections.display_order /
+ *     template_questions.position. The companion index speeds the
+ *     per-section ordered read + the reorder neighbor lookup.
+ *   - `questions_text_max_length`: caps text at 400 chars (D4). Pairs
+ *     with the existing not_empty check — together they enforce
+ *     1-400, non-whitespace.
+ *
  * Soft-delete via `is_active` (CLAUDE.md §7 precedent). Once a
  * question has been used in any response, hard-delete would either
  * cascade-destroy historical responses or fail the FK — both wrong.
@@ -49,6 +61,8 @@ import { sql } from "drizzle-orm";
 import {
   boolean,
   check,
+  index,
+  integer,
   pgTable,
   text,
   timestamp,
@@ -66,6 +80,7 @@ export const questions = pgTable(
       .references(() => sections.id, { onDelete: "restrict" }),
     text: text("text").notNull(),
     supportsComment: boolean("supports_comment").notNull().default(true),
+    displayOrder: integer("display_order").notNull().default(100),
     isActive: boolean("is_active").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
@@ -78,6 +93,14 @@ export const questions = pgTable(
     check(
       "questions_text_not_empty",
       sql`length(trim(${table.text})) > 0`,
+    ),
+    check(
+      "questions_text_max_length",
+      sql`length(${table.text}) BETWEEN 1 AND 400`,
+    ),
+    index("questions_section_id_display_order_idx").on(
+      table.sectionId,
+      table.displayOrder,
     ),
   ],
 );

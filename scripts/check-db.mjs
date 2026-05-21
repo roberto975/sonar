@@ -837,6 +837,65 @@ try {
     }
   }
 
+  // 3h. M0018 structural — questions.display_order + 400-char cap.
+  {
+    const client = await pool.connect();
+    try {
+      const col = await client.query(
+        `SELECT column_default, is_nullable, data_type
+           FROM information_schema.columns
+          WHERE table_schema='public' AND table_name='questions'
+            AND column_name='display_order'`,
+      );
+      if (col.rows.length !== 1) {
+        throw new Error("M0018: questions.display_order column missing");
+      }
+      if (!String(col.rows[0].column_default ?? "").includes("100")) {
+        throw new Error(
+          `M0018: display_order default is ${col.rows[0].column_default} (expected 100)`,
+        );
+      }
+      if (col.rows[0].is_nullable !== "NO") {
+        throw new Error("M0018: display_order must be NOT NULL");
+      }
+
+      const chk = await client.query(
+        `SELECT 1 FROM pg_constraint WHERE conname='questions_text_max_length'`,
+      );
+      if (chk.rows.length !== 1) {
+        throw new Error("M0018: questions_text_max_length CHECK missing");
+      }
+
+      const idx = await client.query(
+        `SELECT 1 FROM pg_indexes
+          WHERE schemaname='public'
+            AND indexname='questions_section_id_display_order_idx'`,
+      );
+      if (idx.rows.length !== 1) {
+        throw new Error(
+          "M0018: questions_section_id_display_order_idx index missing",
+        );
+      }
+
+      const def = await client.query(
+        `SELECT count(*)::int AS n FROM pg_proc p
+            JOIN pg_namespace n ON n.oid = p.pronamespace
+           WHERE n.nspname='public' AND p.prosecdef=true`,
+      );
+      if (def.rows[0].n !== 4) {
+        throw new Error(
+          `M0018: SECURITY DEFINER count=${def.rows[0].n} (expected 4 — CLAUDE.md §7)`,
+        );
+      }
+
+      console.log(
+        `M0018 structural OK: questions.display_order DEFAULT 100 NOT NULL, questions_text_max_length CHECK, section_id+display_order index present; "4 doors" invariant intact`,
+      );
+    } finally {
+      client.release();
+    }
+  }
+
   // 4. RLS isolation — seed + walkthrough across roles, ROLLBACK at end.
   //
   // The raw `client.query(...)` calls here are equivalent to what
@@ -3598,6 +3657,56 @@ try {
       console.log("  - pending RLS asymmetric (1,2,5,6,7): own INSERT OK; cross-evaluator RLS WITH CHECK loud reject; admin/member zero SELECT; super_admin all");
       console.log("  - responses RLS SELECT-only (8,9,10,11,12): admin/member UPDATE/DELETE silent; member sees own as evaluatee; admin sees company");
       console.log("  - cascade DELETE (13,25): super_admin cycle DELETE propagates to responses");
+
+      // 4ae. M0018 behavioral — questions.display_order default + the
+      // 400-char cap. Reuses SECTION_A (M0006 fixture); super_admin so
+      // RLS admits the insert.
+      await client.query(
+        "SELECT set_config('app.current_user_role', 'super_admin', true)",
+      );
+      await client.query("SAVEPOINT before_m0018");
+      const m18Valid = await client.query(
+        `INSERT INTO questions (section_id, text)
+         VALUES ($1, 'Pergunta M0018 válida')
+         RETURNING display_order`,
+        [SECTION_A],
+      );
+      if (m18Valid.rows[0].display_order !== 100) {
+        throw new Error(
+          `M0018: new question display_order = ${m18Valid.rows[0].display_order} (expected default 100)`,
+        );
+      }
+
+      const expectCheckViolation = async (text, savepoint, label) => {
+        let rejected = false;
+        await client.query(`SAVEPOINT ${savepoint}`);
+        try {
+          await client.query(
+            `INSERT INTO questions (section_id, text) VALUES ($1, ${text})`,
+            [SECTION_A],
+          );
+        } catch (err) {
+          if (
+            err?.code === "23514" ||
+            /violates check constraint/i.test(String(err))
+          ) {
+            rejected = true;
+          } else {
+            throw err;
+          }
+        }
+        await client.query(`ROLLBACK TO SAVEPOINT ${savepoint}`);
+        if (!rejected) {
+          throw new Error(`M0018: ${label} text not rejected by CHECK`);
+        }
+      };
+      await expectCheckViolation("''", "m18_empty", "empty");
+      await expectCheckViolation("repeat('x', 401)", "m18_long", ">400-char");
+      await client.query("ROLLBACK TO SAVEPOINT before_m0018");
+
+      console.log(
+        "M0018 behavioral OK: new question gets display_order=100; empty + >400 text rejected (23514)",
+      );
 
       // 4y. Intentional ROLLBACK — sonar-dev stays clean.
       await client.query("ROLLBACK");
