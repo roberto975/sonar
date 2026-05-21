@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 
@@ -99,7 +100,6 @@ function SortableHeader({
   empresa?: string;
   align?: "right";
 }) {
-  const router = useRouter();
   const active = sort === col;
   const nextDir: SortDir = active && dir === "asc" ? "desc" : "asc";
   const params = new URLSearchParams();
@@ -107,11 +107,13 @@ function SortableHeader({
   params.set("dir", nextDir);
   if (empresa) params.set("empresa", empresa);
 
+  // <Link> (not a button) so the hover matches funcionarios exactly —
+  // an anchor gives the pointer cursor + the same hover:text shift.
   return (
     <th className={`px-4 py-3 font-medium ${align === "right" ? "text-right" : ""}`}>
-      <button
-        type="button"
-        onClick={() => router.replace(`${LIST_PATH}?${params.toString()}`, { scroll: false })}
+      <Link
+        href={`${LIST_PATH}?${params.toString()}`}
+        scroll={false}
         aria-label={`Ordenar por ${label}, ${nextDir === "asc" ? "crescente" : "decrescente"}`}
         className={
           active
@@ -121,7 +123,7 @@ function SortableHeader({
       >
         {label}
         {active ? <SortArrow dir={dir} /> : null}
-      </button>
+      </Link>
     </th>
   );
 }
