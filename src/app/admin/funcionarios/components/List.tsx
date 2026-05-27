@@ -41,13 +41,56 @@ const LIST_PATH = "/admin/funcionarios";
 
 const DATE_FMT = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short" });
 
+/** Inline role pill: Admin highlighted (sonar), Membro subtle. */
+function RoleBadge({ role }: { role: MemberRow["role"] }) {
+  if (role === "admin") {
+    return (
+      <span
+        className="inline-block whitespace-nowrap rounded-[var(--radius-sm)] border px-2 py-0.5"
+        style={{
+          fontSize: "var(--text-xs)",
+          color: "var(--sonar-700)",
+          background: "color-mix(in oklab, var(--sonar-500) 12%, transparent)",
+          borderColor: "color-mix(in oklab, var(--sonar-500) 28%, transparent)",
+        }}
+      >
+        Admin
+      </span>
+    );
+  }
+  return (
+    <span
+      className="inline-block whitespace-nowrap rounded-[var(--radius-sm)] border border-border-default px-2 py-0.5 text-text-tertiary"
+      style={{ fontSize: "var(--text-xs)" }}
+    >
+      Membro
+    </span>
+  );
+}
+
 function RowActions({
   member,
+  canManage,
   onEdit,
 }: {
   member: MemberRow;
+  canManage: boolean;
   onEdit: (member: MemberRow) => void;
 }) {
+  // Admin rows are read-only for a non-super_admin actor (D: "só
+  // super_admin gerencia admins"). The server actions enforce the same
+  // boundary; this just keeps the UI honest.
+  if (!canManage) {
+    return (
+      <div
+        className="flex items-center justify-end text-text-tertiary"
+        style={{ fontSize: "var(--text-xs)" }}
+        title="Apenas super_admin gerencia administradores"
+      >
+        Somente leitura
+      </div>
+    );
+  }
   return (
     <div
       className="flex items-center justify-end gap-2"
@@ -246,6 +289,7 @@ export function List({
               >
                 <SortableHeader col="name" label="Nome" sort={sort} dir={dir} empresa={empresa} />
                 <SortableHeader col="email" label="E-mail" sort={sort} dir={dir} empresa={empresa} />
+                <SortableHeader col="role" label="Tipo" sort={sort} dir={dir} empresa={empresa} />
                 <SortableHeader col="status" label="Status" sort={sort} dir={dir} empresa={empresa} />
                 <SortableHeader col="createdAt" label="Criado em" sort={sort} dir={dir} empresa={empresa} />
                 <SortableHeader col="createdByEmail" label="Criado por" sort={sort} dir={dir} empresa={empresa} />
@@ -272,6 +316,9 @@ export function List({
                     {truncateWithEllipsis(m.email)}
                   </td>
                   <td className="px-4 py-3">
+                    <RoleBadge role={m.role} />
+                  </td>
+                  <td className="px-4 py-3">
                     <StatusBadge status={m.status} />
                   </td>
                   <td className="px-4 py-3 text-text-secondary">
@@ -286,6 +333,7 @@ export function List({
                   <td className="px-4 py-3">
                     <RowActions
                       member={m}
+                      canManage={isSuperAdmin || m.role === "member"}
                       onEdit={(row) => setModal({ mode: "edit", row })}
                     />
                   </td>

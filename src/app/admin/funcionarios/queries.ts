@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { asc, desc, eq, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import { withTenant } from "@/db";
@@ -32,6 +32,9 @@ export interface MemberRow {
   id: string;
   name: string;
   email: string;
+  // 'admin' | 'member' only — super_admin has company_id IS NULL and
+  // never matches the company scope, so it can't appear here.
+  role: "admin" | "member";
   status: MemberStatus;
   // Raw flags too: `status` collapses (inactive+pending) and
   // (inactive+onboarded) into "inactive", but the row actions need
@@ -71,6 +74,7 @@ function deriveStatus(isActive: boolean, onboarded: boolean): MemberStatus {
 export const MEMBER_SORT_KEYS = [
   "name",
   "email",
+  "role",
   "status",
   "createdAt",
   "createdByEmail",
@@ -79,11 +83,12 @@ export type MemberSortKey = (typeof MEMBER_SORT_KEYS)[number];
 export type SortDir = "asc" | "desc";
 
 /**
- * List ALL members of one company (active + inactive). The Server
- * Component page awaits this and hands the full array to the client
- * List, which filters in memory — instant at 10–100 employees per
- * company; a server round-trip per keystroke would be overkill.
- * Always role='member' (admins/super_admin are not "funcionários").
+ * List a company's users — admins AND members (active + inactive).
+ * super_admin has company_id IS NULL, so the company scope excludes it.
+ * Admins render with a "Tipo" badge and are read-only unless the actor
+ * is super_admin (the mutation actions enforce that). The Server
+ * Component page hands the full array to the client List, which filters
+ * in memory — instant at 10–100 users per company.
  */
 export async function listMembers(
   ctx: CompanyContext,
@@ -103,18 +108,22 @@ export async function listMembers(
     WHEN ${users.onboardingCompleted} THEN 0
     ELSE 1 END`;
 
-  // A name tiebreaker keeps ordering stable when the primary key has
-  // duplicates (e.g. several pending members, same created date).
+  // "role" sorts admin-first (0) then member (1); a name tiebreaker
+  // keeps every ordering stable when the primary key has duplicates.
+  const roleRank = sql`CASE WHEN ${users.role} = 'admin' THEN 0 ELSE 1 END`;
+
   const orderBy =
     sort === "email"
       ? [direction(users.email), asc(users.name)]
-      : sort === "status"
-        ? [direction(statusRank), asc(users.name)]
-        : sort === "createdAt"
-          ? [direction(users.createdAt), asc(users.name)]
-          : sort === "createdByEmail"
-            ? [direction(creator.email), asc(users.name)]
-            : [direction(users.name)];
+      : sort === "role"
+        ? [direction(roleRank), asc(users.name)]
+        : sort === "status"
+          ? [direction(statusRank), asc(users.name)]
+          : sort === "createdAt"
+            ? [direction(users.createdAt), asc(users.name)]
+            : sort === "createdByEmail"
+              ? [direction(creator.email), asc(users.name)]
+              : [direction(users.name)];
 
   const rows = await withTenant(ctx, (tx) =>
     tx
@@ -122,14 +131,16 @@ export async function listMembers(
         id: users.id,
         name: users.name,
         email: users.email,
+        role: users.role,
         isActive: users.isActive,
         onboardingCompleted: users.onboardingCompleted,
         createdAt: users.createdAt,
         createdByEmail: creator.email,
       })
       .from(users)
-      .leftJoin(creator, eq(users.createdBy, creator.id))
-      .where(and(eq(users.role, "member"), eq(users.companyId, companyId)))
+      // No role filter: admins + members both belong to the company.
+      // super_admin (company_id NULL) is excluded by the company scope.
+      .where(eq(users.companyId, companyId))
       .orderBy(...orderBy),
   );
 
@@ -137,6 +148,7 @@ export async function listMembers(
     id: r.id,
     name: r.name,
     email: r.email,
+    role: r.role === "admin" ? ("admin" as const) : ("member" as const),
     status: deriveStatus(r.isActive, r.onboardingCompleted),
     isActive: r.isActive,
     onboardingCompleted: r.onboardingCompleted,

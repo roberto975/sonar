@@ -1,6 +1,6 @@
 "use server";
 
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
@@ -46,6 +46,17 @@ async function requireManager(): Promise<CompanyContext> {
     throw new Error("forbidden: member cannot manage funcionários");
   }
   return ctx;
+}
+
+/** Which roles the acting user may edit/toggle/resend. super_admin
+ *  manages admins + members (D: "só super_admin gerencia admins");
+ *  admin manages members only. Never super_admin (it has no company_id
+ *  and isn't reachable through the company-scoped list anyway). Used as
+ *  a WHERE guard so the server enforces it, not just the UI. */
+function manageableRoleCondition(ctx: CompanyContext) {
+  return ctx.role === "super_admin"
+    ? inArray(users.role, ["admin", "member"])
+    : eq(users.role, "member");
 }
 
 /**
@@ -299,7 +310,7 @@ export async function updateMember(
           email: parsed.data.email,
           updatedAt: new Date(),
         })
-        .where(and(eq(users.id, id), eq(users.role, "member")))
+        .where(and(eq(users.id, id), manageableRoleCondition(ctx)))
         .returning({ id: users.id }),
     );
     if (!updated[0]) {
@@ -350,7 +361,7 @@ export async function toggleMemberActive(
         companyId: users.companyId,
       })
       .from(users)
-      .where(and(eq(users.id, id), eq(users.role, "member")))
+      .where(and(eq(users.id, id), manageableRoleCondition(ctx)))
       .limit(1),
   );
   const member = found[0];
@@ -427,7 +438,7 @@ export async function resendOnboardingAction(
         onboardingCompleted: users.onboardingCompleted,
       })
       .from(users)
-      .where(and(eq(users.id, id), eq(users.role, "member")))
+      .where(and(eq(users.id, id), manageableRoleCondition(ctx)))
       .limit(1),
   );
   const member = found[0];
