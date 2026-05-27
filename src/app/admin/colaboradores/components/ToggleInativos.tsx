@@ -14,10 +14,7 @@ export function ToggleInativos({
   onChange: (value: boolean) => void;
 }) {
   return (
-    <label
-      className="flex cursor-pointer items-center gap-2 text-text-secondary"
-      style={{ fontSize: "var(--text-sm)" }}
-    >
+    <label className="flex cursor-pointer items-center gap-2 text-sm text-text-secondary">
       <input
         type="checkbox"
         checked={value}

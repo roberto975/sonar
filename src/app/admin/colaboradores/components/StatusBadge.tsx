@@ -38,9 +38,8 @@ export function StatusBadge({ status }: { status: MemberStatus }) {
   return (
     <span
       title={s.title}
-      className="inline-block whitespace-nowrap rounded-[var(--radius-sm)] border px-2 py-0.5"
+      className="inline-block whitespace-nowrap rounded-[var(--radius-sm)] border px-2 py-0.5 text-xs"
       style={{
-        fontSize: "var(--text-xs)",
         color: s.token,
         background: `color-mix(in oklab, ${s.token} 12%, transparent)`,
         borderColor: `color-mix(in oklab, ${s.token} 28%, transparent)`,

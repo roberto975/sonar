@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 import { Modal } from "@/components/Modal";
 
@@ -31,18 +31,19 @@ export function QuestionsList({
   companies,
   isSuperAdmin,
   selectedCompany,
-  selected,
-  empresa,
 }: {
   groups: SectionWithQuestions[];
   allSections: SectionOption[];
   companies: { id: string; name: string }[];
   isSuperAdmin: boolean;
   selectedCompany: string;
-  selected: string[];
-  empresa?: string;
 }) {
   const [modal, setModal] = useState<ModalState>({ mode: "closed" });
+  // Section filter is pure client state — server returns every group
+  // for the company in scope, we filter in memory. Mirrors how
+  // Colaboradores handles search/showInactive: zero round-trips per
+  // toggle, non-bookmarkable on purpose.
+  const [selected, setSelected] = useState<string[]>([]);
   // Manual open/close overrides. Without an override a section is open
   // iff it is part of an active filter (filtered sections auto-expand).
   const [manualExpanded, setManualExpanded] = useState<Record<string, boolean>>(
@@ -52,6 +53,14 @@ export function QuestionsList({
   const activeSections = allSections
     .filter((s) => s.isActive)
     .map((s) => ({ id: s.id, name: s.name }));
+
+  const visibleGroups = useMemo(
+    () =>
+      selected.length === 0
+        ? groups
+        : groups.filter((g) => selected.includes(g.id)),
+    [groups, selected],
+  );
 
   function isOpen(sectionId: string): boolean {
     const override = manualExpanded[sectionId];
@@ -78,12 +87,12 @@ export function QuestionsList({
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-col gap-1">
           <h1
-            className="font-extrabold text-text-primary"
-            style={{ fontSize: "var(--text-2xl)", letterSpacing: "-0.02em" }}
+            className="text-2xl font-extrabold text-text-primary"
+            style={{ letterSpacing: "-0.02em" }}
           >
             Perguntas
           </h1>
-          <p className="text-text-secondary" style={{ fontSize: "var(--text-sm)" }}>
+          <p className="text-sm text-text-secondary">
             Banco de perguntas usadas nas pesquisas. Organize por seções
             semânticas.
           </p>
@@ -92,9 +101,8 @@ export function QuestionsList({
           type="button"
           onClick={() => setModal({ mode: "create" })}
           disabled={noSections}
-          className="rounded-[var(--radius-md)] bg-sonar-500 px-4 py-2 font-medium text-text-on-accent hover:bg-sonar-700 disabled:cursor-not-allowed disabled:opacity-50"
+          className="rounded-[var(--radius-md)] bg-sonar-500 px-4 py-2 text-sm font-medium text-text-on-accent hover:bg-sonar-700 disabled:cursor-not-allowed disabled:opacity-50"
           style={{
-            fontSize: "var(--text-sm)",
             transition:
               "background-color var(--duration-fast) var(--ease-out-water)",
           }}
@@ -108,10 +116,7 @@ export function QuestionsList({
       )}
 
       {noSections ? (
-        <p
-          className="rounded-[var(--radius-lg)] border border-border-subtle bg-surface-card px-6 py-10 text-center text-text-secondary"
-          style={{ fontSize: "var(--text-sm)" }}
-        >
+        <p className="rounded-[var(--radius-lg)] border border-border-subtle bg-surface-card px-6 py-10 text-center text-sm text-text-secondary">
           Nenhuma seção ainda. Crie uma seção em{" "}
           <Link href="/admin/sections" className="text-sonar-500 hover:underline">
             Seções
@@ -123,11 +128,11 @@ export function QuestionsList({
           <SectionMultiFilter
             sections={allSections}
             selected={selected}
-            empresa={empresa}
+            onChange={setSelected}
           />
 
           <div className="flex flex-col gap-3">
-            {groups.map((group) => (
+            {visibleGroups.map((group) => (
               <SectionBlock
                 key={group.id}
                 group={group}

@@ -14,8 +14,9 @@ import type { CompanyContext } from "@/lib/auth/context";
  *
  * Scoping mirrors colaboradores: admin is auto-scoped to its company
  * by RLS; super_admin picks one company via the EmpresaFilter
- * (?empresa=) and sees that company's catalog. So a row never needs a
- * company badge — one company is in view at a time.
+ * (persisted in the sonar_admin_company cookie) and sees that
+ * company's catalog. So a row never needs a company badge — one
+ * company is in view at a time.
  */
 
 export type CategoryStatus = "active" | "inactive";

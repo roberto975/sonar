@@ -5,10 +5,9 @@ import { useState, useTransition } from "react";
 import { updateMember } from "../actions";
 
 const INPUT_CLASS =
-  "w-full rounded-md border border-border-strong bg-surface-card text-text-primary focus:border-sonar-500 focus:outline-none focus:shadow-[0_0_0_3px_color-mix(in_oklab,var(--sonar-500)_18%,transparent)]";
+  "w-full rounded-md border border-border-strong bg-surface-card text-base text-text-primary focus:border-sonar-500 focus:outline-none focus:shadow-[0_0_0_3px_color-mix(in_oklab,var(--sonar-500)_18%,transparent)]";
 
 const INPUT_STYLE: React.CSSProperties = {
-  fontSize: "var(--text-base)",
   paddingTop: "var(--input-py)",
   paddingBottom: "var(--input-py)",
   paddingLeft: "var(--input-px)",
@@ -63,14 +62,13 @@ export function EditMemberForm({
       {error && (
         <div
           role="alert"
-          className="rounded-md border px-4 py-3"
+          className="rounded-md border px-4 py-3 text-sm"
           style={{
             background:
               "color-mix(in oklab, var(--color-danger) 14%, transparent)",
             borderColor:
               "color-mix(in oklab, var(--color-danger) 30%, transparent)",
             color: "var(--color-danger)",
-            fontSize: "var(--text-sm)",
           }}
         >
           {error}
@@ -105,7 +103,6 @@ export function EditMemberForm({
           className="inline-flex items-center justify-center rounded-md bg-sonar-500 px-5 font-medium text-text-on-accent hover:bg-sonar-700 disabled:cursor-not-allowed disabled:opacity-50"
           style={{
             height: "var(--btn-lg-height)",
-            fontSize: "var(--text-base)",
             transition:
               "background-color var(--duration-fast) var(--ease-out-water)",
           }}
@@ -116,8 +113,7 @@ export function EditMemberForm({
           type="button"
           onClick={onCancel}
           disabled={isPending}
-          className="text-text-secondary underline-offset-2 hover:underline disabled:opacity-50"
-          style={{ fontSize: "var(--text-sm)" }}
+          className="text-sm text-text-secondary underline-offset-2 hover:underline disabled:opacity-50"
         >
           Cancelar
         </button>
@@ -147,11 +143,7 @@ function Field({
 }) {
   return (
     <div className="flex flex-col gap-1.5">
-      <label
-        htmlFor={name}
-        className="font-medium text-text-primary"
-        style={{ fontSize: "var(--text-sm)" }}
-      >
+      <label htmlFor={name} className="text-sm font-medium text-text-primary">
         {label}
       </label>
       <input
@@ -167,9 +159,7 @@ function Field({
         style={INPUT_STYLE}
       />
       {error && (
-        <span
-          style={{ fontSize: "var(--text-xs)", color: "var(--color-danger)" }}
-        >
+        <span className="text-xs" style={{ color: "var(--color-danger)" }}>
           {error}
         </span>
       )}

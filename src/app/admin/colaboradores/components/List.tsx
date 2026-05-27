@@ -26,8 +26,8 @@ const LIST_PATH = "/admin/colaboradores";
  * Receives the full member array for the company in scope; search +
  * active/inactive filtering is in memory (instant at 10–100 per
  * company). Company scope (super_admin) still changes server-side
- * via ?empresa= (page re-fetches), which is why EmpresaFilter stays
- * separate.
+ * via the sonar_admin_company cookie (page re-fetches), which is why
+ * EmpresaFilter stays separate.
  *
  * Per-row actions are now live (Gate 3B), status-derived per D5:
  *   - pending  (active, !onboarded): Editar · Reenviar (stubbed)
@@ -46,9 +46,8 @@ function RoleBadge({ role }: { role: MemberRow["role"] }) {
   if (role === "admin") {
     return (
       <span
-        className="inline-block whitespace-nowrap rounded-[var(--radius-sm)] border px-2 py-0.5"
+        className="inline-block whitespace-nowrap rounded-[var(--radius-sm)] border px-2 py-0.5 text-xs"
         style={{
-          fontSize: "var(--text-xs)",
           color: "var(--sonar-700)",
           background: "color-mix(in oklab, var(--sonar-500) 12%, transparent)",
           borderColor: "color-mix(in oklab, var(--sonar-500) 28%, transparent)",
@@ -59,10 +58,7 @@ function RoleBadge({ role }: { role: MemberRow["role"] }) {
     );
   }
   return (
-    <span
-      className="inline-block whitespace-nowrap rounded-[var(--radius-sm)] border border-border-default px-2 py-0.5 text-text-tertiary"
-      style={{ fontSize: "var(--text-xs)" }}
-    >
+    <span className="inline-block whitespace-nowrap rounded-[var(--radius-sm)] border border-border-default px-2 py-0.5 text-xs text-text-tertiary">
       Membro
     </span>
   );
@@ -83,8 +79,7 @@ function RowActions({
   if (!canManage) {
     return (
       <div
-        className="flex items-center justify-end text-text-tertiary"
-        style={{ fontSize: "var(--text-xs)" }}
+        className="flex items-center justify-end text-xs text-text-tertiary"
         title="Apenas super_admin gerencia administradores"
       >
         Somente leitura
@@ -92,10 +87,7 @@ function RowActions({
     );
   }
   return (
-    <div
-      className="flex items-center justify-end gap-2"
-      style={{ fontSize: "var(--text-xs)" }}
-    >
+    <div className="flex items-center justify-end gap-2 text-xs">
       <button
         type="button"
         onClick={() => onEdit(member)}
@@ -138,28 +130,25 @@ function SortArrow({ dir }: { dir: SortDir }) {
 
 /** A sortable column header. Renders a Link that flips the URL's
  *  ?sort/?dir; clicking the active column toggles asc↔desc, clicking
- *  another column starts at asc. `?empresa=` is preserved so the
- *  super_admin filter survives a sort. Server-side ORDER BY does the
- *  actual ordering — the Link just steers the param. */
+ *  another column starts at asc. Server-side ORDER BY does the actual
+ *  ordering — the Link just steers the param. (Company scope lives in
+ *  the sonar_admin_company cookie, not the URL.) */
 function SortableHeader({
   col,
   label,
   sort,
   dir,
-  empresa,
 }: {
   col: MemberSortKey;
   label: string;
   sort: MemberSortKey;
   dir: SortDir;
-  empresa?: string;
 }) {
   const active = sort === col;
   const nextDir: SortDir = active && dir === "asc" ? "desc" : "asc";
   const params = new URLSearchParams();
   params.set("sort", col);
   params.set("dir", nextDir);
-  if (empresa) params.set("empresa", empresa);
 
   return (
     <th className="px-4 py-3 font-medium">
@@ -194,7 +183,6 @@ export function List({
   companyName,
   sort,
   dir,
-  empresa,
 }: {
   members: MemberRow[];
   companies: { id: string; name: string }[];
@@ -204,7 +192,6 @@ export function List({
   companyName: string | null;
   sort: MemberSortKey;
   dir: SortDir;
-  empresa?: string;
 }) {
   const router = useRouter();
   const [search, setSearch] = useState("");
@@ -230,7 +217,6 @@ export function List({
     params.set(flag, "true");
     params.set("sort", sort);
     params.set("dir", dir);
-    if (empresa) params.set("empresa", empresa);
     router.replace(`${LIST_PATH}?${params.toString()}`, { scroll: false });
   }
 
@@ -240,17 +226,16 @@ export function List({
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <h1
-          className="font-extrabold text-text-primary"
-          style={{ fontSize: "var(--text-2xl)", letterSpacing: "-0.02em" }}
+          className="text-2xl font-extrabold text-text-primary"
+          style={{ letterSpacing: "-0.02em" }}
         >
           Colaboradores
         </h1>
         <button
           type="button"
           onClick={() => setModal({ mode: "create" })}
-          className="rounded-[var(--radius-md)] bg-sonar-500 px-4 py-2 font-medium text-text-on-accent hover:bg-sonar-700"
+          className="rounded-[var(--radius-md)] bg-sonar-500 px-4 py-2 text-sm font-medium text-text-on-accent hover:bg-sonar-700"
           style={{
-            fontSize: "var(--text-sm)",
             transition:
               "background-color var(--duration-fast) var(--ease-out-water)",
           }}
@@ -271,10 +256,7 @@ export function List({
       </div>
 
       {filtered.length === 0 ? (
-        <p
-          className="rounded-[var(--radius-lg)] border border-border-subtle bg-surface-card px-6 py-10 text-center text-text-secondary"
-          style={{ fontSize: "var(--text-sm)" }}
-        >
+        <p className="rounded-[var(--radius-lg)] border border-border-subtle bg-surface-card px-6 py-10 text-center text-sm text-text-secondary">
           {members.length === 0
             ? "Nenhum colaborador cadastrado. Clique em “Cadastrar colaborador” para começar."
             : "Nenhum colaborador corresponde aos filtros."}
@@ -283,16 +265,13 @@ export function List({
         <div className="rounded-[var(--radius-lg)] border border-border-subtle">
           <table className="w-full border-collapse text-left">
             <thead>
-              <tr
-                className="border-b border-border-subtle bg-surface-shallow text-text-secondary"
-                style={{ fontSize: "var(--text-xs)" }}
-              >
-                <SortableHeader col="name" label="Nome" sort={sort} dir={dir} empresa={empresa} />
-                <SortableHeader col="email" label="E-mail" sort={sort} dir={dir} empresa={empresa} />
-                <SortableHeader col="role" label="Tipo" sort={sort} dir={dir} empresa={empresa} />
-                <SortableHeader col="status" label="Status" sort={sort} dir={dir} empresa={empresa} />
-                <SortableHeader col="createdAt" label="Criado em" sort={sort} dir={dir} empresa={empresa} />
-                <SortableHeader col="createdByEmail" label="Criado por" sort={sort} dir={dir} empresa={empresa} />
+              <tr className="border-b border-border-subtle bg-surface-shallow text-xs text-text-secondary">
+                <SortableHeader col="name" label="Nome" sort={sort} dir={dir} />
+                <SortableHeader col="email" label="E-mail" sort={sort} dir={dir} />
+                <SortableHeader col="role" label="Tipo" sort={sort} dir={dir} />
+                <SortableHeader col="status" label="Status" sort={sort} dir={dir} />
+                <SortableHeader col="createdAt" label="Criado em" sort={sort} dir={dir} />
+                <SortableHeader col="createdByEmail" label="Criado por" sort={sort} dir={dir} />
                 <th className="px-4 py-3 text-right font-medium">Ações</th>
               </tr>
             </thead>
@@ -300,8 +279,7 @@ export function List({
               {filtered.map((m) => (
                 <tr
                   key={m.id}
-                  className="border-b border-border-subtle last:border-0"
-                  style={{ fontSize: "var(--text-sm)" }}
+                  className="border-b border-border-subtle text-sm last:border-0"
                 >
                   <td
                     className="px-4 py-3 text-text-primary"

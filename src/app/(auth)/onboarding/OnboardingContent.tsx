@@ -13,19 +13,19 @@ import { type ActionState, consumeOnboardingAction } from "./actions";
  * /onboarding form (right-panel content). The split-screen shell
  * (canvas + wordmark + surface-card panel) is inherited from
  * `(auth)/layout.tsx` — exactly like LoginContent. Styling mirrors
- * LoginContent verbatim (token-driven inline styles; no invented
- * classes). `useActionState` arity-3 gives `isPending`; the submit
- * is also disabled by the client-side checks (UX only — the server
- * action re-validates with the same zod schema, source of truth).
+ * LoginContent verbatim (token-driven; typography via `text-*`
+ * utilities, bound to `--text-*` in @theme inline). `useActionState`
+ * arity-3 gives `isPending`; the submit is also disabled by the
+ * client-side checks (UX only — the server action re-validates with
+ * the same zod schema, source of truth).
  */
 
 const INITIAL: ActionState = {};
 
 const INPUT_CLASS =
-  "w-full rounded-md border border-border-strong bg-surface-card text-text-primary focus:border-sonar-500 focus:outline-none focus:shadow-[0_0_0_3px_color-mix(in_oklab,var(--sonar-500)_18%,transparent)]";
+  "w-full rounded-md border border-border-strong bg-surface-card text-base text-text-primary focus:border-sonar-500 focus:outline-none focus:shadow-[0_0_0_3px_color-mix(in_oklab,var(--sonar-500)_18%,transparent)]";
 
 const INPUT_STYLE: React.CSSProperties = {
-  fontSize: "var(--text-base)",
   paddingTop: "var(--input-py)",
   paddingBottom: "var(--input-py)",
   paddingLeft: "var(--input-px)",
@@ -54,14 +54,13 @@ export function OnboardingContent({ token }: { token: string }) {
       {state.error && (
         <div
           role="alert"
-          className="rounded-md border px-4 py-3"
+          className="rounded-md border px-4 py-3 text-sm"
           style={{
             background:
               "color-mix(in oklab, var(--color-warning) 14%, transparent)",
             borderColor:
               "color-mix(in oklab, var(--color-warning) 30%, transparent)",
             color: "var(--color-warning)",
-            fontSize: "var(--text-sm)",
           }}
         >
           {state.error}
@@ -69,16 +68,10 @@ export function OnboardingContent({ token }: { token: string }) {
       )}
 
       <div>
-        <h2
-          className="font-semibold text-text-primary"
-          style={{ fontSize: "var(--text-lg)" }}
-        >
+        <h2 className="text-lg font-semibold text-text-primary">
           Definir senha
         </h2>
-        <p
-          className="mt-1 text-text-secondary"
-          style={{ fontSize: "var(--text-sm)" }}
-        >
+        <p className="mt-1 text-sm text-text-secondary">
           Crie uma senha para acessar o Sonar. Use pelo menos{" "}
           {MIN_PASSWORD_LENGTH} caracteres.
         </p>
@@ -90,8 +83,7 @@ export function OnboardingContent({ token }: { token: string }) {
         <div className="flex flex-col gap-1.5">
           <label
             htmlFor="password"
-            className="font-medium text-text-primary"
-            style={{ fontSize: "var(--text-sm)" }}
+            className="text-sm font-medium text-text-primary"
           >
             Senha
           </label>
@@ -110,8 +102,7 @@ export function OnboardingContent({ token }: { token: string }) {
           />
           <p
             id="password-help"
-            style={{ fontSize: "var(--text-xs)" }}
-            className={tooLong ? "text-[var(--color-warning)]" : "text-text-tertiary"}
+            className={`text-xs ${tooLong ? "text-[var(--color-warning)]" : "text-text-tertiary"}`}
           >
             {password.length} / {MIN_PASSWORD_LENGTH} caracteres
             {tooLong &&
@@ -119,10 +110,8 @@ export function OnboardingContent({ token }: { token: string }) {
           </p>
           {state.fieldErrors?.password && (
             <span
-              style={{
-                fontSize: "var(--text-xs)",
-                color: "var(--color-warning)",
-              }}
+              className="text-xs"
+              style={{ color: "var(--color-warning)" }}
             >
               {state.fieldErrors.password}
             </span>
@@ -132,8 +121,7 @@ export function OnboardingContent({ token }: { token: string }) {
         <div className="flex flex-col gap-1.5">
           <label
             htmlFor="confirmation"
-            className="font-medium text-text-primary"
-            style={{ fontSize: "var(--text-sm)" }}
+            className="text-sm font-medium text-text-primary"
           >
             Confirme a senha
           </label>
@@ -151,20 +139,16 @@ export function OnboardingContent({ token }: { token: string }) {
           />
           {mismatch && (
             <span
-              style={{
-                fontSize: "var(--text-xs)",
-                color: "var(--color-warning)",
-              }}
+              className="text-xs"
+              style={{ color: "var(--color-warning)" }}
             >
               As senhas não coincidem.
             </span>
           )}
           {state.fieldErrors?.confirmation && !mismatch && (
             <span
-              style={{
-                fontSize: "var(--text-xs)",
-                color: "var(--color-warning)",
-              }}
+              className="text-xs"
+              style={{ color: "var(--color-warning)" }}
             >
               {state.fieldErrors.confirmation}
             </span>
@@ -174,10 +158,9 @@ export function OnboardingContent({ token }: { token: string }) {
         <button
           type="submit"
           disabled={blocked}
-          className="inline-flex w-full items-center justify-center rounded-md bg-sonar-500 px-5 font-medium text-text-on-accent hover:bg-sonar-700 disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex w-full items-center justify-center rounded-md bg-sonar-500 px-5 text-base font-medium text-text-on-accent hover:bg-sonar-700 disabled:cursor-not-allowed disabled:opacity-50"
           style={{
             height: "var(--btn-lg-height)",
-            fontSize: "var(--text-base)",
             transition:
               "background-color var(--duration-fast) var(--ease-out-water)",
           }}

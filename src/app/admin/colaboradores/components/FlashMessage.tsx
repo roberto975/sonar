@@ -109,12 +109,11 @@ export function FlashMessage() {
   return (
     <div
       role="alert"
-      className="rounded-md border px-4 py-3"
+      className="rounded-md border px-4 py-3 text-sm"
       style={{
         background: `color-mix(in oklab, ${token} 14%, transparent)`,
         borderColor: `color-mix(in oklab, ${token} 30%, transparent)`,
         color: token,
-        fontSize: "var(--text-sm)",
       }}
     >
       {flash.message}

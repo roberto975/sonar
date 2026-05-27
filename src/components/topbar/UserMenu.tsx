@@ -66,8 +66,7 @@ export function UserMenu({
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="menu"
         aria-expanded={open}
-        className="flex items-center gap-2 rounded-[var(--radius-md)] border border-border-default bg-surface-card px-3 py-2 text-text-secondary transition-colors duration-150 hover:text-text-primary"
-        style={{ fontSize: "var(--text-sm)" }}
+        className="flex items-center gap-2 rounded-[var(--radius-md)] border border-border-default bg-surface-card px-3 py-2 text-sm text-text-secondary transition-colors duration-150 hover:text-text-primary"
       >
         <span className="max-w-[180px] truncate">{displayName}</span>
         <svg
@@ -94,8 +93,7 @@ export function UserMenu({
         >
           {email && (
             <div
-              className="truncate border-b border-border-subtle px-4 py-2.5 text-text-tertiary"
-              style={{ fontSize: "var(--text-xs)" }}
+              className="truncate border-b border-border-subtle px-4 py-2.5 text-xs text-text-tertiary"
               title={email}
             >
               {email}
@@ -105,8 +103,7 @@ export function UserMenu({
             <button
               type="submit"
               role="menuitem"
-              className="w-full px-4 py-2.5 text-left text-text-secondary transition-colors duration-150 hover:bg-neutral-100 hover:text-text-primary"
-              style={{ fontSize: "var(--text-sm)" }}
+              className="w-full px-4 py-2.5 text-left text-sm text-text-secondary transition-colors duration-150 hover:bg-neutral-100 hover:text-text-primary"
             >
               Sair
             </button>

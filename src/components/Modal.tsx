@@ -101,10 +101,7 @@ export function Modal({
         className="relative z-10 flex max-h-[90vh] w-full max-w-md flex-col overflow-y-auto rounded-[var(--radius-lg)] border border-border-default bg-surface-card p-6 shadow-[var(--shadow-lg)]"
       >
         <div className="mb-5 flex items-center justify-between gap-4">
-          <h2
-            className="font-semibold text-text-primary"
-            style={{ fontSize: "var(--text-lg)" }}
-          >
+          <h2 className="text-lg font-semibold text-text-primary">
             {title}
           </h2>
           <button

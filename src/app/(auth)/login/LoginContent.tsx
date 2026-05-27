@@ -41,13 +41,10 @@
  * here with `urlError` set but no action state. The same effect
  * fires a danger pulse on first mount and renders the message.
  *
- * Note on inline `style={{ fontSize: "var(--text-*)" }}`:
- * deliberate. The design system defines typography tokens in
- * `globals.css` but does not currently map them in `@theme
- * inline` for Tailwind v4. Tailwind's `text-sm` / `text-base`
- * utilities use framework defaults (14px / 16px) which do NOT
- * match our tokens (13px / 15px). Using `style={}` forces the
- * design-system value. Tracked in TODO.md.
+ * Typography utilities (`text-sm`, `text-base`, …) resolve to our
+ * design-system tokens because `@theme inline` in globals.css binds
+ * `--text-*` to the same values — so this file uses utilities, not
+ * `style={{ fontSize: ... }}`.
  */
 
 import { useActionState, useEffect, useRef } from "react";
@@ -146,14 +143,13 @@ export function LoginContent() {
       {passwordJustSet && (
         <div
           role="status"
-          className="rounded-md border px-4 py-3"
+          className="rounded-md border px-4 py-3 text-sm"
           style={{
             background:
               "color-mix(in oklab, var(--color-success) 14%, transparent)",
             borderColor:
               "color-mix(in oklab, var(--color-success) 30%, transparent)",
             color: "var(--color-success)",
-            fontSize: "var(--text-sm)",
           }}
         >
           Senha definida. Faça login com sua nova senha.
@@ -168,14 +164,13 @@ export function LoginContent() {
       {errorMessage && (
         <div
           role="alert"
-          className="rounded-md border px-4 py-3"
+          className="rounded-md border px-4 py-3 text-sm"
           style={{
             background:
               "color-mix(in oklab, var(--color-warning) 14%, transparent)",
             borderColor:
               "color-mix(in oklab, var(--color-warning) 30%, transparent)",
             color: "var(--color-warning)",
-            fontSize: "var(--text-sm)",
           }}
         >
           {errorMessage}
@@ -188,8 +183,7 @@ export function LoginContent() {
         <div className="flex flex-col gap-1.5">
           <label
             htmlFor="email"
-            className="font-medium text-text-primary"
-            style={{ fontSize: "var(--text-sm)" }}
+            className="text-sm font-medium text-text-primary"
           >
             E-mail
           </label>
@@ -199,9 +193,8 @@ export function LoginContent() {
             name="email"
             required
             autoComplete="email"
-            className="w-full rounded-md border border-border-strong bg-surface-card text-text-primary focus:border-sonar-500 focus:outline-none focus:shadow-[0_0_0_3px_color-mix(in_oklab,var(--sonar-500)_18%,transparent)]"
+            className="w-full rounded-md border border-border-strong bg-surface-card text-base text-text-primary focus:border-sonar-500 focus:outline-none focus:shadow-[0_0_0_3px_color-mix(in_oklab,var(--sonar-500)_18%,transparent)]"
             style={{
-              fontSize: "var(--text-base)",
               paddingTop: "var(--input-py)",
               paddingBottom: "var(--input-py)",
               paddingLeft: "var(--input-px)",
@@ -215,8 +208,7 @@ export function LoginContent() {
         <div className="flex flex-col gap-1.5">
           <label
             htmlFor="password"
-            className="font-medium text-text-primary"
-            style={{ fontSize: "var(--text-sm)" }}
+            className="text-sm font-medium text-text-primary"
           >
             Senha
           </label>
@@ -226,9 +218,8 @@ export function LoginContent() {
             name="password"
             required
             autoComplete="current-password"
-            className="w-full rounded-md border border-border-strong bg-surface-card text-text-primary focus:border-sonar-500 focus:outline-none focus:shadow-[0_0_0_3px_color-mix(in_oklab,var(--sonar-500)_18%,transparent)]"
+            className="w-full rounded-md border border-border-strong bg-surface-card text-base text-text-primary focus:border-sonar-500 focus:outline-none focus:shadow-[0_0_0_3px_color-mix(in_oklab,var(--sonar-500)_18%,transparent)]"
             style={{
-              fontSize: "var(--text-base)",
               paddingTop: "var(--input-py)",
               paddingBottom: "var(--input-py)",
               paddingLeft: "var(--input-px)",

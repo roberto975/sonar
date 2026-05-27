@@ -44,7 +44,7 @@ export function QuestionRow({
       className="flex items-start justify-between gap-4 border-b border-border-subtle py-3 last:border-0"
       style={{ opacity: question.isActive ? 1 : 0.55 }}
     >
-      <div className="flex gap-3" style={{ fontSize: "var(--text-sm)" }}>
+      <div className="flex gap-3 text-sm">
         <span
           className="text-text-tertiary"
           style={{ fontVariantNumeric: "tabular-nums" }}
@@ -56,10 +56,7 @@ export function QuestionRow({
         </span>
       </div>
 
-      <div
-        className="flex shrink-0 items-center gap-2"
-        style={{ fontSize: "var(--text-xs)" }}
-      >
+      <div className="flex shrink-0 items-center gap-2 text-xs">
         <button
           type="button"
           onClick={() => onEdit(question)}

@@ -261,6 +261,21 @@
   --font-sans: var(--font-sans);
   --font-mono: var(--font-mono);
 
+  /* Typography scale bound to our tokens (not Tailwind defaults). Without
+     this, `text-sm` is 14px from the framework while our --text-sm is
+     13px — every screen that uses utilities drifts. Binding here aligns
+     `text-{xs,sm,base,md,lg,xl,2xl,3xl,4xl,5xl}` with the design system. */
+  --text-xs: var(--text-xs);
+  --text-sm: var(--text-sm);
+  --text-base: var(--text-base);
+  --text-md: var(--text-md);
+  --text-lg: var(--text-lg);
+  --text-xl: var(--text-xl);
+  --text-2xl: var(--text-2xl);
+  --text-3xl: var(--text-3xl);
+  --text-4xl: var(--text-4xl);
+  --text-5xl: var(--text-5xl);
+
   --radius-sm: var(--radius-sm);
   --radius-md: var(--radius-md);
   --radius-lg: var(--radius-lg);

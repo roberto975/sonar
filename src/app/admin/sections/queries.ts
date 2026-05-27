@@ -11,7 +11,8 @@ import type { CompanyContext } from "@/lib/auth/context";
  * DB. Exported TYPES are erased at compile time, so the client
  * list/forms can `import type` them without pulling this in. Scoping
  * mirrors colaboradores/categorias: admin auto-scoped by RLS,
- * super_admin picks one company via the EmpresaFilter (?empresa=).
+ * super_admin picks one company via the EmpresaFilter (persisted in
+ * the sonar_admin_company cookie — see src/lib/auth/admin-company.ts).
  */
 
 export type SectionStatus = "active" | "inactive";

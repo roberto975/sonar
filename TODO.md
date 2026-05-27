@@ -310,11 +310,6 @@ Levantadas no Gate 3A do Entregável 3, nenhuma bloqueia o MVP:
   volume V1 é trivial, mas adicionar índice quando o número de
   colaboradores por empresa crescer. Migration simples quando
   justificar.
-- **Persistir empresa selecionada do super_admin via cookie.** Hoje
-  o default do filtro é "primeira empresa por nome", que muda
-  inesperadamente quando uma 2ª empresa entra. UX melhor: lembrar a
-  escolha por super_admin (cookie). Comment `TODO` em
-  `EmpresaFilter.tsx`.
 - **`unaccent` para busca com acentos.** `listMembers` usa ILIKE
   simples (accent-sensitive): "joão" não casa "joao". Adicionar a
   extension `unaccent` + índice funcional quando o volume justificar.
@@ -691,30 +686,6 @@ Quando construirmos a nav real do sistema na Sprint 1:
   no globals.css garante que o cookie/data-theme sempre vence o
   OS-level preference. Conferir que ainda funciona quando o cookie
   for adicionado.
-
-### Ampliar `@theme inline` em globals.css pra cobrir tipografia
-
-Hoje o bloco `@theme inline` do Tailwind v4 em `src/app/globals.css`
-expõe colors, surfaces, borders, text-colors, radii, shadows e
-easings — mas **não** os tokens de tipografia (`--text-xs`,
-`--text-sm`, `--text-base`, `--text-lg`, etc.). Consequência:
-classes Tailwind `text-sm` / `text-base` usam os defaults do
-framework (14px / 16px), que **não batem** com nossos tokens
-(13px / 15px).
-
-A tela `/login` (Sprint 0 passo 7) resolve isso com
-`style={{ fontSize: "var(--text-*)" }}` inline — funciona, mas é
-verboso e força um header explicativo em cada arquivo que usa o
-padrão.
-
-Solução: adicionar `--text-xs: var(--text-xs)` (e família) ao
-bloco `@theme inline`, permitindo `<input className="text-base">`
-sem drift. Custo: ~10 linhas. Benefício: elimina o `style={}`
-inline em casos de tipografia e o header explicativo associado.
-
-Quando aplicar: na próxima vez que uma tela nova for criada com
-tipografia tokenizada, ou como passo isolado de polish. Migração
-das telas existentes é busca-e-substitui simples.
 
 ---
 

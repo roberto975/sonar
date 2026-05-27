@@ -64,14 +64,13 @@ export function SectionBlock({
         >
           <path d="m9 18 6-6-6-6" />
         </svg>
-        <span className="font-medium text-text-primary" style={{ fontSize: "var(--text-sm)" }}>
+        <span className="text-sm font-medium text-text-primary">
           {group.name}
         </span>
         {!group.isActive && (
           <span
-            className="rounded-[var(--radius-sm)] border px-2 py-0.5"
+            className="rounded-[var(--radius-sm)] border px-2 py-0.5 text-xs"
             style={{
-              fontSize: "var(--text-xs)",
               color: "var(--color-warning)",
               background: "color-mix(in oklab, var(--color-warning) 12%, transparent)",
               borderColor: "color-mix(in oklab, var(--color-warning) 28%, transparent)",
@@ -80,7 +79,7 @@ export function SectionBlock({
             Seção desativada
           </span>
         )}
-        <span className="ml-auto flex items-center gap-3" style={{ fontSize: "var(--text-xs)" }}>
+        <span className="ml-auto flex items-center gap-3 text-xs">
           <span
             className="text-text-secondary"
             style={{ fontVariantNumeric: "tabular-nums" }}
@@ -120,8 +119,7 @@ export function SectionBlock({
                   <button
                     type="button"
                     onClick={() => onQuickCreate(group.id)}
-                    className="text-sonar-500 underline-offset-2 hover:underline"
-                    style={{ fontSize: "var(--text-sm)" }}
+                    className="text-sm text-sonar-500 underline-offset-2 hover:underline"
                   >
                     + Nova pergunta nesta seção
                   </button>
@@ -134,18 +132,14 @@ export function SectionBlock({
               <button
                 type="button"
                 onClick={() => onQuickCreate(group.id)}
-                className="text-sonar-500 underline-offset-2 hover:underline"
-                style={{ fontSize: "var(--text-sm)" }}
+                className="text-sm text-sonar-500 underline-offset-2 hover:underline"
               >
                 + Nova pergunta nesta seção
               </button>
             </div>
           ) : (
             // Empty inactive section: no create button (D12).
-            <p
-              className="py-8 text-center text-text-tertiary"
-              style={{ fontSize: "var(--text-sm)" }}
-            >
+            <p className="py-8 text-center text-sm text-text-tertiary">
               Nenhuma pergunta cadastrada.
             </p>
           )}

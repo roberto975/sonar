@@ -50,16 +50,10 @@ export default async function OnboardingPage({
   if (!token || !TOKEN_RE.test(token)) {
     return (
       <div className="flex flex-col gap-4">
-        <h2
-          className="font-semibold text-text-primary"
-          style={{ fontSize: "var(--text-lg)" }}
-        >
+        <h2 className="text-lg font-semibold text-text-primary">
           Link inválido
         </h2>
-        <p
-          className="text-text-secondary"
-          style={{ fontSize: "var(--text-sm)" }}
-        >
+        <p className="text-sm text-text-secondary">
           Este link de onboarding está quebrado ou incompleto.
           Verifique se copiou o link inteiro do e-mail, ou peça para
           o administrador reenviar.

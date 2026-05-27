@@ -1,17 +1,23 @@
 "use client";
 
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useTransition } from "react";
+
+import { setAdminCompanyAction } from "@/app/admin/actions";
 
 /**
- * Empresa selector — rendered only for super_admin (the page does
- * not mount it otherwise). Writes `?empresa=<uuid>` and preserves
- * the other filters. `router.replace` (not push) so the filter does
- * not pile up browser history.
+ * Empresa selector — rendered only for super_admin (the pages do not
+ * mount it otherwise). Persists the choice in the HttpOnly
+ * sonar_admin_company cookie via setAdminCompanyAction; the action's
+ * revalidatePath rebuilds the /admin tree, so every Server Component
+ * re-reads the cookie on the next render (no router.refresh needed).
  *
- * TODO(Sprint 4+): persist the last-selected company per super_admin
- * in a cookie. "First company by name" as the default can shift
- * unexpectedly once a second company is onboarded — remembering the
- * choice is the better UX.
+ * useTransition's isPending disables the <select> while the round-trip
+ * is in flight so the user can't fire two changes back-to-back and
+ * race the revalidation.
+ *
+ * See src/lib/auth/admin-company.ts for why the choice lives in a
+ * cookie instead of `?empresa=<uuid>` (UUIDs in URLs leak via history,
+ * referer, screen-share, logs).
  */
 export function EmpresaFilter({
   companies,
@@ -20,32 +26,24 @@ export function EmpresaFilter({
   companies: { id: string; name: string }[];
   selected: string;
 }) {
-  const router = useRouter();
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
+  const [isPending, startTransition] = useTransition();
 
   function onChange(e: React.ChangeEvent<HTMLSelectElement>) {
-    const params = new URLSearchParams(searchParams);
-    params.set("empresa", e.target.value);
-    router.replace(`${pathname}?${params.toString()}`);
+    const next = e.target.value;
+    startTransition(async () => {
+      await setAdminCompanyAction(next);
+    });
   }
 
   return (
     <label className="flex items-center gap-2">
-      <span
-        className="text-text-secondary"
-        style={{ fontSize: "var(--text-sm)" }}
-      >
-        Empresa
-      </span>
+      <span className="text-sm text-text-secondary">Empresa</span>
       <select
         value={selected}
         onChange={onChange}
-        className="rounded-[var(--radius-md)] border border-border-default bg-surface-card text-text-primary"
-        style={{
-          fontSize: "var(--text-sm)",
-          padding: "var(--input-py) var(--input-px)",
-        }}
+        disabled={isPending}
+        className="rounded-[var(--radius-md)] border border-border-default bg-surface-card text-sm text-text-primary disabled:opacity-60"
+        style={{ padding: "var(--input-py) var(--input-px)" }}
       >
         {companies.map((c) => (
           <option key={c.id} value={c.id}>

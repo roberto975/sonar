@@ -19,11 +19,8 @@ export function SearchBox({
       placeholder="Buscar por nome ou e-mail..."
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      className="w-full max-w-xs rounded-[var(--radius-md)] border border-border-default bg-surface-card text-text-primary"
-      style={{
-        fontSize: "var(--text-sm)",
-        padding: "var(--input-py) var(--input-px)",
-      }}
+      className="w-full max-w-xs rounded-[var(--radius-md)] border border-border-default bg-surface-card text-sm text-text-primary"
+      style={{ padding: "var(--input-py) var(--input-px)" }}
     />
   );
 }

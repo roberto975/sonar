@@ -231,22 +231,20 @@ export async function updateCategory(
  * (no state to render), mirroring toggleMemberActive. System rows are
  * rejected (also blocked by the system_always_active CHECK + the
  * BEFORE DELETE trigger — this is the friendly first line). RLS scopes
- * the read/write; the row's company_id rides the redirect so the
- * super_admin filter is preserved.
+ * the read/write; company scope lives in the sonar_admin_company
+ * cookie, not the URL.
  */
 export async function toggleCategoryActive(formData: FormData): Promise<void> {
   const ctx = await requireManager();
   const id = formData.get("id");
-  const fallback = ctx.role === "super_admin" ? "" : ctx.companyId;
 
   if (typeof id !== "string" || id.length === 0) {
-    redirect(`${LIST_PATH}?error=not_found&empresa=${fallback}`);
+    redirect(`${LIST_PATH}?error=not_found`);
   }
 
   const existing = await withTenant(ctx, (tx) =>
     tx
       .select({
-        companyId: evaluatorRoleCategories.companyId,
         isSystem: evaluatorRoleCategories.isSystem,
         isActive: evaluatorRoleCategories.isActive,
       })
@@ -255,12 +253,12 @@ export async function toggleCategoryActive(formData: FormData): Promise<void> {
       .limit(1),
   );
   if (!existing[0]) {
-    redirect(`${LIST_PATH}?error=not_found&empresa=${fallback}`);
+    redirect(`${LIST_PATH}?error=not_found`);
   }
 
-  const { companyId, isSystem, isActive } = existing[0];
+  const { isSystem, isActive } = existing[0];
   if (isSystem) {
-    redirect(`${LIST_PATH}?error=system&empresa=${companyId}`);
+    redirect(`${LIST_PATH}?error=system`);
   }
 
   try {
@@ -277,9 +275,9 @@ export async function toggleCategoryActive(formData: FormData): Promise<void> {
     );
   } catch (err) {
     console.error("toggleCategoryActive failed:", err);
-    redirect(`${LIST_PATH}?error=unknown&empresa=${companyId}`);
+    redirect(`${LIST_PATH}?error=unknown`);
   }
 
   const flag = isActive ? "deactivated" : "reactivated";
-  redirect(`${LIST_PATH}?${flag}=true&empresa=${companyId}`);
+  redirect(`${LIST_PATH}?${flag}=true`);
 }

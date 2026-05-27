@@ -28,9 +28,8 @@ function CategoryStatusBadge({ status }: { status: CategoryStatus }) {
   const label = status === "active" ? "Ativa" : "Desativada";
   return (
     <span
-      className="inline-block whitespace-nowrap rounded-[var(--radius-sm)] border px-2 py-0.5"
+      className="inline-block whitespace-nowrap rounded-[var(--radius-sm)] border px-2 py-0.5 text-xs"
       style={{
-        fontSize: "var(--text-xs)",
         color: token,
         background: `color-mix(in oklab, ${token} 12%, transparent)`,
         borderColor: `color-mix(in oklab, ${token} 28%, transparent)`,
@@ -51,9 +50,8 @@ function OrigemBadge({ isSystem }: { isSystem: boolean }) {
   const textToken = isSystem ? "var(--sonar-700)" : "var(--color-info)";
   return (
     <span
-      className="inline-block whitespace-nowrap rounded-[var(--radius-sm)] border px-2 py-0.5"
+      className="inline-block whitespace-nowrap rounded-[var(--radius-sm)] border px-2 py-0.5 text-xs"
       style={{
-        fontSize: "var(--text-xs)",
         color: textToken,
         background: `color-mix(in oklab, ${token} 12%, transparent)`,
         borderColor: `color-mix(in oklab, ${token} 28%, transparent)`,
@@ -83,21 +81,20 @@ function SortArrow({ dir }: { dir: SortDir }) {
 }
 
 /** Sortable column header — same behavior as colaboradores: Link that
- *  flips ?sort/?dir (active column toggles asc↔desc), preserving
- *  ?empresa=. Server-side ORDER BY does the work. */
+ *  flips ?sort/?dir (active column toggles asc↔desc). Server-side
+ *  ORDER BY does the work. (Company scope lives in the
+ *  sonar_admin_company cookie, not the URL.) */
 function SortableHeader({
   col,
   label,
   sort,
   dir,
-  empresa,
   align,
 }: {
   col: CategorySortKey;
   label: string;
   sort: CategorySortKey;
   dir: SortDir;
-  empresa?: string;
   align?: "right";
 }) {
   const active = sort === col;
@@ -105,7 +102,6 @@ function SortableHeader({
   const params = new URLSearchParams();
   params.set("sort", col);
   params.set("dir", nextDir);
-  if (empresa) params.set("empresa", empresa);
 
   // <Link> (not a button) so the hover matches colaboradores exactly —
   // an anchor gives the pointer cursor + the same hover:text shift.
@@ -144,10 +140,7 @@ function RowActions({
     : "Reativar esta categoria? Ela volta a aparecer ao criar novas pesquisas.";
 
   return (
-    <div
-      className="flex items-center justify-end gap-2"
-      style={{ fontSize: "var(--text-xs)" }}
-    >
+    <div className="flex items-center justify-end gap-2 text-xs">
       <button
         type="button"
         onClick={() => onEdit(row)}
@@ -202,7 +195,6 @@ export function CategoriesList({
   selectedCompany,
   sort,
   dir,
-  empresa,
 }: {
   categories: CategoryRow[];
   companies: { id: string; name: string }[];
@@ -210,7 +202,6 @@ export function CategoriesList({
   selectedCompany: string;
   sort: CategorySortKey;
   dir: SortDir;
-  empresa?: string;
 }) {
   const router = useRouter();
   const [search, setSearch] = useState("");
@@ -236,7 +227,6 @@ export function CategoriesList({
     params.set(flag, "true");
     params.set("sort", sort);
     params.set("dir", dir);
-    if (empresa) params.set("empresa", empresa);
     router.replace(`${LIST_PATH}?${params.toString()}`, { scroll: false });
   }
 
@@ -247,12 +237,12 @@ export function CategoriesList({
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-col gap-1">
           <h1
-            className="font-extrabold text-text-primary"
-            style={{ fontSize: "var(--text-2xl)", letterSpacing: "-0.02em" }}
+            className="text-2xl font-extrabold text-text-primary"
+            style={{ letterSpacing: "-0.02em" }}
           >
             Categorias de Avaliadores
           </h1>
-          <p className="text-text-secondary" style={{ fontSize: "var(--text-sm)" }}>
+          <p className="text-sm text-text-secondary">
             Defina os papéis de quem avalia (pares, líderes, gestores, ou
             categorias personalizadas).
           </p>
@@ -260,9 +250,8 @@ export function CategoriesList({
         <button
           type="button"
           onClick={() => setModal({ mode: "create" })}
-          className="rounded-[var(--radius-md)] bg-sonar-500 px-4 py-2 font-medium text-text-on-accent hover:bg-sonar-700"
+          className="rounded-[var(--radius-md)] bg-sonar-500 px-4 py-2 text-sm font-medium text-text-on-accent hover:bg-sonar-700"
           style={{
-            fontSize: "var(--text-sm)",
             transition:
               "background-color var(--duration-fast) var(--ease-out-water)",
           }}
@@ -284,16 +273,12 @@ export function CategoriesList({
           placeholder="Buscar por nome ou identificador..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="w-full max-w-xs rounded-[var(--radius-md)] border border-border-default bg-surface-card text-text-primary"
+          className="w-full max-w-xs rounded-[var(--radius-md)] border border-border-default bg-surface-card text-sm text-text-primary"
           style={{
-            fontSize: "var(--text-sm)",
             padding: "var(--input-py) var(--input-px)",
           }}
         />
-        <label
-          className="flex cursor-pointer items-center gap-2 text-text-secondary"
-          style={{ fontSize: "var(--text-sm)" }}
-        >
+        <label className="flex cursor-pointer items-center gap-2 text-sm text-text-secondary">
           <input
             type="checkbox"
             checked={showInactive}
@@ -305,10 +290,7 @@ export function CategoriesList({
       </div>
 
       {filtered.length === 0 ? (
-        <p
-          className="rounded-[var(--radius-lg)] border border-border-subtle bg-surface-card px-6 py-10 text-center text-text-secondary"
-          style={{ fontSize: "var(--text-sm)" }}
-        >
+        <p className="rounded-[var(--radius-lg)] border border-border-subtle bg-surface-card px-6 py-10 text-center text-sm text-text-secondary">
           {categories.length === 0
             ? "Nenhuma categoria. Clique em “Nova Categoria” para começar."
             : "Nenhuma categoria corresponde aos filtros."}
@@ -317,15 +299,12 @@ export function CategoriesList({
         <div className="rounded-[var(--radius-lg)] border border-border-subtle">
           <table className="w-full border-collapse text-left">
             <thead>
-              <tr
-                className="border-b border-border-subtle bg-surface-shallow text-text-secondary"
-                style={{ fontSize: "var(--text-xs)" }}
-              >
-                <SortableHeader col="displayName" label="Nome" sort={sort} dir={dir} empresa={empresa} />
-                <SortableHeader col="slug" label="Identificador" sort={sort} dir={dir} empresa={empresa} />
-                <SortableHeader col="hierarchyLevel" label="Nível" sort={sort} dir={dir} empresa={empresa} align="right" />
+              <tr className="border-b border-border-subtle bg-surface-shallow text-xs text-text-secondary">
+                <SortableHeader col="displayName" label="Nome" sort={sort} dir={dir}/>
+                <SortableHeader col="slug" label="Identificador" sort={sort} dir={dir}/>
+                <SortableHeader col="hierarchyLevel" label="Nível" sort={sort} dir={dir}align="right" />
                 <th className="px-4 py-3 font-medium">Origem</th>
-                <SortableHeader col="status" label="Status" sort={sort} dir={dir} empresa={empresa} />
+                <SortableHeader col="status" label="Status" sort={sort} dir={dir}/>
                 <th className="px-4 py-3 text-right font-medium">Ações</th>
               </tr>
             </thead>
@@ -333,8 +312,7 @@ export function CategoriesList({
               {filtered.map((c) => (
                 <tr
                   key={c.id}
-                  className="border-b border-border-subtle last:border-0"
-                  style={{ fontSize: "var(--text-sm)" }}
+                  className="border-b border-border-subtle text-sm last:border-0"
                 >
                   <td
                     className="px-4 py-3 text-text-primary"
@@ -343,8 +321,7 @@ export function CategoriesList({
                     {truncateWithEllipsis(c.displayName)}
                   </td>
                   <td
-                    className="px-4 py-3 text-text-tertiary"
-                    style={{ fontFamily: "var(--font-mono)", fontSize: "var(--text-xs)" }}
+                    className="px-4 py-3 font-mono text-xs text-text-tertiary"
                     title={c.slug}
                   >
                     {truncateWithEllipsis(c.slug)}

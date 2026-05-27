@@ -47,9 +47,8 @@ export function ToggleActiveButton({
       <input type="hidden" name="id" value={memberId} />
       <button
         type="submit"
-        className="rounded-[var(--radius-sm)] border px-2 py-1"
+        className="rounded-[var(--radius-sm)] border px-2 py-1 text-xs"
         style={{
-          fontSize: "var(--text-xs)",
           color: token,
           borderColor: `color-mix(in oklab, ${token} 35%, transparent)`,
           background: `color-mix(in oklab, ${token} 10%, transparent)`,

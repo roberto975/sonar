@@ -168,7 +168,6 @@ export function AdminNav({
   // across rerenders, which left the sonar bar stuck on the previously
   // active item. Same keys in both objects → clean toggle.
   const baseStyle: React.CSSProperties = {
-    fontSize: "var(--text-sm)",
     borderLeftWidth: "3px",
     borderLeftStyle: "solid",
     borderLeftColor: "transparent",
@@ -220,8 +219,8 @@ export function AdminNav({
             title={collapsible ? item.label : undefined}
             className={
               active
-                ? "flex items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-2 font-medium text-sonar-700"
-                : "flex items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-2 text-text-secondary hover:bg-neutral-100 hover:text-text-primary"
+                ? "flex items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-2 text-sm font-medium text-sonar-700"
+                : "flex items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-2 text-sm text-text-secondary hover:bg-neutral-100 hover:text-text-primary"
             }
             style={active ? activeStyle : baseStyle}
           >
