@@ -138,6 +138,7 @@ export async function listMembers(
         createdByEmail: creator.email,
       })
       .from(users)
+      .leftJoin(creator, eq(users.createdBy, creator.id))
       // No role filter: admins + members both belong to the company.
       // super_admin (company_id NULL) is excluded by the company scope.
       .where(eq(users.companyId, companyId))
