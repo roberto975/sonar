@@ -9,7 +9,7 @@ import { getCompanyContext } from "@/lib/auth/context";
  * Exists so admin/super_admin have a real landing page: the top-bar
  * brand links here, the proxy promotes admins off bare /dashboard
  * here, and RootPage routes them here. The real content — the
- * Funcionários / Perguntas / Templates CRUDs — lands in Entregável 3
+ * Colaboradores / Perguntas / Templates CRUDs — lands in Entregável 3
  * (see docs/ROADMAP.md). Until then this is an honest "under
  * construction" surface, not a 404.
  *
@@ -48,7 +48,7 @@ export default async function AdminHomePage() {
         </h2>
         <ul className="mt-4 flex flex-col gap-3">
           {[
-            { label: "Funcionários", href: "/admin/colaboradores" },
+            { label: "Colaboradores", href: "/admin/colaboradores" },
             { label: "Perguntas e seções" },
             { label: "Templates" },
           ].map(({ label, href }) => (

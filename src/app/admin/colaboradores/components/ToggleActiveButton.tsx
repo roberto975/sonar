@@ -32,8 +32,8 @@ export function ToggleActiveButton({
 
   const label = isActive ? "Desativar" : "Reativar";
   const confirmMessage = isActive
-    ? "Tem certeza que deseja desativar este funcionário? Ele perderá acesso ao sistema."
-    : "Tem certeza que deseja reativar este funcionário? Ele voltará a ter acesso. Esta ação pode ser bloqueada se a empresa atingiu o limite contratado.";
+    ? "Tem certeza que deseja desativar este colaborador? Ele perderá acesso ao sistema."
+    : "Tem certeza que deseja reativar este colaborador? Ele voltará a ter acesso. Esta ação pode ser bloqueada se a empresa atingiu o limite contratado.";
 
   const token = isActive ? "var(--color-danger)" : "var(--color-success)";
 

@@ -20,7 +20,7 @@ import { getCompanyName, type MemberActionResult } from "./queries";
 const LIST_PATH = "/admin/colaboradores";
 
 /**
- * Funcionários — mutations only. File-level "use server": every
+ * Colaboradores — mutations only. File-level "use server": every
  * export here is a server action, so client forms importing these
  * get client-safe references, NOT this module's server-only deps.
  * Read helpers + shared types live in queries.ts (see the header
@@ -43,7 +43,7 @@ const LIST_PATH = "/admin/colaboradores";
 async function requireManager(): Promise<CompanyContext> {
   const ctx = await getCompanyContext();
   if (ctx.role === "member") {
-    throw new Error("forbidden: member cannot manage funcionários");
+    throw new Error("forbidden: member cannot manage colaboradores");
   }
   return ctx;
 }
@@ -80,13 +80,13 @@ function mapDbError(err: unknown): string {
   const message = `${e.message ?? ""} ${e.cause?.message ?? ""}`;
 
   if (code === "23505" && constraint === "users_email_unique") {
-    return "Já existe funcionário com esse e-mail.";
+    return "Já existe colaborador com esse e-mail.";
   }
   if (code === "P0001" && message.includes("company_max_users_exceeded")) {
-    return "Empresa atingiu o limite de funcionários ativos contratados. Desative funcionários inativos antes de adicionar novos.";
+    return "Empresa atingiu o limite de colaboradores ativos contratados. Desative colaboradores inativos antes de adicionar novos.";
   }
-  console.error("funcionários action — unexpected DB error:", err);
-  return "Erro ao salvar funcionário. Tente novamente em alguns instantes.";
+  console.error("colaboradores action — unexpected DB error:", err);
+  return "Erro ao salvar colaborador. Tente novamente em alguns instantes.";
 }
 
 /** True iff `err` is the M0001 max_users trigger raising. Mirrors
@@ -285,7 +285,7 @@ export async function updateMember(
 
   const id = formData.get("id");
   if (typeof id !== "string" || id.length === 0) {
-    return { ok: false, error: "Funcionário inválido." };
+    return { ok: false, error: "Colaborador inválido." };
   }
 
   const parsed = UpdateMemberSchema.safeParse({
@@ -316,7 +316,7 @@ export async function updateMember(
     if (!updated[0]) {
       // Zero rows = target outside the caller's RLS scope (or gone).
       // For admin, RLS made the UPDATE a no-op on a foreign company.
-      return { ok: false, error: "Funcionário não encontrado." };
+      return { ok: false, error: "Colaborador não encontrado." };
     }
   } catch (err) {
     return { ok: false, error: mapDbError(err) };

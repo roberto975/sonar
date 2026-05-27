@@ -24,12 +24,12 @@ const STYLES: Record<
     label: "Pendente onboarding",
     token: "var(--text-tertiary)",
     title:
-      "Aguardando o funcionário concluir o onboarding. Use 'Reenviar onboarding' se ele não recebeu o e-mail.",
+      "Aguardando o colaborador concluir o onboarding. Use 'Reenviar onboarding' se ele não recebeu o e-mail.",
   },
   inactive: {
     label: "Inativo",
     token: "var(--color-warning)",
-    title: "Funcionário desativado. Não conta para o limite de usuários.",
+    title: "Colaborador desativado. Não conta para o limite de usuários.",
   },
 };
 

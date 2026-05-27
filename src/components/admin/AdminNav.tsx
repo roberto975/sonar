@@ -193,11 +193,11 @@ export function AdminNav({
 
   const items: NavItem[] = [
     { href: homeHref, label: "Home", icon: <IconHome />, exact: true },
-    // Order mirrors the survey-setup fill sequence: Funcionários →
+    // Order mirrors the survey-setup fill sequence: Colaboradores →
     // Categorias de Avaliadores → Seções → Perguntas → Configs (you
     // define sections before the questions that live in them). Only the
     // screens that exist are listed; future items slot into place.
-    { href: "/admin/colaboradores", label: "Funcionários", icon: <IconUsers /> },
+    { href: "/admin/colaboradores", label: "Colaboradores", icon: <IconUsers /> },
     {
       href: "/admin/evaluator-role-categories",
       label: "Categorias de Avaliadores",

@@ -21,7 +21,7 @@ import { ToggleInativos } from "./ToggleInativos";
 const LIST_PATH = "/admin/colaboradores";
 
 /**
- * Funcionários table (Client Component).
+ * Colaboradores table (Client Component).
  *
  * Receives the full member array for the company in scope; search +
  * active/inactive filtering is in memory (instant at 10–100 per
@@ -243,7 +243,7 @@ export function List({
           className="font-extrabold text-text-primary"
           style={{ fontSize: "var(--text-2xl)", letterSpacing: "-0.02em" }}
         >
-          Funcionários
+          Colaboradores
         </h1>
         <button
           type="button"
@@ -255,7 +255,7 @@ export function List({
               "background-color var(--duration-fast) var(--ease-out-water)",
           }}
         >
-          Cadastrar funcionário
+          Cadastrar colaborador
         </button>
       </div>
 
@@ -276,8 +276,8 @@ export function List({
           style={{ fontSize: "var(--text-sm)" }}
         >
           {members.length === 0
-            ? "Nenhum funcionário cadastrado. Clique em “Cadastrar funcionário” para começar."
-            : "Nenhum funcionário corresponde aos filtros."}
+            ? "Nenhum colaborador cadastrado. Clique em “Cadastrar colaborador” para começar."
+            : "Nenhum colaborador corresponde aos filtros."}
         </p>
       ) : (
         <div className="rounded-[var(--radius-lg)] border border-border-subtle">
@@ -348,7 +348,7 @@ export function List({
         open={modalOpen}
         onClose={() => setModal({ mode: "closed" })}
         title={
-          modal.mode === "edit" ? "Editar funcionário" : "Cadastrar funcionário"
+          modal.mode === "edit" ? "Editar colaborador" : "Cadastrar colaborador"
         }
       >
         {modal.mode === "create" && (

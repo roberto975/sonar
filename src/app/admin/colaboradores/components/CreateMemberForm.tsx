@@ -109,7 +109,7 @@ export function CreateMemberForm({
       />
 
       <p className="text-text-tertiary" style={{ fontSize: "var(--text-xs)" }}>
-        O funcionário receberá um e-mail com link para definir a senha e
+        O colaborador receberá um e-mail com link para definir a senha e
         concluir o onboarding.
       </p>
 
@@ -125,7 +125,7 @@ export function CreateMemberForm({
               "background-color var(--duration-fast) var(--ease-out-water)",
           }}
         >
-          {isPending ? "Cadastrando…" : "Cadastrar funcionário"}
+          {isPending ? "Cadastrando…" : "Cadastrar colaborador"}
         </button>
         <button
           type="button"

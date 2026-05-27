@@ -11,7 +11,7 @@ import {
 import { List } from "./components/List";
 
 /**
- * Funcionários — listing (Gate 3A, read-only).
+ * Colaboradores — listing (Gate 3A, read-only).
  *
  * Auth/policy is already enforced upstream: the proxy keeps members
  * out of /admin/*, and admin/layout.tsx ran getCompanyContext() +
@@ -64,7 +64,7 @@ export default async function ColaboradoresPage({
           className="font-extrabold text-text-primary"
           style={{ fontSize: "var(--text-2xl)", letterSpacing: "-0.02em" }}
         >
-          Funcionários
+          Colaboradores
         </h1>
         <p
           className="mt-4 text-text-secondary"
@@ -99,7 +99,7 @@ export default async function ColaboradoresPage({
       ? (companies.find((c) => c.id === companyId)?.name ?? null)
       : await getCompanyName(ctx, companyId);
 
-  // Thin wrapper: the title row, "Cadastrar funcionário" button,
+  // Thin wrapper: the title row, "Cadastrar colaborador" button,
   // EmpresaFilter, flash, table and the create/edit Modal all live in
   // <List> now (client) — same structure as the categorias screen, so
   // the create/edit modals can share state with the row actions.

@@ -22,15 +22,15 @@ const FLASH: Record<string, { type: "success" | "error"; message: string }> =
   {
     "created=true": {
       type: "success",
-      message: "Funcionário cadastrado com sucesso. Onboarding pendente.",
+      message: "Colaborador cadastrado com sucesso. Onboarding pendente.",
     },
     "updated=true": {
       type: "success",
-      message: "Funcionário atualizado com sucesso.",
+      message: "Colaborador atualizado com sucesso.",
     },
     "toggled=true": {
       type: "success",
-      message: "Status do funcionário atualizado.",
+      message: "Status do colaborador atualizado.",
     },
     "resent=true": {
       type: "success",
@@ -39,16 +39,16 @@ const FLASH: Record<string, { type: "success" | "error"; message: string }> =
     "error=max_users": {
       type: "error",
       message:
-        "Empresa atingiu o limite de funcionários ativos contratados. Desative funcionários antes de ativar este.",
+        "Empresa atingiu o limite de colaboradores ativos contratados. Desative colaboradores antes de ativar este.",
     },
     "error=not_found": {
       type: "error",
-      message: "Funcionário não encontrado ou sem permissão.",
+      message: "Colaborador não encontrado ou sem permissão.",
     },
     "error=pending_onboarding": {
       type: "error",
       message:
-        "Funcionário ainda não completou o onboarding. Use 'Reenviar onboarding' quando disponível.",
+        "Colaborador ainda não completou o onboarding. Use 'Reenviar onboarding' quando disponível.",
     },
     "error=unknown": {
       type: "error",
@@ -63,12 +63,12 @@ const FLASH: Record<string, { type: "success" | "error"; message: string }> =
     "error=already_onboarded": {
       type: "error",
       message:
-        "Funcionário já completou o onboarding. Não é possível reenviar.",
+        "Colaborador já completou o onboarding. Não é possível reenviar.",
     },
     "error=user_inactive": {
       type: "error",
       message:
-        "Funcionário está desativado. Reative antes de reenviar o onboarding.",
+        "Colaborador está desativado. Reative antes de reenviar o onboarding.",
     },
   };
 

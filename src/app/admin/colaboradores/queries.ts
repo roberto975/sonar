@@ -6,7 +6,7 @@ import { companies, users } from "@/db/schema";
 import type { CompanyContext } from "@/lib/auth/context";
 
 /**
- * Funcionários — read helpers + shared types.
+ * Colaboradores — read helpers + shared types.
  *
  * Deliberately SEPARATE from actions.ts. actions.ts is a pure
  * "use server" module (every export is a server action) so client
