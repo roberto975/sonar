@@ -10,8 +10,8 @@ Leia este arquivo inteiro antes de propor qualquer coisa. Ele define filosofia, 
 
 ### O problema
 Empresas que querem rodar avaliações 360 esbarram em duas opções ruins:
-1. Construir internamente — funcionários (com razão) não confiam no anonimato porque a empresa é parte interessada e tem acesso à infra.
-2. Contratar SaaS — Spidergap (~R$ 19k/ano), Impulseup (R$ 25k/ano com piso de 100 funcionários), Totvs (não suporta anonimato real). Caro, rígido, ou inadequado.
+1. Construir internamente — colaboradores (com razão) não confiam no anonimato porque a empresa é parte interessada e tem acesso à infra.
+2. Contratar SaaS — Spidergap (~R$ 19k/ano), Impulseup (R$ 25k/ano com piso de 100 colaboradores), Totvs (não suporta anonimato real). Caro, rígido, ou inadequado.
 
 ### A solução
 Sonar é uma plataforma desenvolvida pela **Serraggio Consultoria e Serviços Ltda** (minha empresa), que atende empresas como **operadora de dados terceira**. O modelo de negócio cria a separação que torna o anonimato genuíno: a Serraggio é contratada pela empresa-cliente sob contrato com cláusula penal anticorrupção que pune financeiramente qualquer pedido de quebra de anonimato.
@@ -19,7 +19,7 @@ Sonar é uma plataforma desenvolvida pela **Serraggio Consultoria e Serviços Lt
 **Multi-tenant desde V1**: uma instância do Sonar hospeda múltiplas empresas simultaneamente, com isolamento absoluto entre elas (helper `getCompanyContext()` + RLS no Postgres — ver `ANONYMITY.md` §3.8). A Jobin (cliente atual via contrato de PJ que mantenho com eles) é o primeiro cliente; novas empresas onboardam sem deploy adicional.
 
 ### Por que open source
-Anonimato técnico absoluto não existe quando uma única entidade controla a infra. O que existe é **anonimato auditável**: qualquer cético — funcionário, cliente, jornalista — pode clonar o repositório, ler o schema, conferir os endpoints e validar que o sistema é honesto. Isso é mais forte do que qualquer promessa de fornecedor pago. Concorrentes não te mostram o código.
+Anonimato técnico absoluto não existe quando uma única entidade controla a infra. O que existe é **anonimato auditável**: qualquer cético — colaborador, cliente, jornalista — pode clonar o repositório, ler o schema, conferir os endpoints e validar que o sistema é honesto. Isso é mais forte do que qualquer promessa de fornecedor pago. Concorrentes não te mostram o código.
 
 ### Metáfora da marca
 Pulsos no escuro, ecos lúcidos. O sonar emite um sinal e ouve os ecos sem nunca expor a fonte — exatamente o que o produto faz com feedback 360.
@@ -221,7 +221,7 @@ Incidentes anteriores:
 - Cada commit deve passar lint + typecheck. Sem WIP no main.
 
 ### Legibilidade — código será auditado publicamente
-Este projeto é open source. O código será lido por funcionários céticos, clientes, jornalistas, devs avaliando a qualidade. Legibilidade é **feature**, não preferência.
+Este projeto é open source. O código será lido por colaboradores céticos, clientes, jornalistas, devs avaliando a qualidade. Legibilidade é **feature**, não preferência.
 
 - **Funções curtas**: idealmente <50 linhas, raramente >80. Se passar disso, refatora.
 - **Nomes descritivos**: variáveis e funções explicam o que são (`evaluatorRole`, não `role`; `pendingSubmissions`, não `data`; `shuffleAndPersist`, não `process`). Sem abreviações ambíguas.

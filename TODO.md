@@ -215,7 +215,7 @@ a razão. Fix acoplado à criação da tela em Gate B. NÃO mexer agora
 (não é blocker do commit do Gate A — o pipeline de e-mail funciona;
 só o landing falha, e a tela ainda não existe).
 
-### Bulk actions na listagem de funcionários (pós-launch)
+### Bulk actions na listagem de colaboradores (pós-launch)
 
 Atualmente single actions (1 user por vez via botões inline).
 Considerar bulk actions (checkbox por linha + ações em massa) se
@@ -301,14 +301,14 @@ revisão humana do SQL. Aceito como cobertura parcial honesta
 Sprint 4 introduzir framework de teste com conexão privilegiada
 isolada do db:check de produção (ex.: teste E2E separado).
 
-### Funcionários CRUD — melhorias deferidas (Sprint 4+)
+### Colaboradores CRUD — melhorias deferidas (Sprint 4+)
 
 Levantadas no Gate 3A do Entregável 3, nenhuma bloqueia o MVP:
 
 - **Índice em `users.company_id`.** `listMembers` filtra por
   `company_id` (sempre, explícito p/ super_admin). Sem índice hoje;
   volume V1 é trivial, mas adicionar índice quando o número de
-  funcionários por empresa crescer. Migration simples quando
+  colaboradores por empresa crescer. Migration simples quando
   justificar.
 - **Persistir empresa selecionada do super_admin via cookie.** Hoje
   o default do filtro é "primeira empresa por nome", que muda
@@ -522,7 +522,7 @@ impeça edição/exclusão de logs por mim) e documentar o acesso em
 
 Ação pendente nesta sprint ou na Sprint 2 antes do primeiro deploy
 produtivo. Até lá, `console.log` é aceitável (escopo: dev local +
-preview deploys; nenhum dado real de funcionário em produção ainda).
+preview deploys; nenhum dado real de colaborador em produção ainda).
 
 ### Configurar vitest + testes iniciais
 
@@ -574,7 +574,7 @@ Mudanças aplicadas:
 
 Trade-off honesto: revogação não é instantânea — user desativado
 mantém token válido até `maxAge` (1h) expirar. Mitigação aceita pelo
-threat model atual (funcionários, não público geral). Ver entrada
+threat model atual (colaboradores, não público geral). Ver entrada
 seguinte ("Migrar pra database session...") sobre quando reverter.
 
 ### Migrar pra database session quando Auth.js v5 stable sair

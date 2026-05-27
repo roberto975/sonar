@@ -2,7 +2,7 @@
 
 > Este documento descreve, em linguagem clara, como o Sonar trata anonimato: o que garantimos, como garantimos, e — **importante** — o que não conseguimos garantir.
 >
-> Se você é um funcionário convidado a participar de uma avaliação no Sonar, leia esta página antes de responder. Se você é um administrador implantando o Sonar na sua empresa, leia esta página antes de comunicar a política aos seus funcionários.
+> Se você é um colaborador convidado a participar de uma avaliação no Sonar, leia esta página antes de responder. Se você é um administrador implantando o Sonar na sua empresa, leia esta página antes de comunicar a política aos seus colaboradores.
 
 ---
 
@@ -322,7 +322,7 @@ Implementação cliente: `src/auth.ts` substitui o `DrizzleAdapter` padrão por 
 Consequências pra esta seção:
 - `find_session_user` **continua criada e versionada** no banco (M0009 não é removida) e o adapter override em `src/auth.ts` **continua no código**. Os dois ficam dormentes — esperam o dia em que o flip de `"jwt"` → `"database"` no `session` config seja tudo que precisa pra ativá-los.
 - A "segunda porta `SECURITY DEFINER`" descrita acima é **infraestrutura pronta**, não código morto. Auditor que veja ela hoje, sem chamada associada, deve ler esta nota e o `TODO.md` (entradas "Plano B para Credentials + database session" + "Migrar pra database session quando Auth.js v5 stable sair").
-- Trade-off honesto: enquanto estivermos em JWT, **revogação não é instantânea**. Um user desativado mantém token válido até o `maxAge` (1h) expirar. Mitigação aceita pelo modelo de ameaça atual (funcionários, não público geral); um ataque de "user demitido continua entrando" tem janela de no máximo 1h. Em produção real, monitorar se 1h é tolerável conforme tráfego — se não for, reduzir `maxAge` ou implementar lista de revogação custom no JWT callback.
+- Trade-off honesto: enquanto estivermos em JWT, **revogação não é instantânea**. Um user desativado mantém token válido até o `maxAge` (1h) expirar. Mitigação aceita pelo modelo de ameaça atual (colaboradores, não público geral); um ataque de "user demitido continua entrando" tem janela de no máximo 1h. Em produção real, monitorar se 1h é tolerável conforme tráfego — se não for, reduzir `maxAge` ou implementar lista de revogação custom no JWT callback.
 
 **Ativação de conta via token: terceira porta `SECURITY DEFINER`**
 
@@ -411,7 +411,7 @@ Resultado: `responses` recebe N respostas embaralhadas e já agregadas conforme 
 **Mitigação 1 — Logs externos.** Toda query a `pending_submissions` (do app, do worker, **e** ad-hoc por operador) é registrada em serviço externo (Better Stack ou Axiom — decisão pendente; ver `CLAUDE.md` §6). Log captura: timestamp wall-clock, role/usuário do banco que fez a query, query SQL exata, count de rows afetadas/retornadas. Logs externos:
 
 - **Não podem ser editados pelo atacante.** Conta separada da conta principal Serraggio; permissões mínimas (Roberto não pode deletar logs).
-- **Auditáveis pelo cliente.** Serraggio publica acesso read-only pra funcionários da empresa-cliente que pedirem (Jobin pode auditar tudo).
+- **Auditáveis pelo cliente.** Serraggio publica acesso read-only pra colaboradores da empresa-cliente que pedirem (Jobin pode auditar tudo).
 - **Retention mínimo 90 dias.**
 
 **Mitigação 2 — Cláusula penal contratual.** Serraggio Consultoria e Serviços Ltda assina contrato com cada empresa cliente com **cláusula penal anti-corrupção**. Caso seja provado (via logs externos) que houve tentativa de quebra de anonimato, a empresa-cliente pode acionar Serraggio pelo valor acordado em contrato. A cláusula cria **custo concreto** pra quebra. Combinada com logs externos imutáveis, o ataque vira detectável **e** caro — não é só "confia em mim".
