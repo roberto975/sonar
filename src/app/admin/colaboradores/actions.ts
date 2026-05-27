@@ -17,10 +17,10 @@ import {
 import { CreateMemberSchema, UpdateMemberSchema } from "./schema";
 import { getCompanyName, type MemberActionResult } from "./queries";
 
-const LIST_PATH = "/admin/funcionarios";
+const LIST_PATH = "/admin/colaboradores";
 
 /**
- * Funcionários — mutations only. File-level "use server": every
+ * Colaboradores — mutations only. File-level "use server": every
  * export here is a server action, so client forms importing these
  * get client-safe references, NOT this module's server-only deps.
  * Read helpers + shared types live in queries.ts (see the header
@@ -43,7 +43,7 @@ const LIST_PATH = "/admin/funcionarios";
 async function requireManager(): Promise<CompanyContext> {
   const ctx = await getCompanyContext();
   if (ctx.role === "member") {
-    throw new Error("forbidden: member cannot manage funcionários");
+    throw new Error("forbidden: member cannot manage colaboradores");
   }
   return ctx;
 }
@@ -80,13 +80,13 @@ function mapDbError(err: unknown): string {
   const message = `${e.message ?? ""} ${e.cause?.message ?? ""}`;
 
   if (code === "23505" && constraint === "users_email_unique") {
-    return "Já existe funcionário com esse e-mail.";
+    return "Já existe colaborador com esse e-mail.";
   }
   if (code === "P0001" && message.includes("company_max_users_exceeded")) {
-    return "Empresa atingiu o limite de funcionários ativos contratados. Desative funcionários inativos antes de adicionar novos.";
+    return "Empresa atingiu o limite de colaboradores ativos contratados. Desative colaboradores inativos antes de adicionar novos.";
   }
-  console.error("funcionários action — unexpected DB error:", err);
-  return "Erro ao salvar funcionário. Tente novamente em alguns instantes.";
+  console.error("colaboradores action — unexpected DB error:", err);
+  return "Erro ao salvar colaborador. Tente novamente em alguns instantes.";
 }
 
 /** True iff `err` is the M0001 max_users trigger raising. Mirrors
@@ -285,7 +285,7 @@ export async function updateMember(
 
   const id = formData.get("id");
   if (typeof id !== "string" || id.length === 0) {
-    return { ok: false, error: "Funcionário inválido." };
+    return { ok: false, error: "Colaborador inválido." };
   }
 
   const parsed = UpdateMemberSchema.safeParse({
@@ -316,7 +316,7 @@ export async function updateMember(
     if (!updated[0]) {
       // Zero rows = target outside the caller's RLS scope (or gone).
       // For admin, RLS made the UPDATE a no-op on a foreign company.
-      return { ok: false, error: "Funcionário não encontrado." };
+      return { ok: false, error: "Colaborador não encontrado." };
     }
   } catch (err) {
     return { ok: false, error: mapDbError(err) };
@@ -332,8 +332,8 @@ export async function updateMember(
  * Toggle is_active. Used as a plain `<form action={…}>` (no
  * useActionState) — its return value would be discarded — so it
  * ALWAYS redirects and surfaces the outcome via the flash
- * querystring, preserving &empresa= for super_admin scope. companyId
- * comes from the DB row, never the form.
+ * querystring. Company scope lives in the sonar_admin_company cookie
+ * (HttpOnly), so the redirect URL no longer carries it.
  *
  * Deactivation never trips the cap. Reactivation (false→true) does —
  * the M0001 trigger raises, mapped to ?error=max_users. A pending
@@ -346,11 +346,10 @@ export async function toggleMemberActive(
   formData: FormData,
 ): Promise<void> {
   const ctx = await requireManager();
-  const scopeFallback = ctx.companyId ?? "";
 
   const id = formData.get("id");
   if (typeof id !== "string" || id.length === 0) {
-    redirect(`/admin/funcionarios?error=not_found&empresa=${scopeFallback}`);
+    redirect(`/admin/colaboradores?error=not_found`);
   }
 
   const found = await withTenant(ctx, (tx) =>
@@ -358,7 +357,6 @@ export async function toggleMemberActive(
       .select({
         isActive: users.isActive,
         onboardingCompleted: users.onboardingCompleted,
-        companyId: users.companyId,
       })
       .from(users)
       .where(and(eq(users.id, id), manageableRoleCondition(ctx)))
@@ -366,14 +364,11 @@ export async function toggleMemberActive(
   );
   const member = found[0];
   if (!member) {
-    redirect(`/admin/funcionarios?error=not_found&empresa=${scopeFallback}`);
+    redirect(`/admin/colaboradores?error=not_found`);
   }
 
-  const companyId = member.companyId ?? "";
   if (!member.onboardingCompleted) {
-    redirect(
-      `/admin/funcionarios?error=pending_onboarding&empresa=${companyId}`,
-    );
+    redirect(`/admin/colaboradores?error=pending_onboarding`);
   }
 
   let outcome: "ok" | "max_users" | "unknown" = "ok";
@@ -394,12 +389,12 @@ export async function toggleMemberActive(
   // Outside the try: redirect throws NEXT_REDIRECT and must not be
   // caught. No revalidatePath — see createMember.
   if (outcome === "max_users") {
-    redirect(`/admin/funcionarios?error=max_users&empresa=${companyId}`);
+    redirect(`/admin/colaboradores?error=max_users`);
   }
   if (outcome === "unknown") {
-    redirect(`/admin/funcionarios?error=unknown&empresa=${companyId}`);
+    redirect(`/admin/colaboradores?error=unknown`);
   }
-  redirect(`/admin/funcionarios?toggled=true&empresa=${companyId}`);
+  redirect(`/admin/colaboradores?toggled=true`);
 }
 
 /**
@@ -408,8 +403,9 @@ export async function toggleMemberActive(
  * flash querystring (unlike createMember, where e-mail failure is
  * hidden: a manual resend is an explicit operator action, so its
  * result must be visible). Field name `id` (consistent with the
- * toggle/edit forms). companyId for &empresa= comes from the DB row,
- * never the form.
+ * toggle/edit forms). companyId still comes from the DB row (the
+ * e-mail pipeline needs the company name); it just isn't echoed back
+ * to the URL — the sonar_admin_company cookie carries scope.
  *
  * Server-side defense in depth even though the button only renders
  * for pending members: the row could be stale (member onboarded
@@ -421,11 +417,10 @@ export async function resendOnboardingAction(
   formData: FormData,
 ): Promise<void> {
   const ctx = await requireManager();
-  const scopeFallback = ctx.companyId ?? "";
 
   const id = formData.get("id");
   if (typeof id !== "string" || id.length === 0) {
-    redirect(`/admin/funcionarios?error=not_found&empresa=${scopeFallback}`);
+    redirect(`/admin/colaboradores?error=not_found`);
   }
 
   const found = await withTenant(ctx, (tx) =>
@@ -443,17 +438,15 @@ export async function resendOnboardingAction(
   );
   const member = found[0];
   if (!member) {
-    redirect(`/admin/funcionarios?error=not_found&empresa=${scopeFallback}`);
+    redirect(`/admin/colaboradores?error=not_found`);
   }
 
   const companyId = member.companyId ?? "";
   if (member.onboardingCompleted) {
-    redirect(
-      `/admin/funcionarios?error=already_onboarded&empresa=${companyId}`,
-    );
+    redirect(`/admin/colaboradores?error=already_onboarded`);
   }
   if (!member.isActive) {
-    redirect(`/admin/funcionarios?error=user_inactive&empresa=${companyId}`);
+    redirect(`/admin/colaboradores?error=user_inactive`);
   }
 
   const companyName = (await getCompanyName(ctx, companyId)) ?? "";
@@ -468,7 +461,7 @@ export async function resendOnboardingAction(
     });
   } catch (err) {
     console.error("[resendOnboarding] pipeline error:", err);
-    redirect(`/admin/funcionarios?error=unknown&empresa=${companyId}`);
+    redirect(`/admin/colaboradores?error=unknown`);
   }
 
   if (!result.ok) {
@@ -477,8 +470,8 @@ export async function resendOnboardingAction(
     );
     const flag =
       result.reason === "email_failed" ? "email_failed" : "unknown";
-    redirect(`/admin/funcionarios?error=${flag}&empresa=${companyId}`);
+    redirect(`/admin/colaboradores?error=${flag}`);
   }
 
-  redirect(`/admin/funcionarios?resent=true&empresa=${companyId}`);
+  redirect(`/admin/colaboradores?resent=true`);
 }

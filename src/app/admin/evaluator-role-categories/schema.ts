@@ -3,7 +3,7 @@ import { z } from "zod";
 /**
  * Validation schemas for the Categorias de Avaliadores CRUD.
  *
- * Server-side (the actions import these). Mirrors the funcionarios
+ * Server-side (the actions import these). Mirrors the colaboradores
  * schema discipline. Field rules follow the DB constraints (M0014,
  * src/db/schema/evaluator_role_categories.ts):
  *   - slug: persisted into responses.evaluator_role (Etapa C), so it

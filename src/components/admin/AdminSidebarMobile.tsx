@@ -72,8 +72,7 @@ export function AdminSidebarMobile({ homeHref }: { homeHref: string }) {
         onClick={() => setOpen(true)}
         aria-label="Abrir navegação"
         aria-expanded={open}
-        className="inline-flex items-center gap-2 rounded-[var(--radius-md)] border border-border-default bg-surface-card px-3 py-2 text-text-secondary transition-colors hover:text-text-primary"
-        style={{ fontSize: "var(--text-sm)" }}
+        className="inline-flex items-center gap-2 rounded-[var(--radius-md)] border border-border-default bg-surface-card px-3 py-2 text-sm text-text-secondary transition-colors hover:text-text-primary"
       >
         <IconMenu />
         Menu

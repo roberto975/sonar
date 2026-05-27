@@ -2,13 +2,12 @@
 
 import { useState, useTransition } from "react";
 
-import { updateMember } from "../actions";
+import { createMember } from "../actions";
 
 const INPUT_CLASS =
-  "w-full rounded-md border border-border-strong bg-surface-card text-text-primary focus:border-sonar-500 focus:outline-none focus:shadow-[0_0_0_3px_color-mix(in_oklab,var(--sonar-500)_18%,transparent)]";
+  "w-full rounded-md border border-border-strong bg-surface-card text-base text-text-primary focus:border-sonar-500 focus:outline-none focus:shadow-[0_0_0_3px_color-mix(in_oklab,var(--sonar-500)_18%,transparent)]";
 
 const INPUT_STYLE: React.CSSProperties = {
-  fontSize: "var(--text-base)",
   paddingTop: "var(--input-py)",
   paddingBottom: "var(--input-py)",
   paddingLeft: "var(--input-px)",
@@ -18,23 +17,26 @@ const INPUT_STYLE: React.CSSProperties = {
 };
 
 /**
- * Edit form (name/email only), rendered inside the shared <Modal>
- * (COMMIT 4). Same client form-action pattern as CreateMemberForm:
- * reads updateMember's ActionResult, bubbles success up (parent closes
- * + flashes), paints inline errors on failure. Hidden `id` matches the
- * field updateMember reads; `defaultValue` pre-fills from the row the
- * list already has — no separate fetch needed.
+ * Create form, rendered inside the shared <Modal> (COMMIT 4 — same
+ * pattern as categorias). Token-driven styling unchanged. Submits via
+ * a client form-action that reads createMember's ActionResult: on
+ * success it bubbles up (the parent closes the modal + flashes); on
+ * failure it paints inline errors and keeps the modal open. The
+ * action no longer redirects — a redirect can't close a client-state
+ * modal.
+ *
+ * Field names match actions.ts: name, email, companyId. For admin,
+ * createMember ignores the hidden companyId and uses the session; it
+ * is rendered anyway so super_admin's selected company travels along.
  */
-export function EditMemberForm({
-  id,
-  defaultName,
-  defaultEmail,
+export function CreateMemberForm({
+  companyId,
+  companyName,
   onCancel,
   onSuccess,
 }: {
-  id: string;
-  defaultName: string;
-  defaultEmail: string;
+  companyId: string;
+  companyName: string | null;
   onCancel: () => void;
   onSuccess: () => void;
 }) {
@@ -46,7 +48,7 @@ export function EditMemberForm({
     setError(null);
     setFieldErrors({});
     startTransition(async () => {
-      const result = await updateMember(formData);
+      const result = await createMember(formData);
       if (result.ok) {
         onSuccess();
       } else {
@@ -58,19 +60,24 @@ export function EditMemberForm({
 
   return (
     <form action={handleSubmit} className="flex flex-col gap-5">
-      <input type="hidden" name="id" value={id} />
+      <input type="hidden" name="companyId" value={companyId} />
+
+      {companyName && (
+        <p className="text-sm text-text-secondary">
+          Empresa: <strong className="text-text-primary">{companyName}</strong>
+        </p>
+      )}
 
       {error && (
         <div
           role="alert"
-          className="rounded-md border px-4 py-3"
+          className="rounded-md border px-4 py-3 text-sm"
           style={{
             background:
               "color-mix(in oklab, var(--color-danger) 14%, transparent)",
             borderColor:
               "color-mix(in oklab, var(--color-danger) 30%, transparent)",
             color: "var(--color-danger)",
-            fontSize: "var(--text-sm)",
           }}
         >
           {error}
@@ -83,7 +90,6 @@ export function EditMemberForm({
         type="text"
         autoComplete="name"
         maxLength={255}
-        defaultValue={defaultName}
         disabled={isPending}
         error={fieldErrors.name}
       />
@@ -93,10 +99,14 @@ export function EditMemberForm({
         type="email"
         autoComplete="email"
         maxLength={320}
-        defaultValue={defaultEmail}
         disabled={isPending}
         error={fieldErrors.email}
       />
+
+      <p className="text-xs text-text-tertiary">
+        O colaborador receberá um e-mail com link para definir a senha e
+        concluir o onboarding.
+      </p>
 
       <div className="flex items-center gap-3">
         <button
@@ -105,19 +115,17 @@ export function EditMemberForm({
           className="inline-flex items-center justify-center rounded-md bg-sonar-500 px-5 font-medium text-text-on-accent hover:bg-sonar-700 disabled:cursor-not-allowed disabled:opacity-50"
           style={{
             height: "var(--btn-lg-height)",
-            fontSize: "var(--text-base)",
             transition:
               "background-color var(--duration-fast) var(--ease-out-water)",
           }}
         >
-          {isPending ? "Salvando…" : "Salvar alterações"}
+          {isPending ? "Cadastrando…" : "Cadastrar colaborador"}
         </button>
         <button
           type="button"
           onClick={onCancel}
           disabled={isPending}
-          className="text-text-secondary underline-offset-2 hover:underline disabled:opacity-50"
-          style={{ fontSize: "var(--text-sm)" }}
+          className="text-sm text-text-secondary underline-offset-2 hover:underline disabled:opacity-50"
         >
           Cancelar
         </button>
@@ -132,7 +140,6 @@ function Field({
   type,
   autoComplete,
   maxLength,
-  defaultValue,
   disabled,
   error,
 }: {
@@ -141,17 +148,12 @@ function Field({
   type: string;
   autoComplete: string;
   maxLength: number;
-  defaultValue: string;
   disabled: boolean;
   error?: string;
 }) {
   return (
     <div className="flex flex-col gap-1.5">
-      <label
-        htmlFor={name}
-        className="font-medium text-text-primary"
-        style={{ fontSize: "var(--text-sm)" }}
-      >
+      <label htmlFor={name} className="text-sm font-medium text-text-primary">
         {label}
       </label>
       <input
@@ -161,15 +163,12 @@ function Field({
         required
         autoComplete={autoComplete}
         maxLength={maxLength}
-        defaultValue={defaultValue}
         disabled={disabled}
         className={INPUT_CLASS}
         style={INPUT_STYLE}
       />
       {error && (
-        <span
-          style={{ fontSize: "var(--text-xs)", color: "var(--color-danger)" }}
-        >
+        <span className="text-xs" style={{ color: "var(--color-danger)" }}>
           {error}
         </span>
       )}

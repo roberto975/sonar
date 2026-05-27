@@ -22,10 +22,9 @@ import type { CategoryRow } from "../queries";
  */
 
 const INPUT_CLASS =
-  "w-full rounded-md border border-border-strong bg-surface-card text-text-primary focus:border-sonar-500 focus:outline-none focus:shadow-[0_0_0_3px_color-mix(in_oklab,var(--sonar-500)_18%,transparent)] disabled:cursor-not-allowed disabled:bg-neutral-100 disabled:text-text-tertiary";
+  "w-full rounded-md border border-border-strong bg-surface-card text-base text-text-primary focus:border-sonar-500 focus:outline-none focus:shadow-[0_0_0_3px_color-mix(in_oklab,var(--sonar-500)_18%,transparent)] disabled:cursor-not-allowed disabled:bg-neutral-100 disabled:text-text-tertiary";
 
 const INPUT_STYLE: React.CSSProperties = {
-  fontSize: "var(--text-base)",
   paddingTop: "var(--input-py)",
   paddingBottom: "var(--input-py)",
   paddingLeft: "var(--input-px)",
@@ -107,14 +106,13 @@ export function CategoryForm({
       {error && (
         <div
           role="alert"
-          className="rounded-md border px-4 py-3"
+          className="rounded-md border px-4 py-3 text-sm"
           style={{
             background:
               "color-mix(in oklab, var(--color-danger) 14%, transparent)",
             borderColor:
               "color-mix(in oklab, var(--color-danger) 30%, transparent)",
             color: "var(--color-danger)",
-            fontSize: "var(--text-sm)",
           }}
         >
           {error}
@@ -126,8 +124,7 @@ export function CategoryForm({
         <div className="flex flex-col gap-1.5">
           <label
             htmlFor="companyId"
-            className="font-medium text-text-primary"
-            style={{ fontSize: "var(--text-sm)" }}
+            className="text-sm font-medium text-text-primary"
           >
             Empresa
           </label>
@@ -146,7 +143,7 @@ export function CategoryForm({
             ))}
           </select>
           {fieldErrors.companyId && (
-            <span style={{ fontSize: "var(--text-xs)", color: "var(--color-danger)" }}>
+            <span className="text-xs" style={{ color: "var(--color-danger)" }}>
               {fieldErrors.companyId}
             </span>
           )}
@@ -156,8 +153,7 @@ export function CategoryForm({
       <div className="flex flex-col gap-1.5">
         <label
           htmlFor="displayName"
-          className="font-medium text-text-primary"
-          style={{ fontSize: "var(--text-sm)" }}
+          className="text-sm font-medium text-text-primary"
         >
           Nome de exibição
         </label>
@@ -175,7 +171,7 @@ export function CategoryForm({
           style={INPUT_STYLE}
         />
         {fieldErrors.displayName && (
-          <span style={{ fontSize: "var(--text-xs)", color: "var(--color-danger)" }}>
+          <span className="text-xs" style={{ color: "var(--color-danger)" }}>
             {fieldErrors.displayName}
           </span>
         )}
@@ -184,8 +180,7 @@ export function CategoryForm({
       <div className="flex flex-col gap-1.5">
         <label
           htmlFor="slug"
-          className="font-medium text-text-primary"
-          style={{ fontSize: "var(--text-sm)" }}
+          className="text-sm font-medium text-text-primary"
         >
           Identificador (slug)
         </label>
@@ -202,16 +197,16 @@ export function CategoryForm({
             setSlug(e.target.value);
           }}
           disabled={isPending || lockSlugLevel}
-          className={INPUT_CLASS}
-          style={{ ...INPUT_STYLE, fontFamily: "var(--font-mono)" }}
+          className={`${INPUT_CLASS} font-mono`}
+          style={INPUT_STYLE}
         />
-        <span style={{ fontSize: "var(--text-xs)", color: "var(--text-tertiary)" }}>
+        <span className="text-xs" style={{ color: "var(--text-tertiary)" }}>
           {lockSlugLevel
             ? "Identificador fixo em categorias padrão."
             : "Letras minúsculas, números e _. Estável — usado internamente."}
         </span>
         {fieldErrors.slug && (
-          <span style={{ fontSize: "var(--text-xs)", color: "var(--color-danger)" }}>
+          <span className="text-xs" style={{ color: "var(--color-danger)" }}>
             {fieldErrors.slug}
           </span>
         )}
@@ -220,8 +215,7 @@ export function CategoryForm({
       <div className="flex flex-col gap-1.5">
         <label
           htmlFor="hierarchyLevel"
-          className="font-medium text-text-primary"
-          style={{ fontSize: "var(--text-sm)" }}
+          className="text-sm font-medium text-text-primary"
         >
           Nível hierárquico
         </label>
@@ -240,13 +234,13 @@ export function CategoryForm({
           className={INPUT_CLASS}
           style={INPUT_STYLE}
         />
-        <span style={{ fontSize: "var(--text-xs)", color: "var(--text-tertiary)" }}>
+        <span className="text-xs" style={{ color: "var(--text-tertiary)" }}>
           {lockSlugLevel
             ? "Nível fixo em categorias padrão."
             : "Self = 0, Pares = 5, Líderes = 10, Gestores = 15. Use valores intermediários para inserir entre os padrões."}
         </span>
         {fieldErrors.hierarchyLevel && (
-          <span style={{ fontSize: "var(--text-xs)", color: "var(--color-danger)" }}>
+          <span className="text-xs" style={{ color: "var(--color-danger)" }}>
             {fieldErrors.hierarchyLevel}
           </span>
         )}
@@ -256,10 +250,9 @@ export function CategoryForm({
         <button
           type="submit"
           disabled={isPending}
-          className="inline-flex items-center justify-center rounded-md bg-sonar-500 px-5 font-medium text-text-on-accent hover:bg-sonar-700 disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex items-center justify-center rounded-md bg-sonar-500 px-5 text-base font-medium text-text-on-accent hover:bg-sonar-700 disabled:cursor-not-allowed disabled:opacity-50"
           style={{
             height: "var(--btn-lg-height)",
-            fontSize: "var(--text-base)",
             transition:
               "background-color var(--duration-fast) var(--ease-out-water)",
           }}
@@ -274,8 +267,7 @@ export function CategoryForm({
           type="button"
           onClick={onCancel}
           disabled={isPending}
-          className="text-text-secondary underline-offset-2 hover:underline disabled:opacity-50"
-          style={{ fontSize: "var(--text-sm)" }}
+          className="text-sm text-text-secondary underline-offset-2 hover:underline disabled:opacity-50"
         >
           Cancelar
         </button>

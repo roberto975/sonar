@@ -10,8 +10,9 @@ import type { CompanyContext } from "@/lib/auth/context";
  * Reads + shared types for the Seções CRUD. `server-only`: touches the
  * DB. Exported TYPES are erased at compile time, so the client
  * list/forms can `import type` them without pulling this in. Scoping
- * mirrors funcionarios/categorias: admin auto-scoped by RLS,
- * super_admin picks one company via the EmpresaFilter (?empresa=).
+ * mirrors colaboradores/categorias: admin auto-scoped by RLS,
+ * super_admin picks one company via the EmpresaFilter (persisted in
+ * the sonar_admin_company cookie — see src/lib/auth/admin-company.ts).
  */
 
 export type SectionStatus = "active" | "inactive";

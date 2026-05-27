@@ -28,8 +28,7 @@ export function ResendOnboardingButton({
       <input type="hidden" name="id" value={memberId} />
       <button
         type="submit"
-        className="rounded-[var(--radius-sm)] border border-border-default px-2 py-1 text-text-secondary hover:text-text-primary"
-        style={{ fontSize: "var(--text-xs)" }}
+        className="rounded-[var(--radius-sm)] border border-border-default px-2 py-1 text-xs text-text-secondary hover:text-text-primary"
       >
         Reenviar onboarding
       </button>

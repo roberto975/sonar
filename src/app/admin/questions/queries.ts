@@ -43,14 +43,16 @@ export type ActionResult =
   | { ok: false; error: string; fieldErrors?: Record<string, string> };
 
 /**
- * The company's sections (optionally narrowed to a filter set), each
- * with its questions ordered by display_order. Sections themselves are
- * ordered by their own display_order. Counts are active/total.
+ * Every section in the company, each with its questions ordered by
+ * display_order. Sections themselves are ordered by their own
+ * display_order. Counts are active/total. The client-side section
+ * filter (SectionMultiFilter + QuestionsList useState) narrows in
+ * memory — at the expected catalog size this is instant and avoids a
+ * server round-trip per toggle.
  */
 export async function listQuestionsGroupedBySection(
   ctx: CompanyContext,
   companyId: string,
-  sectionFilterIds?: string[],
 ): Promise<SectionWithQuestions[]> {
   const allSections = await withTenant(ctx, (tx) =>
     tx
@@ -65,12 +67,7 @@ export async function listQuestionsGroupedBySection(
       .orderBy(asc(sections.displayOrder), asc(sections.name)),
   );
 
-  const visible =
-    sectionFilterIds && sectionFilterIds.length > 0
-      ? allSections.filter((s) => sectionFilterIds.includes(s.id))
-      : allSections;
-
-  const visibleIds = visible.map((s) => s.id);
+  const visibleIds = allSections.map((s) => s.id);
   const qRows = visibleIds.length
     ? await withTenant(ctx, (tx) =>
         tx
@@ -95,7 +92,7 @@ export async function listQuestionsGroupedBySection(
     else bySection.set(q.sectionId, [q]);
   }
 
-  return visible.map((s) => {
+  return allSections.map((s) => {
     const qs = bySection.get(s.id) ?? [];
     return {
       ...s,

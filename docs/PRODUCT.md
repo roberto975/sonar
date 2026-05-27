@@ -11,7 +11,7 @@
 ### Entidades principais
 
 - **Empresa**: a organização cliente do Sonar (ex.: Jobin). **O Sonar é multi-tenant desde o V1** — uma instância do Sonar hospeda várias empresas simultaneamente, com isolamento absoluto entre elas (via RLS no Postgres + helper centralizado de autorização).
-- **Usuário**: pessoa cadastrada no sistema, com papel `super_admin` (Serraggio, opera transversal), `admin` (admin da empresa-cliente) ou `member` (funcionário comum). Exceto `super_admin`, todo usuário pertence a exatamente uma empresa.
+- **Usuário**: pessoa cadastrada no sistema, com papel `super_admin` (Serraggio, opera transversal), `admin` (admin da empresa-cliente) ou `member` (colaborador comum). Exceto `super_admin`, todo usuário pertence a exatamente uma empresa.
 - **Ciclo de Avaliação**: uma rodada de avaliação 360, pertencente a uma empresa. Tem **dois períodos distintos** (ver §3.10):
   - **Período avaliado** (`evaluation_period_start`/`_end`): sobre qual período o respondente reflete (ex.: Q1 2026, 1/jan–31/mar).
   - **Janela de resposta** (`response_window_start`/`_end`): quando o respondente pode submeter (ex.: 5/abr–30/abr). Constraint: `response_window_start ≥ evaluation_period_end`.
@@ -148,11 +148,11 @@ Aparece apenas quando o ciclo terminou e há respondentes suficientes (ver `ANON
 
 Acesso via item de menu visível apenas pra usuários com papel `admin`.
 
-#### Cadastro de funcionários (`/admin/funcionarios`)
-- Lista de funcionários cadastrados (nome, email, papel).
+#### Cadastro de colaboradores (`/admin/colaboradores`)
+- Lista de colaboradores cadastrados (nome, email, papel).
 - Botão "Cadastrar novo": modal com nome, email, papel. Após salvar, o usuário **não recebe e-mail imediatamente** — apenas é registrado.
 - Botão "Importar CSV": upload de arquivo com colunas `nome,email,papel`. Sistema valida e cria em lote.
-- Cada funcionário tem ação "Editar" e "Desativar" (não deletar — preserva histórico).
+- Cada colaborador tem ação "Editar" e "Desativar" (não deletar — preserva histórico).
 
 #### Categorias de avaliadores (`/admin/categorias`) — Sprint 1 dia 4-5+
 
@@ -175,10 +175,10 @@ Wizard de 4 telas, navegação linear com indicador de progresso (stepper do des
   - Quando qualquer um dos "obrigatório" é ativado, exibir banner em destaque com cor de alerta, explicando que comentários obrigatórios aumentam o risco de identificação por estilo de escrita, e linkando pra `docs/COMMENTS_RISK.md` no repositório.
 - Botão "Próximo"
 
-**Tela 2 — Vincular funcionários**
-- Lista de todos os funcionários cadastrados com checkboxes.
+**Tela 2 — Vincular colaboradores**
+- Lista de todos os colaboradores cadastrados com checkboxes.
 - Marcar quais participarão deste ciclo (como avaliados).
-- Toggle por funcionário: "Inclui autoavaliação" (default: sim).
+- Toggle por colaborador: "Inclui autoavaliação" (default: sim).
 - Botão "Próximo"
 
 **Tela 3 — Criar perguntas e templates**
@@ -191,17 +191,17 @@ Sub-passo A — perguntas:
 Sub-passo B — templates:
 - Lista de templates já criados pra este ciclo (com botão "Novo template").
 - Ao criar template: nome + checkboxes pra selecionar quais perguntas (de quais seções) entram nele.
-- Exemplo: template "Liderança completa" inclui todas as 5 seções; template "Funcionário operacional" inclui só 3 seções.
+- Exemplo: template "Liderança completa" inclui todas as 5 seções; template "Colaborador operacional" inclui só 3 seções.
 
 Sub-passo C — atribuir template a cada avaliado:
-- Lista dos funcionários selecionados na Tela 2.
+- Lista dos colaboradores selecionados na Tela 2.
 - Para cada um, select com os templates criados.
 
 Botão "Próximo".
 
 **Tela 4 — Atribuir respondentes**
 - Para cada avaliado, definir quem o avalia e em qual papel:
-  - Campo de busca + adicionar respondentes (do cadastro de funcionários).
+  - Campo de busca + adicionar respondentes (do cadastro de colaboradores).
   - Cada respondente vinculado tem select de papel (par / líder / gestor).
   - A autoavaliação é adicionada automaticamente se foi marcada na Tela 2.
 - **Validação**:
@@ -350,7 +350,7 @@ Quando uma empresa está suspensa por inadimplência:
 - **Ciclos em andamento**: fluem normalmente. Worker de shuffle continua processando.
 - **`super_admin` (Serraggio)**: sempre acessa, inclusive empresas suspensas, pra investigar/conversar.
 
-Filosofia: a suspensão não pune os funcionários do cliente atrasado. Ela só dificulta a vida do admin, que é quem fala com Serraggio. Dados ficam intactos durante a suspensão.
+Filosofia: a suspensão não pune os colaboradores do cliente atrasado. Ela só dificulta a vida do admin, que é quem fala com Serraggio. Dados ficam intactos durante a suspensão.
 
 ### 3.9 Limite de usuários por empresa
 
@@ -377,7 +377,7 @@ Ciclos têm 3 estados: **`draft` → `active` → `closed`**, transições **irr
 - **Janela de resposta** (`response_window_start`/`_end`): quando o respondente pode submeter (ex.: 5/abr–30/abr).
 - Constraints: `evaluation_period_start < evaluation_period_end`, `response_window_start < response_window_end`, e **`response_window_start ≥ evaluation_period_end`** (não responde durante o período avaliado — é retroativo).
 
-UI no admin mostra ambos os períodos explícitos: "Você está criando ciclo Q1 2026 (1/jan–31/mar). Funcionários terão de 5/abr a 30/abr para responder."
+UI no admin mostra ambos os períodos explícitos: "Você está criando ciclo Q1 2026 (1/jan–31/mar). Colaboradores terão de 5/abr a 30/abr para responder."
 
 **Cron diário automatiza transições** (1×/dia, meia-noite Brasil = 03:00 UTC):
 - Ciclos `draft` com `response_window_start ≤ NOW()` → vira `active` (cria snapshot, dispara e-mail inicial).

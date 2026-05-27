@@ -1,29 +1,27 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 
 import type { SectionOption } from "../queries";
 
-const LIST_PATH = "/admin/questions";
-
 /**
  * Section filter as a dropdown of checkboxes (a flat row of all
- * sections would crowd the header and confuse). URL state ?sections=
- * (comma-separated ids); empty = all. Options are listed in the same
- * order as the Seções screen (display_order — the page provides them
- * already sorted). Closes on outside-click + ESC. Keeps ?empresa=.
+ * sections would crowd the header and confuse). Controlled component:
+ * QuestionsList owns the `selected` array and does the filtering in
+ * memory — no URL state, no server round-trip per toggle. Mirrors how
+ * Colaboradores handles search/showInactive. Options are listed in
+ * display_order (the page provides them sorted). Closes on
+ * outside-click + ESC.
  */
 export function SectionMultiFilter({
   sections,
   selected,
-  empresa,
+  onChange,
 }: {
   sections: SectionOption[];
   selected: string[];
-  empresa?: string;
+  onChange: (next: string[]) => void;
 }) {
-  const router = useRouter();
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
 
@@ -43,16 +41,8 @@ export function SectionMultiFilter({
     };
   }, [open]);
 
-  function navigate(nextSelected: string[]) {
-    const params = new URLSearchParams();
-    if (empresa) params.set("empresa", empresa);
-    if (nextSelected.length > 0) params.set("sections", nextSelected.join(","));
-    const qs = params.toString();
-    router.replace(qs ? `${LIST_PATH}?${qs}` : LIST_PATH, { scroll: false });
-  }
-
   function toggle(id: string) {
-    navigate(
+    onChange(
       selected.includes(id)
         ? selected.filter((x) => x !== id)
         : [...selected, id],
@@ -73,8 +63,7 @@ export function SectionMultiFilter({
         onClick={() => setOpen((o) => !o)}
         aria-haspopup="true"
         aria-expanded={open}
-        className="inline-flex items-center gap-2 rounded-[var(--radius-md)] border border-border-default bg-surface-card px-3 py-2 text-text-secondary transition-colors hover:text-text-primary"
-        style={{ fontSize: "var(--text-sm)" }}
+        className="inline-flex items-center gap-2 rounded-[var(--radius-md)] border border-border-default bg-surface-card px-3 py-2 text-sm text-text-secondary transition-colors hover:text-text-primary"
       >
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <rect x="3" y="3" width="18" height="18" rx="2" />
@@ -94,8 +83,7 @@ export function SectionMultiFilter({
           {sections.map((s) => (
             <label
               key={s.id}
-              className="flex cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] px-2 py-1.5 text-text-primary transition-colors hover:bg-neutral-100"
-              style={{ fontSize: "var(--text-sm)" }}
+              className="flex cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] px-2 py-1.5 text-sm text-text-primary transition-colors hover:bg-neutral-100"
             >
               <input
                 type="checkbox"
@@ -114,9 +102,8 @@ export function SectionMultiFilter({
           {selected.length > 0 && (
             <button
               type="button"
-              onClick={() => navigate([])}
-              className="mt-1 border-t border-border-subtle px-2 pt-2 text-left text-text-tertiary hover:text-text-primary"
-              style={{ fontSize: "var(--text-xs)" }}
+              onClick={() => onChange([])}
+              className="mt-1 border-t border-border-subtle px-2 pt-2 text-left text-xs text-text-tertiary hover:text-text-primary"
             >
               Limpar seleção
             </button>

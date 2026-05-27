@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /**
- * Validation schemas for the funcionários CRUD.
+ * Validation schemas for the colaboradores CRUD.
  *
  * Server-side only (the actions import these). Email is trimmed and
  * lowercased before validation so it satisfies the

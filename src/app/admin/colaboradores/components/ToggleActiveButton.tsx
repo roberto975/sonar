@@ -32,8 +32,8 @@ export function ToggleActiveButton({
 
   const label = isActive ? "Desativar" : "Reativar";
   const confirmMessage = isActive
-    ? "Tem certeza que deseja desativar este funcionário? Ele perderá acesso ao sistema."
-    : "Tem certeza que deseja reativar este funcionário? Ele voltará a ter acesso. Esta ação pode ser bloqueada se a empresa atingiu o limite contratado.";
+    ? "Tem certeza que deseja desativar este colaborador? Ele perderá acesso ao sistema."
+    : "Tem certeza que deseja reativar este colaborador? Ele voltará a ter acesso. Esta ação pode ser bloqueada se a empresa atingiu o limite contratado.";
 
   const token = isActive ? "var(--color-danger)" : "var(--color-success)";
 
@@ -47,9 +47,8 @@ export function ToggleActiveButton({
       <input type="hidden" name="id" value={memberId} />
       <button
         type="submit"
-        className="rounded-[var(--radius-sm)] border px-2 py-1"
+        className="rounded-[var(--radius-sm)] border px-2 py-1 text-xs"
         style={{
-          fontSize: "var(--text-xs)",
           color: token,
           borderColor: `color-mix(in oklab, ${token} 35%, transparent)`,
           background: `color-mix(in oklab, ${token} 10%, transparent)`,

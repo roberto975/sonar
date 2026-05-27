@@ -51,11 +51,11 @@ Projeto inicializado, arquitetura base no lugar, autenticação funcionando, sch
 ## Sprint 1 — Cadastros e admin core (19/05 → 25/05)
 
 ### Objetivo
-Admin consegue cadastrar funcionários, criar perguntas e seções, montar templates.
+Admin consegue cadastrar colaboradores, criar perguntas e seções, montar templates.
 
 ### Entregas
 - [ ] Layout principal com sidebar admin (visível só pra `admin`)
-- [ ] CRUD de funcionários:
+- [ ] CRUD de colaboradores:
   - [ ] Listagem com paginação
   - [ ] Cadastro individual (modal)
   - [ ] Importação CSV
@@ -64,7 +64,7 @@ Admin consegue cadastrar funcionários, criar perguntas e seções, montar templ
 - [ ] CRUD de seções (Comportamental, Técnica, etc.)
 - [ ] CRUD de perguntas vinculadas a seções
 - [ ] CRUD de templates com seleção de perguntas (UI com checkboxes)
-- [ ] Sistema de papéis (admin / funcionário) e proteção de rotas admin
+- [ ] Sistema de papéis (admin / colaborador) e proteção de rotas admin
 
 ### Notas
 - **Não envia e-mail no cadastro** (cadastro lazy, ver `PRODUCT.md` §3.1).
@@ -179,7 +179,7 @@ Testes internos com 5-10 pessoas. Coletar feedback estruturado:
 Cortes possíveis caso o cronograma aperte (em ordem de prioridade de corte):
 1. PDF do relatório (V1.1) — V1 só mostra em tela.
 2. Detalhamento por pergunta individual (V1.1) — V1 mostra só por seção.
-3. Importação CSV de funcionários (V1.1) — V1 só cadastro manual.
+3. Importação CSV de colaboradores (V1.1) — V1 só cadastro manual.
 4. Cron de lembretes (V1.1) — V1 só envia o e-mail inicial, admin pode disparar manualmente.
 
 **Nunca cortar**:

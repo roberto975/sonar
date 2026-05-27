@@ -27,12 +27,11 @@ import { SonarCanvas, SonarProvider } from "@/components/SonarCanvas";
  * without a session. Auth gating happens in `(app)` and `admin`
  * layouts.
  *
- * Note: inline `style={{ fontSize: "var(--text-*)" }}` on the
- * wordmark / tagline is deliberate. See header in
- * `src/app/(auth)/login/page.tsx` for the full rationale; short
- * version: Tailwind v4's `text-*` utilities don't currently match
- * our `--text-*` tokens because the family isn't bound in
- * `@theme inline` (tracked in TODO.md).
+ * Note: the wordmark uses `style={{ fontSize: "var(--wordmark-hero-fs)" }}`
+ * because that token is a `clamp()` for fluid sizing and isn't a
+ * value in the Tailwind text scale. All other typography on these
+ * pages uses `text-*` utilities (bound to our `--text-*` tokens via
+ * `@theme inline` in globals.css).
  */
 export default function AuthLayout({
   children,
@@ -65,12 +64,7 @@ export default function AuthLayout({
             >
               Sonar
             </h1>
-            <p
-              className="mt-4 text-text-secondary"
-              style={{
-                fontSize: "var(--text-lg)",
-              }}
-            >
+            <p className="mt-4 text-lg text-text-secondary">
               Avaliação 360 anônima.
             </p>
           </div>

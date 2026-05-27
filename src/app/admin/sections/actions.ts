@@ -20,8 +20,9 @@ import { nextDisplayOrder, type ActionResult } from "./queries";
  *     redirect — a redirect can't close a client-state modal); the
  *     client closes + flashes; the list is revalidated.
  *   - toggle (Desativar/Reativar) and reorder (↑/↓) are plain inline
- *     <form>s → they redirect with a flash. Reorder additionally snaps
- *     the list back to display_order ASC so the move is always visible.
+ *     <form>s → they redirect with a flash. Cards always render in
+ *     display_order ASC (no sortable headers), so the move is visible
+ *     without any extra query state.
  *
  * Soft-delete is unconditional (D1): a section can be deactivated even
  * while used by templates — snapshots already froze it for active
@@ -191,22 +192,20 @@ export async function updateSection(
 /**
  * Desativar / Reativar — inline form, redirects with a flash. One
  * action that flips is_active (no system protection — every section
- * can be toggled). The row's company_id rides the redirect so the
- * super_admin filter is preserved.
+ * can be toggled). Company scope rides in the sonar_admin_company
+ * cookie, not the URL.
  */
 export async function toggleSectionActive(formData: FormData): Promise<void> {
   const ctx = await requireManager();
   const id = formData.get("id");
-  const fallback = ctx.role === "super_admin" ? "" : ctx.companyId;
 
   if (typeof id !== "string" || id.length === 0) {
-    redirect(`${LIST_PATH}?error=not_found&empresa=${fallback}`);
+    redirect(`${LIST_PATH}?error=not_found`);
   }
 
   const existing = await withTenant(ctx, (tx) =>
     tx
       .select({
-        companyId: sections.companyId,
         isActive: sections.isActive,
       })
       .from(sections)
@@ -214,10 +213,10 @@ export async function toggleSectionActive(formData: FormData): Promise<void> {
       .limit(1),
   );
   if (!existing[0]) {
-    redirect(`${LIST_PATH}?error=not_found&empresa=${fallback}`);
+    redirect(`${LIST_PATH}?error=not_found`);
   }
 
-  const { companyId, isActive } = existing[0];
+  const { isActive } = existing[0];
   try {
     await withTenant(ctx, (tx) =>
       tx
@@ -227,11 +226,11 @@ export async function toggleSectionActive(formData: FormData): Promise<void> {
     );
   } catch (err) {
     console.error("toggleSectionActive failed:", err);
-    redirect(`${LIST_PATH}?error=unknown&empresa=${companyId}`);
+    redirect(`${LIST_PATH}?error=unknown`);
   }
 
   const flag = isActive ? "deactivated" : "reactivated";
-  redirect(`${LIST_PATH}?${flag}=true&empresa=${companyId}`);
+  redirect(`${LIST_PATH}?${flag}=true`);
 }
 
 /**
@@ -247,10 +246,9 @@ async function moveSection(
 ): Promise<void> {
   const ctx = await requireManager();
   const id = formData.get("id");
-  const fallback = ctx.role === "super_admin" ? "" : ctx.companyId;
 
   if (typeof id !== "string" || id.length === 0) {
-    redirect(`${LIST_PATH}?error=not_found&empresa=${fallback}`);
+    redirect(`${LIST_PATH}?error=not_found`);
   }
 
   const selfRows = await withTenant(ctx, (tx) =>
@@ -266,10 +264,8 @@ async function moveSection(
   );
   const self = selfRows[0];
   if (!self) {
-    redirect(`${LIST_PATH}?error=not_found&empresa=${fallback}`);
+    redirect(`${LIST_PATH}?error=not_found`);
   }
-
-  const orderedView = `${LIST_PATH}?sort=displayOrder&dir=asc&empresa=${self.companyId}`;
 
   const neighbor = await withTenant(ctx, (tx) => {
     const base = tx
@@ -299,7 +295,7 @@ async function moveSection(
   // Already at the top/bottom — nothing to swap with.
   const neighborRow = neighbor[0];
   if (!neighborRow) {
-    redirect(orderedView);
+    redirect(LIST_PATH);
   }
 
   try {
@@ -315,10 +311,10 @@ async function moveSection(
     });
   } catch (err) {
     console.error("moveSection failed:", err);
-    redirect(`${LIST_PATH}?error=unknown&empresa=${self.companyId}`);
+    redirect(`${LIST_PATH}?error=unknown`);
   }
 
-  redirect(`${orderedView}&reordered=true`);
+  redirect(`${LIST_PATH}?reordered=true`);
 }
 
 export async function moveSectionUp(formData: FormData): Promise<void> {

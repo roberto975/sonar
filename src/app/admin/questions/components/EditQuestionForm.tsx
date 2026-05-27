@@ -6,10 +6,9 @@ import { updateQuestion } from "../actions";
 import type { ActiveSection } from "../queries";
 
 const INPUT_CLASS =
-  "w-full rounded-md border border-border-strong bg-surface-card text-text-primary focus:border-sonar-500 focus:outline-none focus:shadow-[0_0_0_3px_color-mix(in_oklab,var(--sonar-500)_18%,transparent)] disabled:cursor-not-allowed disabled:bg-neutral-100 disabled:text-text-tertiary";
+  "w-full rounded-md border border-border-strong bg-surface-card text-base text-text-primary focus:border-sonar-500 focus:outline-none focus:shadow-[0_0_0_3px_color-mix(in_oklab,var(--sonar-500)_18%,transparent)] disabled:cursor-not-allowed disabled:bg-neutral-100 disabled:text-text-tertiary";
 
 const INPUT_STYLE: React.CSSProperties = {
-  fontSize: "var(--text-base)",
   paddingTop: "var(--input-py)",
   paddingBottom: "var(--input-py)",
   paddingLeft: "var(--input-px)",
@@ -52,8 +51,6 @@ export function EditQuestionForm({
 
   const over = text.length > MAX;
 
-  // Active sections + the current section if it's inactive (so it can
-  // stay there); never other inactive sections.
   const sectionOptions = currentSection.isActive
     ? activeSections
     : [
@@ -83,14 +80,13 @@ export function EditQuestionForm({
       {error && (
         <div
           role="alert"
-          className="rounded-md border px-4 py-3"
+          className="rounded-md border px-4 py-3 text-sm"
           style={{
             background:
               "color-mix(in oklab, var(--color-danger) 14%, transparent)",
             borderColor:
               "color-mix(in oklab, var(--color-danger) 30%, transparent)",
             color: "var(--color-danger)",
-            fontSize: "var(--text-sm)",
           }}
         >
           {error}
@@ -100,8 +96,7 @@ export function EditQuestionForm({
       <div className="flex flex-col gap-1.5">
         <label
           htmlFor="text"
-          className="font-medium text-text-primary"
-          style={{ fontSize: "var(--text-sm)" }}
+          className="text-sm font-medium text-text-primary"
         >
           Texto da pergunta
         </label>
@@ -117,16 +112,15 @@ export function EditQuestionForm({
           style={INPUT_STYLE}
         />
         <span
+          className="self-end text-xs"
           style={{
-            fontSize: "var(--text-xs)",
             color: over ? "var(--color-danger)" : "var(--text-tertiary)",
-            alignSelf: "flex-end",
           }}
         >
           {text.length} / {MAX}
         </span>
         {fieldErrors.text && (
-          <span style={{ fontSize: "var(--text-xs)", color: "var(--color-danger)" }}>
+          <span className="text-xs" style={{ color: "var(--color-danger)" }}>
             {fieldErrors.text}
           </span>
         )}
@@ -135,8 +129,7 @@ export function EditQuestionForm({
       <div className="flex flex-col gap-1.5">
         <label
           htmlFor="sectionId"
-          className="font-medium text-text-primary"
-          style={{ fontSize: "var(--text-sm)" }}
+          className="text-sm font-medium text-text-primary"
         >
           Seção
         </label>
@@ -154,21 +147,18 @@ export function EditQuestionForm({
             </option>
           ))}
         </select>
-        <span style={{ fontSize: "var(--text-xs)", color: "var(--text-tertiary)" }}>
+        <span className="text-xs text-text-tertiary">
           Mover para outra seção adiciona a pergunta ao fim dela. Use as setas
           para reordenar.
         </span>
         {fieldErrors.sectionId && (
-          <span style={{ fontSize: "var(--text-xs)", color: "var(--color-danger)" }}>
+          <span className="text-xs" style={{ color: "var(--color-danger)" }}>
             {fieldErrors.sectionId}
           </span>
         )}
       </div>
 
-      <label
-        className="flex cursor-pointer items-start gap-2 text-text-secondary"
-        style={{ fontSize: "var(--text-sm)" }}
-      >
+      <label className="flex cursor-pointer items-start gap-2 text-sm text-text-secondary">
         <input
           type="checkbox"
           name="supportsComment"
@@ -189,7 +179,6 @@ export function EditQuestionForm({
           className="inline-flex items-center justify-center rounded-md bg-sonar-500 px-5 font-medium text-text-on-accent hover:bg-sonar-700 disabled:cursor-not-allowed disabled:opacity-50"
           style={{
             height: "var(--btn-lg-height)",
-            fontSize: "var(--text-base)",
             transition:
               "background-color var(--duration-fast) var(--ease-out-water)",
           }}
@@ -200,8 +189,7 @@ export function EditQuestionForm({
           type="button"
           onClick={onCancel}
           disabled={isPending}
-          className="text-text-secondary underline-offset-2 hover:underline disabled:opacity-50"
-          style={{ fontSize: "var(--text-sm)" }}
+          className="text-sm text-text-secondary underline-offset-2 hover:underline disabled:opacity-50"
         >
           Cancelar
         </button>

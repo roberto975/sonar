@@ -7,7 +7,7 @@
  * the link list, so it drops into both without double-framing.
  *
  * Styling is Tailwind utilities + var() tokens (no globals.css
- * classes, no deps), matching funcionarios/LoginContent. Active item
+ * classes, no deps), matching colaboradores/LoginContent. Active item
  * is tinted sonar-50 / sonar-700 (the showcase's active treatment).
  * Icons are inline SVG (the codebase convention — see ThemeToggle).
  *
@@ -168,7 +168,6 @@ export function AdminNav({
   // across rerenders, which left the sonar bar stuck on the previously
   // active item. Same keys in both objects → clean toggle.
   const baseStyle: React.CSSProperties = {
-    fontSize: "var(--text-sm)",
     borderLeftWidth: "3px",
     borderLeftStyle: "solid",
     borderLeftColor: "transparent",
@@ -193,11 +192,11 @@ export function AdminNav({
 
   const items: NavItem[] = [
     { href: homeHref, label: "Home", icon: <IconHome />, exact: true },
-    // Order mirrors the survey-setup fill sequence: Funcionários →
+    // Order mirrors the survey-setup fill sequence: Colaboradores →
     // Categorias de Avaliadores → Seções → Perguntas → Configs (you
     // define sections before the questions that live in them). Only the
     // screens that exist are listed; future items slot into place.
-    { href: "/admin/funcionarios", label: "Funcionários", icon: <IconUsers /> },
+    { href: "/admin/colaboradores", label: "Colaboradores", icon: <IconUsers /> },
     {
       href: "/admin/evaluator-role-categories",
       label: "Categorias de Avaliadores",
@@ -220,8 +219,8 @@ export function AdminNav({
             title={collapsible ? item.label : undefined}
             className={
               active
-                ? "flex items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-2 font-medium text-sonar-700"
-                : "flex items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-2 text-text-secondary hover:bg-neutral-100 hover:text-text-primary"
+                ? "flex items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-2 text-sm font-medium text-sonar-700"
+                : "flex items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-2 text-sm text-text-secondary hover:bg-neutral-100 hover:text-text-primary"
             }
             style={active ? activeStyle : baseStyle}
           >

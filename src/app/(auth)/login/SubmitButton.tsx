@@ -31,8 +31,9 @@ import { useFormStatus } from "react-dom";
  * reaches the server); deferring to the action result keeps the
  * visual feedback synchronized with the actual auth verdict.
  *
- * Inline `style={}` for `fontSize` / `height` / `transition` is
- * deliberate — see the header note in `page.tsx`.
+ * Inline `style={}` for `height` / `transition` carries the
+ * design-system tokens that don't have a Tailwind utility; typography
+ * comes from `text-base` (bound to `--text-base` via `@theme inline`).
  */
 export function SubmitButton({ children }: { children: ReactNode }) {
   const { pending } = useFormStatus();
@@ -41,10 +42,9 @@ export function SubmitButton({ children }: { children: ReactNode }) {
     <button
       type="submit"
       disabled={pending}
-      className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-sonar-500 px-5 font-medium text-text-on-accent hover:bg-sonar-700 active:translate-y-[0.5px] disabled:cursor-not-allowed disabled:opacity-50"
+      className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-sonar-500 px-5 text-base font-medium text-text-on-accent hover:bg-sonar-700 active:translate-y-[0.5px] disabled:cursor-not-allowed disabled:opacity-50"
       style={{
         height: "var(--btn-lg-height)",
-        fontSize: "var(--text-base)",
         transition:
           "background-color var(--duration-fast) var(--ease-out-water), transform var(--duration-fast) var(--ease-out-water)",
       }}

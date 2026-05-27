@@ -1,20 +1,13 @@
 "use client";
 
-import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 
-import { truncateWithEllipsis } from "@/lib/strings";
 import { Modal } from "@/components/Modal";
 
 import { moveSectionDown, moveSectionUp, toggleSectionActive } from "../actions";
-import type {
-  SectionRow,
-  SectionSortKey,
-  SectionStatus,
-  SortDir,
-} from "../queries";
-import { EmpresaFilter } from "../../funcionarios/components/EmpresaFilter";
+import type { SectionRow, SectionStatus } from "../queries";
+import { EmpresaFilter } from "../../colaboradores/components/EmpresaFilter";
 import { CreateSectionForm } from "./CreateSectionForm";
 import { EditSectionForm } from "./EditSectionForm";
 import { SectionFlash } from "./SectionFlash";
@@ -26,9 +19,8 @@ function SectionStatusBadge({ status }: { status: SectionStatus }) {
     status === "active" ? "var(--color-success)" : "var(--color-warning)";
   return (
     <span
-      className="inline-block whitespace-nowrap rounded-[var(--radius-sm)] border px-2 py-0.5"
+      className="inline-block whitespace-nowrap rounded-[var(--radius-sm)] border px-2 py-0.5 text-xs"
       style={{
-        fontSize: "var(--text-xs)",
         color: token,
         background: `color-mix(in oklab, ${token} 12%, transparent)`,
         borderColor: `color-mix(in oklab, ${token} 28%, transparent)`,
@@ -39,68 +31,9 @@ function SectionStatusBadge({ status }: { status: SectionStatus }) {
   );
 }
 
-function SortArrow({ dir }: { dir: SortDir }) {
-  return (
-    <svg
-      width="12"
-      height="12"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2.25"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      {dir === "asc" ? <path d="m6 15 6-6 6 6" /> : <path d="m6 9 6 6 6-6" />}
-    </svg>
-  );
-}
-
-function SortableHeader({
-  col,
-  label,
-  sort,
-  dir,
-  empresa,
-  align,
-}: {
-  col: SectionSortKey;
-  label: string;
-  sort: SectionSortKey;
-  dir: SortDir;
-  empresa?: string;
-  align?: "right";
-}) {
-  const active = sort === col;
-  const nextDir: SortDir = active && dir === "asc" ? "desc" : "asc";
-  const params = new URLSearchParams();
-  params.set("sort", col);
-  params.set("dir", nextDir);
-  if (empresa) params.set("empresa", empresa);
-
-  return (
-    <th className={`px-4 py-3 font-medium ${align === "right" ? "text-right" : ""}`}>
-      <Link
-        href={`${LIST_PATH}?${params.toString()}`}
-        scroll={false}
-        aria-label={`Ordenar por ${label}, ${nextDir === "asc" ? "crescente" : "decrescente"}`}
-        className={
-          active
-            ? "inline-flex items-center gap-1 text-text-primary"
-            : "inline-flex items-center gap-1 transition-colors hover:text-text-primary"
-        }
-      >
-        {label}
-        {active ? <SortArrow dir={dir} /> : null}
-      </Link>
-    </th>
-  );
-}
-
 /** ↑/↓ reorder. Each is a tiny inline <form> hitting moveSectionUp/Down
- *  (which swap display_order and snap the list to Ordem ASC). Disabled
- *  at the display_order extremes (global min/max across the company). */
+ *  (which swap display_order). Disabled at the display_order extremes
+ *  (global min/max across the company, not the filtered view). */
 function ReorderButtons({
   id,
   isFirst,
@@ -149,10 +82,7 @@ function RowActions({
     ? "var(--color-danger)"
     : "var(--color-success)";
   return (
-    <div
-      className="flex items-center justify-end gap-2"
-      style={{ fontSize: "var(--text-xs)" }}
-    >
+    <div className="flex items-center gap-2 text-xs">
       <button
         type="button"
         onClick={() => onEdit(row)}
@@ -179,6 +109,91 @@ function RowActions({
   );
 }
 
+/**
+ * One collapsible card per section (mirrors the layout of /admin/questions
+ * — sections are visual blocks, not table rows). Header always visible
+ * with name, ordem, status, and row actions; expanding reveals the
+ * description. Stopping propagation on the actions zone is important so
+ * clicking Editar / Desativar / ↑↓ doesn't also toggle the card.
+ */
+function SectionCard({
+  row,
+  isFirst,
+  isLast,
+  open,
+  onToggle,
+  onEdit,
+}: {
+  row: SectionRow;
+  isFirst: boolean;
+  isLast: boolean;
+  open: boolean;
+  onToggle: () => void;
+  onEdit: (row: SectionRow) => void;
+}) {
+  return (
+    <div
+      className="overflow-hidden rounded-[var(--radius-lg)] border border-border-subtle"
+      style={{
+        background: row.isActive ? "var(--surface-card)" : "var(--surface-shallow)",
+      }}
+    >
+      <div className="flex items-center gap-3 px-4 py-3">
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={open}
+          aria-label={open ? "Recolher seção" : "Expandir seção"}
+          className="flex flex-1 items-center gap-3 text-left"
+        >
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+            className="shrink-0 text-text-tertiary"
+            style={{
+              transform: open ? "rotate(90deg)" : "rotate(0deg)",
+              transition: "transform var(--duration-fast) var(--ease-out-water)",
+            }}
+          >
+            <path d="m9 18 6-6-6-6" />
+          </svg>
+          <span className="text-sm font-medium text-text-primary">
+            {row.name}
+          </span>
+          <span
+            className="ml-2 text-xs text-text-tertiary"
+            style={{ fontVariantNumeric: "tabular-nums" }}
+            title="Ordem de exibição"
+          >
+            #{row.displayOrder}
+          </span>
+        </button>
+        <SectionStatusBadge status={row.status} />
+        <RowActions row={row} isFirst={isFirst} isLast={isLast} onEdit={onEdit} />
+      </div>
+
+      {open && (
+        <div className="border-t border-border-subtle px-4 py-3">
+          {row.description ? (
+            <p className="whitespace-pre-wrap text-sm text-text-secondary">
+              {row.description}
+            </p>
+          ) : (
+            <p className="text-sm text-text-tertiary">Sem descrição.</p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 type ModalState =
   | { mode: "closed" }
   | { mode: "create" }
@@ -189,22 +204,17 @@ export function SectionsList({
   companies,
   isSuperAdmin,
   selectedCompany,
-  sort,
-  dir,
-  empresa,
 }: {
   sections: SectionRow[];
   companies: { id: string; name: string }[];
   isSuperAdmin: boolean;
   selectedCompany: string;
-  sort: SectionSortKey;
-  dir: SortDir;
-  empresa?: string;
 }) {
   const router = useRouter();
   const [search, setSearch] = useState("");
   const [showInactive, setShowInactive] = useState(false);
   const [modal, setModal] = useState<ModalState>({ mode: "closed" });
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
 
   // Reorder extremes are global (over all sections by display_order),
   // independent of the search/show filters below.
@@ -227,14 +237,15 @@ export function SectionsList({
     });
   }, [sections, search, showInactive]);
 
+  function toggleExpanded(id: string) {
+    setExpanded((prev) => ({ ...prev, [id]: !prev[id] }));
+  }
+
   function onModalSuccess() {
     const flag = modal.mode === "edit" ? "updated" : "created";
     setModal({ mode: "closed" });
     const params = new URLSearchParams();
     params.set(flag, "true");
-    params.set("sort", sort);
-    params.set("dir", dir);
-    if (empresa) params.set("empresa", empresa);
     router.replace(`${LIST_PATH}?${params.toString()}`, { scroll: false });
   }
 
@@ -245,12 +256,12 @@ export function SectionsList({
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-col gap-1">
           <h1
-            className="font-extrabold text-text-primary"
-            style={{ fontSize: "var(--text-2xl)", letterSpacing: "-0.02em" }}
+            className="text-2xl font-extrabold text-text-primary"
+            style={{ letterSpacing: "-0.02em" }}
           >
             Seções
           </h1>
-          <p className="text-text-secondary" style={{ fontSize: "var(--text-sm)" }}>
+          <p className="text-sm text-text-secondary">
             Categorias semânticas pra agrupar perguntas (ex.: Comportamentais,
             Técnicas, Liderança).
           </p>
@@ -258,9 +269,8 @@ export function SectionsList({
         <button
           type="button"
           onClick={() => setModal({ mode: "create" })}
-          className="rounded-[var(--radius-md)] bg-sonar-500 px-4 py-2 font-medium text-text-on-accent hover:bg-sonar-700"
+          className="rounded-[var(--radius-md)] bg-sonar-500 px-4 py-2 text-sm font-medium text-text-on-accent hover:bg-sonar-700"
           style={{
-            fontSize: "var(--text-sm)",
             transition:
               "background-color var(--duration-fast) var(--ease-out-water)",
           }}
@@ -282,16 +292,10 @@ export function SectionsList({
           placeholder="Buscar por nome ou descrição..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="w-full max-w-xs rounded-[var(--radius-md)] border border-border-default bg-surface-card text-text-primary"
-          style={{
-            fontSize: "var(--text-sm)",
-            padding: "var(--input-py) var(--input-px)",
-          }}
+          className="w-full max-w-xs rounded-[var(--radius-md)] border border-border-default bg-surface-card text-sm text-text-primary"
+          style={{ padding: "var(--input-py) var(--input-px)" }}
         />
-        <label
-          className="flex cursor-pointer items-center gap-2 text-text-secondary"
-          style={{ fontSize: "var(--text-sm)" }}
-        >
+        <label className="flex cursor-pointer items-center gap-2 text-sm text-text-secondary">
           <input
             type="checkbox"
             checked={showInactive}
@@ -303,66 +307,24 @@ export function SectionsList({
       </div>
 
       {filtered.length === 0 ? (
-        <p
-          className="rounded-[var(--radius-lg)] border border-border-subtle bg-surface-card px-6 py-10 text-center text-text-secondary"
-          style={{ fontSize: "var(--text-sm)" }}
-        >
+        <p className="rounded-[var(--radius-lg)] border border-border-subtle bg-surface-card px-6 py-10 text-center text-sm text-text-secondary">
           {sections.length === 0
             ? "Nenhuma seção. Clique em “Nova Seção” para começar."
             : "Nenhuma seção corresponde aos filtros."}
         </p>
       ) : (
-        <div className="rounded-[var(--radius-lg)] border border-border-subtle">
-          <table className="w-full border-collapse text-left">
-            <thead>
-              <tr
-                className="border-b border-border-subtle bg-surface-shallow text-text-secondary"
-                style={{ fontSize: "var(--text-xs)" }}
-              >
-                <SortableHeader col="name" label="Nome" sort={sort} dir={dir} empresa={empresa} />
-                <SortableHeader col="description" label="Descrição" sort={sort} dir={dir} empresa={empresa} />
-                <SortableHeader col="displayOrder" label="Ordem" sort={sort} dir={dir} empresa={empresa} align="right" />
-                <SortableHeader col="status" label="Status" sort={sort} dir={dir} empresa={empresa} />
-                <th className="px-4 py-3 text-right font-medium">Ações</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((s) => (
-                <tr
-                  key={s.id}
-                  className="border-b border-border-subtle last:border-0"
-                  style={{ fontSize: "var(--text-sm)" }}
-                >
-                  <td className="px-4 py-3 text-text-primary" title={s.name}>
-                    {truncateWithEllipsis(s.name)}
-                  </td>
-                  <td
-                    className="px-4 py-3 text-text-secondary"
-                    title={s.description ?? undefined}
-                  >
-                    {truncateWithEllipsis(s.description)}
-                  </td>
-                  <td
-                    className="px-4 py-3 text-right text-text-secondary"
-                    style={{ fontVariantNumeric: "tabular-nums" }}
-                  >
-                    {s.displayOrder}
-                  </td>
-                  <td className="px-4 py-3">
-                    <SectionStatusBadge status={s.status} />
-                  </td>
-                  <td className="px-4 py-3">
-                    <RowActions
-                      row={s}
-                      isFirst={s.displayOrder === minOrder}
-                      isLast={s.displayOrder === maxOrder}
-                      onEdit={(row) => setModal({ mode: "edit", row })}
-                    />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="flex flex-col gap-3">
+          {filtered.map((s) => (
+            <SectionCard
+              key={s.id}
+              row={s}
+              isFirst={s.displayOrder === minOrder}
+              isLast={s.displayOrder === maxOrder}
+              open={expanded[s.id] ?? false}
+              onToggle={() => toggleExpanded(s.id)}
+              onEdit={(row) => setModal({ mode: "edit", row })}
+            />
+          ))}
         </div>
       )}
 
