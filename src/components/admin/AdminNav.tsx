@@ -7,7 +7,7 @@
  * the link list, so it drops into both without double-framing.
  *
  * Styling is Tailwind utilities + var() tokens (no globals.css
- * classes, no deps), matching funcionarios/LoginContent. Active item
+ * classes, no deps), matching colaboradores/LoginContent. Active item
  * is tinted sonar-50 / sonar-700 (the showcase's active treatment).
  * Icons are inline SVG (the codebase convention — see ThemeToggle).
  *
@@ -197,7 +197,7 @@ export function AdminNav({
     // Categorias de Avaliadores → Seções → Perguntas → Configs (you
     // define sections before the questions that live in them). Only the
     // screens that exist are listed; future items slot into place.
-    { href: "/admin/funcionarios", label: "Funcionários", icon: <IconUsers /> },
+    { href: "/admin/colaboradores", label: "Funcionários", icon: <IconUsers /> },
     {
       href: "/admin/evaluator-role-categories",
       label: "Categorias de Avaliadores",

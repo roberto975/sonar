@@ -17,7 +17,7 @@ import {
 import { CreateMemberSchema, UpdateMemberSchema } from "./schema";
 import { getCompanyName, type MemberActionResult } from "./queries";
 
-const LIST_PATH = "/admin/funcionarios";
+const LIST_PATH = "/admin/colaboradores";
 
 /**
  * Funcionários — mutations only. File-level "use server": every
@@ -350,7 +350,7 @@ export async function toggleMemberActive(
 
   const id = formData.get("id");
   if (typeof id !== "string" || id.length === 0) {
-    redirect(`/admin/funcionarios?error=not_found&empresa=${scopeFallback}`);
+    redirect(`/admin/colaboradores?error=not_found&empresa=${scopeFallback}`);
   }
 
   const found = await withTenant(ctx, (tx) =>
@@ -366,13 +366,13 @@ export async function toggleMemberActive(
   );
   const member = found[0];
   if (!member) {
-    redirect(`/admin/funcionarios?error=not_found&empresa=${scopeFallback}`);
+    redirect(`/admin/colaboradores?error=not_found&empresa=${scopeFallback}`);
   }
 
   const companyId = member.companyId ?? "";
   if (!member.onboardingCompleted) {
     redirect(
-      `/admin/funcionarios?error=pending_onboarding&empresa=${companyId}`,
+      `/admin/colaboradores?error=pending_onboarding&empresa=${companyId}`,
     );
   }
 
@@ -394,12 +394,12 @@ export async function toggleMemberActive(
   // Outside the try: redirect throws NEXT_REDIRECT and must not be
   // caught. No revalidatePath — see createMember.
   if (outcome === "max_users") {
-    redirect(`/admin/funcionarios?error=max_users&empresa=${companyId}`);
+    redirect(`/admin/colaboradores?error=max_users&empresa=${companyId}`);
   }
   if (outcome === "unknown") {
-    redirect(`/admin/funcionarios?error=unknown&empresa=${companyId}`);
+    redirect(`/admin/colaboradores?error=unknown&empresa=${companyId}`);
   }
-  redirect(`/admin/funcionarios?toggled=true&empresa=${companyId}`);
+  redirect(`/admin/colaboradores?toggled=true&empresa=${companyId}`);
 }
 
 /**
@@ -425,7 +425,7 @@ export async function resendOnboardingAction(
 
   const id = formData.get("id");
   if (typeof id !== "string" || id.length === 0) {
-    redirect(`/admin/funcionarios?error=not_found&empresa=${scopeFallback}`);
+    redirect(`/admin/colaboradores?error=not_found&empresa=${scopeFallback}`);
   }
 
   const found = await withTenant(ctx, (tx) =>
@@ -443,17 +443,17 @@ export async function resendOnboardingAction(
   );
   const member = found[0];
   if (!member) {
-    redirect(`/admin/funcionarios?error=not_found&empresa=${scopeFallback}`);
+    redirect(`/admin/colaboradores?error=not_found&empresa=${scopeFallback}`);
   }
 
   const companyId = member.companyId ?? "";
   if (member.onboardingCompleted) {
     redirect(
-      `/admin/funcionarios?error=already_onboarded&empresa=${companyId}`,
+      `/admin/colaboradores?error=already_onboarded&empresa=${companyId}`,
     );
   }
   if (!member.isActive) {
-    redirect(`/admin/funcionarios?error=user_inactive&empresa=${companyId}`);
+    redirect(`/admin/colaboradores?error=user_inactive&empresa=${companyId}`);
   }
 
   const companyName = (await getCompanyName(ctx, companyId)) ?? "";
@@ -468,7 +468,7 @@ export async function resendOnboardingAction(
     });
   } catch (err) {
     console.error("[resendOnboarding] pipeline error:", err);
-    redirect(`/admin/funcionarios?error=unknown&empresa=${companyId}`);
+    redirect(`/admin/colaboradores?error=unknown&empresa=${companyId}`);
   }
 
   if (!result.ok) {
@@ -477,8 +477,8 @@ export async function resendOnboardingAction(
     );
     const flag =
       result.reason === "email_failed" ? "email_failed" : "unknown";
-    redirect(`/admin/funcionarios?error=${flag}&empresa=${companyId}`);
+    redirect(`/admin/colaboradores?error=${flag}&empresa=${companyId}`);
   }
 
-  redirect(`/admin/funcionarios?resent=true&empresa=${companyId}`);
+  redirect(`/admin/colaboradores?resent=true&empresa=${companyId}`);
 }

@@ -48,7 +48,7 @@ export default async function AdminHomePage() {
         </h2>
         <ul className="mt-4 flex flex-col gap-3">
           {[
-            { label: "Funcionários", href: "/admin/funcionarios" },
+            { label: "Funcionários", href: "/admin/colaboradores" },
             { label: "Perguntas e seções" },
             { label: "Templates" },
           ].map(({ label, href }) => (

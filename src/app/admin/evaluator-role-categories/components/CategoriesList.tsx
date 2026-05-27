@@ -14,13 +14,13 @@ import type {
   CategoryStatus,
   SortDir,
 } from "../queries";
-import { EmpresaFilter } from "../../funcionarios/components/EmpresaFilter";
+import { EmpresaFilter } from "../../colaboradores/components/EmpresaFilter";
 import { CategoryFlash } from "./CategoryFlash";
 import { CategoryForm } from "./CategoryForm";
 
 const LIST_PATH = "/admin/evaluator-role-categories";
 
-/** Status pill (Ativa / Desativada), mirroring funcionarios'
+/** Status pill (Ativa / Desativada), mirroring colaboradores'
  *  StatusBadge inline recipe (color-mix over a token). */
 function CategoryStatusBadge({ status }: { status: CategoryStatus }) {
   const token =
@@ -82,7 +82,7 @@ function SortArrow({ dir }: { dir: SortDir }) {
   );
 }
 
-/** Sortable column header — same behavior as funcionarios: Link that
+/** Sortable column header — same behavior as colaboradores: Link that
  *  flips ?sort/?dir (active column toggles asc↔desc), preserving
  *  ?empresa=. Server-side ORDER BY does the work. */
 function SortableHeader({
@@ -107,7 +107,7 @@ function SortableHeader({
   params.set("dir", nextDir);
   if (empresa) params.set("empresa", empresa);
 
-  // <Link> (not a button) so the hover matches funcionarios exactly —
+  // <Link> (not a button) so the hover matches colaboradores exactly —
   // an anchor gives the pointer cursor + the same hover:text shift.
   return (
     <th className={`px-4 py-3 font-medium ${align === "right" ? "text-right" : ""}`}>

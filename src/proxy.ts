@@ -95,9 +95,9 @@ export default auth((req) => {
   //       the same place rule (a) already lives.
   //
   //    Deep-links are preserved by the exact-path check: an admin
-  //    whose session expired on /admin/funcionarios is sent to
-  //    /login?from=/admin/funcionarios by the auth check above;
-  //    after login safeFrom = /admin/funcionarios (not the
+  //    whose session expired on /admin/colaboradores is sent to
+  //    /login?from=/admin/colaboradores by the auth check above;
+  //    after login safeFrom = /admin/colaboradores (not the
   //    /dashboard default), so it never hits rule (b). The match is
   //    `=== "/dashboard"` (not startsWith) so any future
   //    /dashboard/* an admin legitimately deep-links to is honored.

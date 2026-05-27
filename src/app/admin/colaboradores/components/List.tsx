@@ -18,7 +18,7 @@ import { StatusBadge } from "./StatusBadge";
 import { ToggleActiveButton } from "./ToggleActiveButton";
 import { ToggleInativos } from "./ToggleInativos";
 
-const LIST_PATH = "/admin/funcionarios";
+const LIST_PATH = "/admin/colaboradores";
 
 /**
  * Funcionários table (Client Component).
@@ -164,7 +164,7 @@ function SortableHeader({
   return (
     <th className="px-4 py-3 font-medium">
       <Link
-        href={`/admin/funcionarios?${params.toString()}`}
+        href={`/admin/colaboradores?${params.toString()}`}
         scroll={false}
         aria-label={`Ordenar por ${label}, ${nextDir === "asc" ? "crescente" : "decrescente"}`}
         className={

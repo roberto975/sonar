@@ -10,7 +10,7 @@ import type {
   SectionOption,
   SectionWithQuestions,
 } from "../queries";
-import { EmpresaFilter } from "../../funcionarios/components/EmpresaFilter";
+import { EmpresaFilter } from "../../colaboradores/components/EmpresaFilter";
 import { CreateQuestionForm } from "./CreateQuestionForm";
 import { EditQuestionForm } from "./EditQuestionForm";
 import { SectionBlock } from "./SectionBlock";

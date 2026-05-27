@@ -14,7 +14,7 @@ import type {
   SectionStatus,
   SortDir,
 } from "../queries";
-import { EmpresaFilter } from "../../funcionarios/components/EmpresaFilter";
+import { EmpresaFilter } from "../../colaboradores/components/EmpresaFilter";
 import { CreateSectionForm } from "./CreateSectionForm";
 import { EditSectionForm } from "./EditSectionForm";
 import { SectionFlash } from "./SectionFlash";

@@ -11,16 +11,16 @@ import { CategoriesList } from "./components/CategoriesList";
 
 /**
  * Categorias de Avaliadores — admin CRUD (Sprint 1 dia 4, COMMIT 3).
- * Mirrors the funcionarios page: re-derive ctx (auth() is cached, so
+ * Mirrors the colaboradores page: re-derive ctx (auth() is cached, so
  * it's free), validate ?sort/?dir against the whitelist, resolve the
  * in-view company (admin → session; super_admin → ?empresa= or the
  * first company), and hand everything to the client island. RLS does
  * the row scoping.
  *
- * Unlike funcionarios (separate /novo + /[id] routes), create/edit
+ * Unlike colaboradores (separate /novo + /[id] routes), create/edit
  * happen in the shared <Modal>, so the title row + "Nova Categoria"
  * button live inside CategoriesList (client) — the only structural
- * difference from the funcionarios layout.
+ * difference from the colaboradores layout.
  */
 export default async function EvaluatorRoleCategoriesPage({
   searchParams,

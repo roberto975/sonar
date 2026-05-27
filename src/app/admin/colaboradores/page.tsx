@@ -37,7 +37,7 @@ import { List } from "./components/List";
  *
  * Mutations (Cadastrar/Editar/…) are Gate 3B — placeholders for now.
  */
-export default async function FuncionariosPage({
+export default async function ColaboradoresPage({
   searchParams,
 }: {
   searchParams: Promise<{ empresa?: string; sort?: string; dir?: string }>;

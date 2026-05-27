@@ -2,7 +2,7 @@
 
 /**
  * Shared modal dialog. Used by the admin CRUD screens for create/edit
- * forms (categorias now; funcionarios migrates next).
+ * forms (categorias now; colaboradores migrates next).
  *
  * Centering is a fixed full-viewport flex container — `inset-0 flex
  * items-center justify-center` — so the panel is ALWAYS centered

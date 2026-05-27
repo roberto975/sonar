@@ -4,7 +4,7 @@ import { useEffect, useMemo } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 /**
- * Flash banner for the seções screen — same recipe as the funcionarios
+ * Flash banner for the seções screen — same recipe as the colaboradores
  * FlashMessage / categorias CategoryFlash (closed map, no local state,
  * URL stripped after 4s). create/edit set their flag via the client
  * after the modal closes; toggle + reorder set theirs via redirect.

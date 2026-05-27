@@ -12,7 +12,7 @@ import { CreateCategorySchema, UpdateCategorySchema } from "./schema";
 import type { ActionResult } from "./queries";
 
 /**
- * Categorias de Avaliadores — mutations. Mirrors the funcionarios
+ * Categorias de Avaliadores — mutations. Mirrors the colaboradores
  * actions discipline: requireManager re-checks the role (a server
  * action is a public endpoint), withTenant scopes via RLS, mapDbError
  * turns Postgres SQLSTATE+constraint into friendly copy.
@@ -23,7 +23,7 @@ import type { ActionResult } from "./queries";
  *     messages) or close + flash on success. They revalidate the list
  *     path instead of redirecting.
  *   - toggle (Desativar/Reativar) is a plain inline <form> → it
- *     redirects with a flash querystring, exactly like funcionarios'
+ *     redirects with a flash querystring, exactly like colaboradores'
  *     toggleMemberActive.
  */
 

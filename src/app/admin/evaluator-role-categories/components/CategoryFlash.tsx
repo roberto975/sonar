@@ -5,7 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 /**
  * Flash banner for the categorias screen — same recipe as the
- * funcionarios FlashMessage (closed map of known flags, no local
+ * colaboradores FlashMessage (closed map of known flags, no local
  * state, URL stripped after 4s, color-mix banner over success/danger
  * tokens). Create/edit set their flag via the client (router.replace
  * after the modal closes); the toggle action sets its flag via
