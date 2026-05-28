@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 
 import { AdminNav } from "@/components/admin/AdminNav";
 import { AdminSidebarMobile } from "@/components/admin/AdminSidebarMobile";
+import { TopProgressBar } from "@/components/TopProgressBar";
 import { Topbar } from "@/components/topbar/Topbar";
 import {
   assertCompanyActive,
@@ -58,6 +59,7 @@ export default async function AdminLayout({
 
   return (
     <>
+      <TopProgressBar />
       <Topbar />
       {/* Collapsible glass rail (md+). Fixed below the 67px Topbar,
           full height. w-16 collapsed → w-60 on hover/focus-within, with

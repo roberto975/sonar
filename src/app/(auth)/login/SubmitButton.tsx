@@ -35,13 +35,29 @@ import { useFormStatus } from "react-dom";
  * design-system tokens that don't have a Tailwind utility; typography
  * comes from `text-base` (bound to `--text-base` via `@theme inline`).
  */
-export function SubmitButton({ children }: { children: ReactNode }) {
+/**
+ * `loading` is an extra-pending override controlled by the parent.
+ * `useFormStatus.pending` flips back to `false` the instant the
+ * server action resolves — but on success we still need to render
+ * "Entrando..." while `router.push` swaps the route, otherwise the
+ * button flickers back to "Entrar" for a frame before the next page
+ * paints. The parent (LoginContent) passes `loading=true` from the
+ * moment it sees `status: "success"` until the navigation commits.
+ */
+export function SubmitButton({
+  children,
+  loading = false,
+}: {
+  children: ReactNode;
+  loading?: boolean;
+}) {
   const { pending } = useFormStatus();
+  const showSpinner = pending || loading;
 
   return (
     <button
       type="submit"
-      disabled={pending}
+      disabled={showSpinner}
       className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-sonar-500 px-5 text-base font-medium text-text-on-accent hover:bg-sonar-700 active:translate-y-[0.5px] disabled:cursor-not-allowed disabled:opacity-50"
       style={{
         height: "var(--btn-lg-height)",
@@ -49,7 +65,7 @@ export function SubmitButton({ children }: { children: ReactNode }) {
           "background-color var(--duration-fast) var(--ease-out-water), transform var(--duration-fast) var(--ease-out-water)",
       }}
     >
-      {pending ? (
+      {showSpinner ? (
         <>
           <SonarSpinner />
           Entrando...
