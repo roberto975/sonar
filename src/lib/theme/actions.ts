@@ -1,6 +1,5 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 
 import { THEME_COOKIE, type Theme } from "./cookie";
@@ -8,12 +7,14 @@ import { THEME_COOKIE, type Theme } from "./cookie";
 /**
  * Persist the user's explicit theme choice.
  *
- * Flow: client toggle calls this → cookie is written → the root
- * layout (a Server Component) is revalidated, re-reads the cookie and
- * re-renders `<html data-theme>`. Because `@theme inline` keeps
- * `var()` in the generated utility classes, the swap is reactive at
- * runtime with no rebuild and no client-side theme manipulation —
- * the new server HTML simply carries the new attribute.
+ * Flow: client toggle mutates `<html data-theme>` directly for an
+ * instant visual swap, then fires this action to write the cookie so
+ * the choice survives a refresh / new tab / future session. No
+ * `revalidatePath` — the DOM is already correct in the current page,
+ * and the next full navigation will re-render the root layout from
+ * the updated cookie naturally. Calling `revalidatePath("/", "layout")`
+ * here would force a full layout re-render (network + RSC payload)
+ * for zero visible effect, which was what made the toggle feel slow.
  *
  * The argument is validated against the literal union before it
  * touches the cookie: this is a server action (a public endpoint),
@@ -33,8 +34,4 @@ export async function setThemeAction(theme: Theme): Promise<void> {
     maxAge: 60 * 60 * 24 * 365, // 1 year
     path: "/",
   });
-
-  // "layout" scope: re-render the root layout so <html data-theme>
-  // reflects the new cookie on the very next render.
-  revalidatePath("/", "layout");
 }

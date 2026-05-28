@@ -214,7 +214,17 @@ export function AdminNav({
           <Link
             key={item.label}
             href={item.href}
-            onClick={onNavigate}
+            onClick={(e) => {
+              // Blur the link after a mouse click so the rail can
+              // collapse on mouse-out. Without this, `:focus-within`
+              // on the sidebar keeps the labels expanded after every
+              // navigation, even when the cursor has moved away.
+              // Keyboard users still get the rail expanded via
+              // `:focus-within` while tabbing — they re-enter via
+              // keyboard on the next page.
+              e.currentTarget.blur();
+              onNavigate?.();
+            }}
             aria-current={active ? "page" : undefined}
             title={collapsible ? item.label : undefined}
             className={

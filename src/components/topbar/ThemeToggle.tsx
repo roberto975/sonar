@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useSyncExternalStore, useTransition } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { setThemeAction } from "@/lib/theme/actions";
 import type { Theme } from "@/lib/theme/cookie";
@@ -47,36 +47,56 @@ function useOsPrefersDark(): boolean {
  *
  * Clicking always writes an EXPLICIT cookie (light or dark), which
  * from then on wins over the OS (see globals.css lines 110-122).
+ *
+ * Optimistic flow: the click mutates `<html data-theme>` directly in
+ * the same tick — CSS variables flip on the next frame, so the user
+ * sees the theme change as soon as the click registers. The cookie
+ * write happens in the background; no `revalidatePath`, no server
+ * round-trip blocking the UI. The cookie still wins on first paint
+ * of the next navigation, which is what keeps SSR honest.
  */
 export function ThemeToggle({ currentTheme }: { currentTheme: Theme | null }) {
   const [pulsing, setPulsing] = useState(false);
-  const [isPending, startTransition] = useTransition();
   const osPrefersDark = useOsPrefersDark();
 
-  // Effective theme: an explicit cookie wins; otherwise follow the
-  // OS. The server snapshot is "light" (osPrefersDark === false), so
-  // SSR and first client render match before the real value resolves.
-  const effective: Theme = currentTheme
+  // Locally chosen theme overrides the server-rendered cookie value
+  // until the next full navigation. Without this, the icon would lag
+  // behind the actual `<html data-theme>` until the page reloads.
+  const [optimistic, setOptimistic] = useState<Theme | null>(null);
+
+  const persistedOrOs: Theme = currentTheme
     ? currentTheme
     : osPrefersDark
       ? "dark"
       : "light";
-
+  const effective: Theme = optimistic ?? persistedOrOs;
   const target: Theme = effective === "dark" ? "light" : "dark";
 
+  // Keep `<html data-theme>` aligned with the optimistic choice in
+  // case React re-renders for unrelated reasons (e.g. a route change
+  // re-paints the layout). The cookie still drives the server-rendered
+  // attribute on a fresh load.
+  useEffect(() => {
+    if (optimistic) {
+      document.documentElement.dataset.theme = optimistic;
+    }
+  }, [optimistic]);
+
   function handleClick() {
+    document.documentElement.dataset.theme = target;
+    setOptimistic(target);
     setPulsing(true);
     window.setTimeout(() => setPulsing(false), 750);
-    startTransition(() => {
-      void setThemeAction(target);
-    });
+    // Fire-and-forget: cookie persistence runs in the background.
+    // A failed write degrades to "theme not remembered next session",
+    // which is acceptable — the current session already looks right.
+    void setThemeAction(target);
   }
 
   return (
     <button
       type="button"
       onClick={handleClick}
-      disabled={isPending}
       aria-label={
         target === "dark" ? "Mudar para tema escuro" : "Mudar para tema claro"
       }

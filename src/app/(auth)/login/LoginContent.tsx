@@ -47,7 +47,7 @@
  * `style={{ fontSize: ... }}`.
  */
 
-import { useActionState, useEffect, useRef } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 
 import { useSonar } from "@/components/SonarCanvas";
@@ -83,6 +83,24 @@ export function LoginContent() {
   const searchParams = useSearchParams();
   const { emitPulse } = useSonar();
   const [state, formAction] = useActionState(loginAction, INITIAL_STATE);
+
+  // Controlled inputs — React 19's `<form action={...}>` resets
+  // uncontrolled inputs after every successful action. Without
+  // controlled values, the user would briefly see the form empty
+  // between the action resolving and `router.push` painting the
+  // next page. Holding email/password in local state side-steps the
+  // reset entirely.
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+
+  // Bridges the gap between "action resolved successfully" and
+  // "next page painted". `useFormStatus.pending` already flips back
+  // to `false` at the moment the action resolves, so the submit
+  // button would flicker to "Entrar" for one frame before nav. We
+  // pass this to <SubmitButton loading=...> so it keeps the spinner
+  // and disabled state until the route changes (and the form
+  // unmounts).
+  const isLeaving = state.status === "success";
 
   // Dedupe key — prevents the pulse-and-navigate side effect from
   // firing twice when both `state` and `searchParams` change in
@@ -193,6 +211,9 @@ export function LoginContent() {
             name="email"
             required
             autoComplete="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            readOnly={isLeaving}
             className="w-full rounded-md border border-border-strong bg-surface-card text-base text-text-primary focus:border-sonar-500 focus:outline-none focus:shadow-[0_0_0_3px_color-mix(in_oklab,var(--sonar-500)_18%,transparent)]"
             style={{
               paddingTop: "var(--input-py)",
@@ -218,6 +239,9 @@ export function LoginContent() {
             name="password"
             required
             autoComplete="current-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            readOnly={isLeaving}
             className="w-full rounded-md border border-border-strong bg-surface-card text-base text-text-primary focus:border-sonar-500 focus:outline-none focus:shadow-[0_0_0_3px_color-mix(in_oklab,var(--sonar-500)_18%,transparent)]"
             style={{
               paddingTop: "var(--input-py)",
@@ -230,7 +254,7 @@ export function LoginContent() {
           />
         </div>
 
-        <SubmitButton>Entrar</SubmitButton>
+        <SubmitButton loading={isLeaving}>Entrar</SubmitButton>
       </form>
     </div>
   );
