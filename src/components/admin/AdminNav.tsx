@@ -131,6 +131,26 @@ function IconLayers() {
   );
 }
 
+function IconClipboard() {
+  return (
+    <svg
+      width="15"
+      height="15"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="8" y="2" width="8" height="4" rx="1" />
+      <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+      <path d="M8 12h8M8 16h5" />
+    </svg>
+  );
+}
+
 function isActive(pathname: string, href: string, exact?: boolean): boolean {
   if (exact) return pathname === href;
   return pathname === href || pathname.startsWith(`${href}/`);
@@ -204,6 +224,7 @@ export function AdminNav({
     },
     { href: "/admin/sections", label: "Seções", icon: <IconList /> },
     { href: "/admin/questions", label: "Perguntas", icon: <IconListChecks /> },
+    { href: "/admin/modelos", label: "Modelos", icon: <IconClipboard /> },
   ];
 
   return (

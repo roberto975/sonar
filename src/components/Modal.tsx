@@ -41,16 +41,32 @@ function IconClose() {
   );
 }
 
+/**
+ * Width sizes. Defaults to "lg" (max-w-2xl = 42rem ≈ 672px) — wide
+ * enough for two-column form layouts and the SectionPicker without
+ * crowding. "md" stays available for simple confirm-style modals;
+ * "xl" (max-w-4xl ≈ 896px) for content-heavy pickers if needed.
+ */
+type ModalSize = "md" | "lg" | "xl";
+
+const SIZE_CLASS: Record<ModalSize, string> = {
+  md: "max-w-md",
+  lg: "max-w-2xl",
+  xl: "max-w-4xl",
+};
+
 export function Modal({
   open,
   onClose,
   title,
   children,
+  size = "lg",
 }: {
   open: boolean;
   onClose: () => void;
   title: string;
   children: ReactNode;
+  size?: ModalSize;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
 
@@ -98,7 +114,7 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="relative z-10 flex max-h-[90vh] w-full max-w-md flex-col overflow-y-auto rounded-[var(--radius-lg)] border border-border-default bg-surface-card p-6 shadow-[var(--shadow-lg)]"
+        className={`relative z-10 flex max-h-[90vh] w-full ${SIZE_CLASS[size]} flex-col overflow-y-auto rounded-[var(--radius-lg)] border border-border-default bg-surface-card p-6 shadow-[var(--shadow-lg)]`}
       >
         <div className="mb-5 flex items-center justify-between gap-4">
           <h2 className="text-lg font-semibold text-text-primary">

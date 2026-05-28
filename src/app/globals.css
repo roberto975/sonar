@@ -507,3 +507,46 @@ body {
     opacity: 0;
   }
 }
+
+/* ─── Scrollbars ──────────────────────────────────────────────────────────
+ *
+ * Custom scrollbar across the whole app so modals + long lists don't fall
+ * back to the OS-default chunky white-and-gray bar. Uses --sonar-500 mixed
+ * with transparent: light/dark themes both look right because --sonar-500
+ * is theme-aware, and the color-mix softens it so the bar reads as accent
+ * without screaming. `background-clip: padding-box` + transparent border
+ * gives the thumb a clean inset look that doesn't touch the track.
+ *
+ * Firefox uses scrollbar-width/scrollbar-color (the limited but standard
+ * properties). Chromium/WebKit gets the richer ::-webkit-scrollbar API.
+ */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklab, var(--sonar-500) 40%, transparent)
+    transparent;
+}
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background-color: color-mix(in oklab, var(--sonar-500) 35%, transparent);
+  border-radius: var(--radius-full);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+  transition: background-color var(--duration-fast) var(--ease-out-water);
+}
+*::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in oklab, var(--sonar-500) 60%, transparent);
+  background-clip: padding-box;
+}
+*::-webkit-scrollbar-thumb:active {
+  background-color: color-mix(in oklab, var(--sonar-500) 75%, transparent);
+  background-clip: padding-box;
+}
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
