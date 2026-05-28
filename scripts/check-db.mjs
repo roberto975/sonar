@@ -455,13 +455,16 @@ try {
               'cycle_snapshot_sections',
               'cycle_snapshot_questions',
               'cycle_snapshot_templates',
-              'cycle_snapshot_template_sections',
-              'cycle_snapshot_template_questions'
+              'cycle_snapshot_template_sections'
             )`,
+        // cycle_snapshot_template_questions was M0015's 6th table and
+        // was dropped in M0019 (composition simplified to template →
+        // sections with weight; per-template question selection
+        // removed).
       );
-      if (tables.rows.length !== 6) {
+      if (tables.rows.length !== 5) {
         throw new Error(
-          `M0015: expected 6 new tables, got ${tables.rows.length}`,
+          `M0015: expected 5 cycle/snapshot tables (post-M0019), got ${tables.rows.length}`,
         );
       }
 
@@ -532,8 +535,10 @@ try {
         );
       }
 
-      // ---------- 9 new triggers (3 numeric BEFORE on cycles +
-      //            1 AFTER on cycles + 5 reject on snapshot tables) ----------
+      // ---------- 8 new triggers (3 numeric BEFORE on cycles +
+      //            1 AFTER on cycles + 4 reject on snapshot tables) ----------
+      // M0019 dropped trg_cycle_snapshot_template_questions_reject_mutation
+      // when its parent table was removed.
       const expectedTriggers = [
         "trg_cycles_01_validate_status_transition",
         "trg_cycles_02_set_transition_timestamps",
@@ -543,7 +548,6 @@ try {
         "trg_cycle_snapshot_questions_reject_mutation",
         "trg_cycle_snapshot_templates_reject_mutation",
         "trg_cycle_snapshot_template_sections_reject_mutation",
-        "trg_cycle_snapshot_template_questions_reject_mutation",
       ];
       const triggers = await client.query(
         `SELECT DISTINCT trigger_name FROM information_schema.triggers
@@ -564,11 +568,11 @@ try {
            FROM pg_class
           WHERE relname IN (
             'cycles', 'cycle_snapshot_sections', 'cycle_snapshot_questions',
-            'cycle_snapshot_templates', 'cycle_snapshot_template_sections',
-            'cycle_snapshot_template_questions'
+            'cycle_snapshot_templates', 'cycle_snapshot_template_sections'
           ) AND relnamespace = 'public'::regnamespace`,
       );
-      if (rls.rows.length !== 6) {
+      // M0019 dropped cycle_snapshot_template_questions → 5 tables remain.
+      if (rls.rows.length !== 5) {
         throw new Error("M0015: pg_class missing rows for new tables");
       }
       for (const r of rls.rows) {
@@ -579,24 +583,24 @@ try {
         }
       }
 
-      // ---------- 18 policies (3 per × 6 tables) ----------
+      // ---------- 15 policies (3 per × 5 tables; M0019 dropped the
+      //            6th table with its 3 policies) ----------
       const policies = await client.query(
         `SELECT COUNT(*)::int AS n FROM pg_policies
           WHERE schemaname = 'public'
             AND tablename IN (
               'cycles', 'cycle_snapshot_sections', 'cycle_snapshot_questions',
-              'cycle_snapshot_templates', 'cycle_snapshot_template_sections',
-              'cycle_snapshot_template_questions'
+              'cycle_snapshot_templates', 'cycle_snapshot_template_sections'
             )`,
       );
-      if (policies.rows[0].n !== 18) {
+      if (policies.rows[0].n !== 15) {
         throw new Error(
-          `M0015: expected 18 policies, got ${policies.rows[0].n}`,
+          `M0015: expected 15 policies (post-M0019), got ${policies.rows[0].n}`,
         );
       }
 
       console.log(
-        `M0015 structural OK: 6 new tables, ${cycleChecks.length} cycle CHECKs, ${newFunctions.length} SECURITY INVOKER functions, ${expectedTriggers.length} triggers, RLS forced on all 6, 18 policies; "4 doors" invariant intact`,
+        `M0015 structural OK: 5 cycle/snapshot tables (post-M0019), ${cycleChecks.length} cycle CHECKs, ${newFunctions.length} SECURITY INVOKER functions, ${expectedTriggers.length} triggers, RLS forced on all 5, 15 policies; "4 doors" invariant intact`,
       );
     } finally {
       client.release();
@@ -1313,24 +1317,20 @@ try {
            ($2, $4, 'T B')`,
         [TEMPLATE_A, TEMPLATE_B, COMPANY_A, COMPANY_B],
       );
-      await client.query(
-        `INSERT INTO template_questions (template_id, question_id, position) VALUES
-           ($1, $3, 100),
-           ($2, $4, 100)`,
-        [TEMPLATE_A, TEMPLATE_B, QUESTION_A, QUESTION_B],
-      );
+      // template_questions was seeded here before M0019. Post-M0019
+      // the junction no longer exists; recursive RLS coverage on the
+      // template-junction axis is provided by template_sections,
+      // exercised in the M0014 block (search "INSERT INTO template_sections").
 
       // Cycle-structure fixtures: which column scopes each table to
-      // the rows seeded above. template_questions has a composite PK
-      // (no `id`) so it is scoped by template_id.
+      // the rows seeded above.
       const cycleFixtures = [
         ["sections", "id", [SECTION_A, SECTION_B]],
         ["questions", "id", [QUESTION_A, QUESTION_B]],
         ["templates", "id", [TEMPLATE_A, TEMPLATE_B]],
-        ["template_questions", "template_id", [TEMPLATE_A, TEMPLATE_B]],
       ];
 
-      // 4q. super_admin sees all 4 tables × 2 rows each.
+      // 4q. super_admin sees all 3 tables × 2 rows each.
       for (const [tbl, col, ids] of cycleFixtures) {
         await expectCount("super_admin", tbl, col, ids, 2);
       }
@@ -1375,28 +1375,15 @@ try {
         [SECTION_B],
       );
 
-      // 4t.2: admin@A INSERT template_question(template_A, question_B).
-      // template_id check passes (template_A is admin's), but the
-      // questions subquery in the policy fails — QUESTION_B is not
-      // visible via questions' own RLS → rejected. This case was the
-      // reason the policy was strengthened to include the questions
-      // EXISTS clause.
-      await expectRejected(
-        "admin@A recursive cross-tenant: template_question with question of B",
-        `INSERT INTO template_questions (template_id, question_id, position)
-         VALUES ($1, $2, 200)`,
-        [TEMPLATE_A, QUESTION_B],
-      );
-
-      // 4t.3: admin@A INSERT template_question(template_B, question_A).
-      // template_id check fails directly — TEMPLATE_B not visible →
-      // rejected. (Symmetric to 4t.2 but on the template axis.)
-      await expectRejected(
-        "admin@A recursive cross-tenant: template_question with template of B",
-        `INSERT INTO template_questions (template_id, question_id, position)
-         VALUES ($1, $2, 200)`,
-        [TEMPLATE_B, QUESTION_A],
-      );
+      // (Pre-M0019 there were two more recursive RLS cases here
+      // exercising template_questions on both axes — template-of-B
+      // and question-of-B. The junction was dropped in M0019;
+      // equivalent recursive coverage on the template-junction axis
+      // lives in the M0014 template_sections fixtures (search
+      // "INSERT INTO template_sections"). The questions-axis case
+      // (4t.1 above) still exercises the same RLS-recursive property
+      // on questions.section_id, which is the canonical example
+      // documented in ANONYMITY.md §3.8.1.)
 
       // 4u. member@A SELECT — also sees 1 of each (member policy admits).
       await client.query(
@@ -1407,7 +1394,7 @@ try {
         await expectCount("member@A", tbl, col, ids, 1);
       }
 
-      // 4v. member@A INSERT rejected for all four — no member INSERT policy.
+      // 4v. member@A INSERT rejected for all three — no member INSERT policy.
       await expectRejected(
         "member@A INSERT sections",
         "INSERT INTO sections (company_id, name) VALUES ($1, 'x')",
@@ -1423,12 +1410,9 @@ try {
         "INSERT INTO templates (company_id, name) VALUES ($1, 'x')",
         [COMPANY_A],
       );
-      await expectRejected(
-        "member@A INSERT template_questions",
-        `INSERT INTO template_questions (template_id, question_id, position)
-         VALUES ($1, $2, 200)`,
-        [TEMPLATE_A, QUESTION_A],
-      );
+      // (M0019 removed template_questions; member INSERT rejection
+      // on the template-junction axis is covered by template_sections
+      // tests in the M0014 block.)
 
       // ---------- find_user_for_login (M0007) ----------
       // Two cases against the same seeded users — proves COALESCE
@@ -3806,7 +3790,6 @@ try {
     //       sections             → SELECT, INSERT, UPDATE, DELETE (4)
     //       questions            → SELECT, INSERT, UPDATE, DELETE (4)
     //       templates            → SELECT, INSERT, UPDATE, DELETE (4)
-    //       template_questions   → SELECT, INSERT, UPDATE, DELETE (4)
     //       accounts             → SELECT, INSERT, UPDATE, DELETE (4, M0008 adapter)
     //       sessions             → SELECT, INSERT, UPDATE, DELETE (4, M0008 adapter)
     //       verification_tokens  → SELECT, INSERT, UPDATE, DELETE (4, M0008 adapter)
@@ -3817,18 +3800,18 @@ try {
     //       cycle_snapshot_questions → SELECT, INSERT, UPDATE, DELETE (4, M0015)
     //       cycle_snapshot_templates → SELECT, INSERT, UPDATE, DELETE (4, M0015)
     //       cycle_snapshot_template_sections → SELECT, INSERT, UPDATE, DELETE (4, M0015)
-    //       cycle_snapshot_template_questions → SELECT, INSERT, UPDATE, DELETE (4, M0015)
     //       cycle_assignments    → SELECT, INSERT, UPDATE, DELETE (4, M0016)
     //       pending_submissions  → SELECT, INSERT, UPDATE, DELETE (4, M0017)
     //       responses            → SELECT, INSERT, UPDATE, DELETE (4, M0017)
-    //                                                       total 83
+    //       (M0019 dropped template_questions + cycle_snapshot_template_questions → -8)
+    //                                                       total 75
     const grants = await pool.query(
       `SELECT table_name, privilege_type
        FROM information_schema.table_privileges
        WHERE grantee = 'sonar_app' AND table_schema = 'public'
        ORDER BY table_name, privilege_type`,
     );
-    const EXPECTED_GRANT_COUNT = 83;
+    const EXPECTED_GRANT_COUNT = 75;
     if (grants.rows.length !== EXPECTED_GRANT_COUNT) {
       throw new Error(
         `expected ${EXPECTED_GRANT_COUNT} grants for sonar_app on public.*, got ${grants.rows.length}: ${JSON.stringify(grants.rows)}`,
@@ -3838,7 +3821,7 @@ try {
     console.log("post-migration role state OK:");
     console.log(`  - current_user: ${rolname}, rolbypassrls=${rolbypassrls}`);
     console.log(
-      `  - sonar_app grants on public: ${grants.rows.length} rows (4+4 base + 1+2 restrictive + 4×4 cycle structure + 4×3 auth adapter + 4×2 M0014 + 4×6 M0015 + 4×1 M0016 + 4×2 M0017)`,
+      `  - sonar_app grants on public: ${grants.rows.length} rows (4+4 base + 1+2 restrictive + 4×3 templates pool + 4×3 auth adapter + 4×2 M0014 + 4×5 M0015 + 4×1 M0016 + 4×2 M0017)`,
     );
   }
 } catch (err) {

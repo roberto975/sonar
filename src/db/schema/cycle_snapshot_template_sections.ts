@@ -25,9 +25,16 @@
  * `display_order`: copied from the pool's template_sections at
  * activation. Same generous-spacing semantics — no UNIQUE constraint
  * per (snapshot_template_id, display_order).
+ *
+ * `weight`: frozen copy of template_sections.weight at activation.
+ * Report formula consumes this snapshot value — tuning the pool
+ * weight afterwards does NOT rewrite history. DB-level CHECK
+ * `weight > 0` mirrors the pool constraint.
  */
 
+import { sql } from "drizzle-orm";
 import {
+  check,
   index,
   integer,
   pgTable,
@@ -52,11 +59,16 @@ export const cycleSnapshotTemplateSections = pgTable(
         onDelete: "cascade",
       }),
     displayOrder: integer("display_order").notNull().default(0),
+    weight: integer("weight").notNull().default(10),
   },
   (table) => [
     primaryKey({
       columns: [table.snapshotTemplateId, table.snapshotSectionId],
     }),
+    check(
+      "cycle_snapshot_template_sections_weight_positive",
+      sql`${table.weight} > 0`,
+    ),
     index("cycle_snapshot_template_sections_template_id_idx").on(
       table.snapshotTemplateId,
     ),

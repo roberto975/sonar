@@ -2,52 +2,49 @@
  * Sonar — template_sections JUNCTION table.
  *
  * Links a `template` to the `sections` it includes, with a
- * `display_order` integer for UI ordering. Composite PK
- * `(template_id, section_id)` mirrors `template_questions`: no
- * surrogate id, the natural pair both keys the row and structurally
+ * `display_order` integer for UI ordering and a `weight` that drives
+ * the final-grade formula. Composite PK `(template_id, section_id)`:
+ * no surrogate id, the natural pair both keys the row and structurally
  * rejects "same section added twice to the same template".
  *
- * Why this junction exists:
- *   In M0006 the only template ↔ content link was via
- *   `template_questions` (template chose questions; section was
- *   inferred from each question's section_id). The 360 model (PRODUCT.md
- *   §2.3 "Criar ciclo") needs admins to compose a template by
- *   PICKING SECTIONS first (then deciding which of each section's
- *   questions are included via template_questions). Without
- *   template_sections, "section in template" had no first-class row
- *   — the rendering had to derive it from the set of question rows,
- *   which is fragile (an empty section would silently disappear).
+ * Composition model (post-M0019): a template picks SECTIONS and
+ * assigns each a weight; every active question of a picked section is
+ * implicitly included. There is no per-template question selection —
+ * the old `template_questions` junction was removed when this model
+ * was adopted (PRODUCT.md §2.3 "Criar ciclo").
  *
  * Tenant scope DERIVED via template_id → templates.company_id. RLS
- * recursiva via subqueries (ANONYMITY.md §3.8.1) — same shape as
- * `template_questions` and `questions`.
+ * recursiva via subqueries (ANONYMITY.md §3.8.1).
  *
  * `display_order` is a plain `integer` with NO unique constraint per
- * (template_id, display_order). Matches the M0006 decision recorded
- * in template_questions.position: UI inserts new rows with generous
+ * (template_id, display_order). UI inserts new rows with generous
  * spacing (100, 200, 300, …) so 150 lands between 100 and 200 without
  * renumbering anything. Two sections with identical display_order is
  * not a bug (UI breaks ties by id or created_at).
  *
- * Naming note: this table uses `display_order`, the older
- * `template_questions` uses `position`. The convention going forward
- * is `display_order` (clearer); `position` stays on the existing
- * table to avoid migration churn. The two coexist; uniformization is
- * a cosmetic refactor not worth doing alone.
+ * `weight` is a positive integer (DB-level CHECK `weight > 0`) with
+ * DEFAULT 10. The report formula reads:
+ *   contribution_section = (Σ scores / Σ max_scores) × weight
+ *   final_grade = (Σ contributions / Σ weights) × 100
+ * Integer-only, no decimals — the admin form must reject letters and
+ * non-integers. The same column lives on
+ * `cycle_snapshot_template_sections` so cycle reports are immune to
+ * post-activation weight tuning.
  *
  * Cascades:
  *   - template_id ON DELETE CASCADE — the junction is subordinate to
- *     the template (mirrors template_questions).
+ *     the template.
  *   - section_id ON DELETE RESTRICT — sections outlive any single
  *     template; they are soft-deleted via sections.is_active, not
  *     hard-removed.
  *
- * No `updated_at` / no trigger — display_order updates are the only
- * mutation and don't warrant per-row audit (same rationale as
- * template_questions).
+ * No `updated_at` / no trigger — display_order and weight updates are
+ * the only mutations and don't warrant per-row audit.
  */
 
+import { sql } from "drizzle-orm";
 import {
+  check,
   integer,
   pgTable,
   primaryKey,
@@ -68,12 +65,17 @@ export const templateSections = pgTable(
       .notNull()
       .references(() => sections.id, { onDelete: "restrict" }),
     displayOrder: integer("display_order").notNull().default(0),
+    weight: integer("weight").notNull().default(10),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
   },
   (table) => [
     primaryKey({ columns: [table.templateId, table.sectionId] }),
+    check(
+      "template_sections_weight_positive",
+      sql`${table.weight} > 0`,
+    ),
   ],
 );
 
