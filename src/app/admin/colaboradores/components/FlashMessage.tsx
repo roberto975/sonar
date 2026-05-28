@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useState } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
 
 /**
  * Reads the flash querystring set by the server actions and shows a
@@ -75,33 +75,48 @@ const FLASH: Record<string, { type: "success" | "error"; message: string }> =
 const FLASH_KEYS = ["created", "updated", "toggled", "resent", "error"] as const;
 
 export function FlashMessage() {
-  const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const [dismissedKey, setDismissedKey] = useState<string | null>(null);
 
-  const flash = useMemo(() => {
-    for (const key of FLASH_KEYS) {
-      const value = searchParams.get(key);
-      if (value) {
-        const hit = FLASH[`${key}=${value}`];
-        if (hit) return hit;
-      }
+  let activeKey: string | null = null;
+  for (const key of FLASH_KEYS) {
+    const value = searchParams.get(key);
+    if (value && FLASH[`${key}=${value}`]) {
+      activeKey = `${key}=${value}`;
+      break;
     }
-    return null;
-  }, [searchParams]);
+  }
 
   useEffect(() => {
-    if (!flash) return;
+    if (!activeKey) return;
+    const keySnapshot = activeKey;
     const t = setTimeout(() => {
-      const params = new URLSearchParams(searchParams);
-      for (const key of FLASH_KEYS) params.delete(key);
-      const qs = params.toString();
-      router.replace(qs ? `${pathname}?${qs}` : pathname);
+      setDismissedKey(keySnapshot);
+      if (typeof window !== "undefined") {
+        const params = new URLSearchParams(window.location.search);
+        let touched = false;
+        for (const key of FLASH_KEYS) {
+          if (params.has(key)) {
+            params.delete(key);
+            touched = true;
+          }
+        }
+        if (touched) {
+          const qs = params.toString();
+          window.history.replaceState(
+            null,
+            "",
+            qs ? `${pathname}?${qs}` : pathname,
+          );
+        }
+      }
     }, 4000);
     return () => clearTimeout(t);
-  }, [flash, pathname, router, searchParams]);
+  }, [activeKey, pathname]);
 
-  if (!flash) return null;
+  if (!activeKey || dismissedKey === activeKey) return null;
+  const flash = FLASH[activeKey]!;
 
   const token =
     flash.type === "success" ? "var(--color-success)" : "var(--color-danger)";

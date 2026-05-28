@@ -19,7 +19,7 @@
  * Tables land in two stages:
  *   - Etapa B (non-sensitive): companies, users, onboarding_tokens,
  *     company_changes, sections, questions, templates,
- *     template_questions, cycles.
+ *     template_sections, cycles.
  *   - Etapa C (privacy-critical): assignments, responses,
  *     response_final_comments, plus RLS policies and the max_users
  *     trigger from PRODUCT.md §3.9.
@@ -40,13 +40,11 @@ export * from "./sections";
 export * from "./questions";
 export * from "./templates";
 export * from "./template_sections";
-export * from "./template_questions";
 export * from "./cycles";
 export * from "./cycle_snapshot_sections";
 export * from "./cycle_snapshot_questions";
 export * from "./cycle_snapshot_templates";
 export * from "./cycle_snapshot_template_sections";
-export * from "./cycle_snapshot_template_questions";
 export * from "./cycle_assignments";
 export * from "./pending_submissions";
 export * from "./responses";

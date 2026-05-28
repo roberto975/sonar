@@ -134,6 +134,13 @@
       "when": 1779390000000,
       "tag": "0018_find_user_for_login_name",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1779973625331,
+      "tag": "0019_template_section_weight_and_remove_template_questions",
+      "breakpoints": true
     }
   ]
 }
