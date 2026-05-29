@@ -1,0 +1,219 @@
+import { and, count, desc, eq, sql } from "drizzle-orm";
+
+import { withTenant } from "@/db";
+import {
+  cycleAssignments,
+  cycles,
+  users,
+} from "@/db/schema";
+import { type CompanyContext } from "@/lib/auth/context";
+import { getReportStatus, type ReportStatus } from "@/lib/reports/status";
+
+/**
+ * Sonar — member dashboard queries.
+ *
+ * All three queries run under `withTenant(ctx, ...)`. Member RLS in
+ * cycles (M0014) and cycle_assignments (M0016) already scopes rows by
+ * company_id; we never WHERE on company_id explicitly here. The
+ * RLS-policy-as-truth pattern is deliberate — duplicating it in app
+ * code is one more place to forget.
+ *
+ * Privacy invariants (see docs/ANONYMITY.md):
+ *
+ *   - `listEvaluateeReports` MUST NOT join users on evaluator_id. The
+ *     evaluatee side of the dashboard sees only counts and statuses,
+ *     and the counts are collapsed to a four-state enum via
+ *     `getReportStatus()` before leaving this module. Raw
+ *     `completedCount` / `totalCount` stay inside the function and
+ *     never reach the client bundle.
+ *
+ *   - `listCompletedForEvaluator` does join users on evaluatee_id —
+ *     that name is the evaluator's own history ("I evaluated Carla in
+ *     cycle Q2"). The evaluator already knows who they evaluated; the
+ *     join here is not a leak.
+ *
+ *   - We never read from `responses` or `response_final_comments` from
+ *     this module. The dashboard surfaces assignments and cycle state
+ *     only — answer content lives on a separate path (Sprint 3,
+ *     `/relatorio/[cycleId]`).
+ */
+
+export interface PendingEvaluation {
+  assignmentId: string;
+  cycleId: string;
+  cycleName: string;
+  evaluateeId: string;
+  evaluateeName: string;
+  responseWindowEnd: Date;
+  isSelf: boolean;
+}
+
+export interface CompletedEvaluation {
+  assignmentId: string;
+  cycleId: string;
+  cycleName: string;
+  cycleStatus: "draft" | "active" | "closed";
+  evaluateeName: string;
+  completedAt: Date;
+  isSelf: boolean;
+}
+
+export interface MyReport {
+  cycleId: string;
+  cycleName: string;
+  cycleStatus: "draft" | "active" | "closed";
+  status: ReportStatus;
+}
+
+/**
+ * Open assignments the user has to respond to. Filters to active
+ * cycles whose response window is currently open — assignments in
+ * drafts (impossible by RLS today) or in closed cycles fall off.
+ *
+ * Ordered by `responseWindowEnd ASC` so the closest deadline floats
+ * to the top. No LIMIT: V1 won't see a single evaluator with more
+ * than a handful of pending rows; if that changes we paginate.
+ */
+export async function listPendingForEvaluator(
+  ctx: CompanyContext,
+  userId: string,
+): Promise<PendingEvaluation[]> {
+  return withTenant(ctx, async (tx) => {
+    const rows = await tx
+      .select({
+        assignmentId: cycleAssignments.id,
+        cycleId: cycles.id,
+        cycleName: cycles.name,
+        evaluateeId: cycleAssignments.evaluateeId,
+        evaluateeName: users.name,
+        responseWindowEnd: cycles.responseWindowEnd,
+        evaluatorId: cycleAssignments.evaluatorId,
+      })
+      .from(cycleAssignments)
+      .innerJoin(cycles, eq(cycles.id, cycleAssignments.cycleId))
+      .innerJoin(users, eq(users.id, cycleAssignments.evaluateeId))
+      .where(
+        and(
+          eq(cycleAssignments.evaluatorId, userId),
+          eq(cycleAssignments.isCompleted, false),
+          eq(cycles.status, "active"),
+          sql`now() BETWEEN ${cycles.responseWindowStart} AND ${cycles.responseWindowEnd}`,
+        ),
+      )
+      .orderBy(cycles.responseWindowEnd);
+    return rows.map((row) => ({
+      assignmentId: row.assignmentId,
+      cycleId: row.cycleId,
+      cycleName: row.cycleName,
+      evaluateeId: row.evaluateeId,
+      evaluateeName: row.evaluateeName,
+      responseWindowEnd: row.responseWindowEnd,
+      isSelf: row.evaluatorId === row.evaluateeId,
+    }));
+  });
+}
+
+/**
+ * Assignments the evaluator has already submitted. Joined on the
+ * evaluatee — the evaluator knows who they answered about, so showing
+ * "you completed: Carla" is context, not a leak.
+ *
+ * Capped at 20 — enough for the first months of usage; pagination is
+ * V1.1 work. Closed cycles are included (history doesn't disappear
+ * because the window closed).
+ */
+export async function listCompletedForEvaluator(
+  ctx: CompanyContext,
+  userId: string,
+  limit = 20,
+): Promise<CompletedEvaluation[]> {
+  return withTenant(ctx, async (tx) => {
+    const rows = await tx
+      .select({
+        assignmentId: cycleAssignments.id,
+        cycleId: cycles.id,
+        cycleName: cycles.name,
+        cycleStatus: cycles.status,
+        evaluateeName: users.name,
+        completedAt: cycleAssignments.completedAt,
+        evaluatorId: cycleAssignments.evaluatorId,
+        evaluateeId: cycleAssignments.evaluateeId,
+      })
+      .from(cycleAssignments)
+      .innerJoin(cycles, eq(cycles.id, cycleAssignments.cycleId))
+      .innerJoin(users, eq(users.id, cycleAssignments.evaluateeId))
+      .where(
+        and(
+          eq(cycleAssignments.evaluatorId, userId),
+          eq(cycleAssignments.isCompleted, true),
+        ),
+      )
+      .orderBy(desc(cycleAssignments.completedAt))
+      .limit(limit);
+    return rows
+      .filter((r): r is typeof r & { completedAt: Date } => r.completedAt !== null)
+      .map((row) => ({
+        assignmentId: row.assignmentId,
+        cycleId: row.cycleId,
+        cycleName: row.cycleName,
+        cycleStatus: row.cycleStatus as "draft" | "active" | "closed",
+        evaluateeName: row.evaluateeName,
+        completedAt: row.completedAt,
+        isSelf: row.evaluatorId === row.evaluateeId,
+      }));
+  });
+}
+
+/**
+ * Cycles where the user is an evaluatee, with the qualitative report
+ * status derived per-cycle. Aggregates over cycle_assignments by
+ * cycleId; `completed`/`total` never leave this function (they go
+ * into `getReportStatus` and the enum is returned).
+ *
+ * Self-rows (evaluator_id = evaluatee_id) are counted toward the
+ * quorum like any other respondent — once they're completed the
+ * cascade can include them. PRODUCT decision: self counts as a real
+ * data point for the report's view-of-self class.
+ *
+ * Ordered by activation date (most-recent first), falling back to
+ * created_at for drafts (which a member shouldn't see anyway, but
+ * the ORDER is stable either way).
+ */
+export async function listEvaluateeReports(
+  ctx: CompanyContext,
+  userId: string,
+): Promise<MyReport[]> {
+  return withTenant(ctx, async (tx) => {
+    const rows = await tx
+      .select({
+        cycleId: cycles.id,
+        cycleName: cycles.name,
+        cycleStatus: cycles.status,
+        completedCount: count(
+          sql`CASE WHEN ${cycleAssignments.isCompleted} THEN 1 END`,
+        ),
+        totalCount: count(cycleAssignments.id),
+      })
+      .from(cycleAssignments)
+      .innerJoin(cycles, eq(cycles.id, cycleAssignments.cycleId))
+      .where(eq(cycleAssignments.evaluateeId, userId))
+      .groupBy(cycles.id, cycles.name, cycles.status, cycles.activatedAt, cycles.createdAt)
+      .orderBy(
+        sql`${cycles.activatedAt} DESC NULLS LAST`,
+        desc(cycles.createdAt),
+      );
+    return rows.map((row) => {
+      const status = row.cycleStatus as "draft" | "active" | "closed";
+      return {
+        cycleId: row.cycleId,
+        cycleName: row.cycleName,
+        cycleStatus: status,
+        status: getReportStatus(
+          status,
+          Number(row.completedCount),
+          Number(row.totalCount),
+        ),
+      };
+    });
+  });
+}

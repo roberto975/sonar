@@ -162,18 +162,26 @@ const respondentEntry = z.object({
 });
 
 /**
- * Step 5 — avaliadores por avaliado. Each evaluatee gets ≥1
- * evaluator; the cardinality threshold per category for the
- * class-grouping rule (§3.5) is computed as a *warning* in
- * Step6Review, not enforced here — the admin can ship a 1-evaluator
- * category and accept the cascade.
+ * Step 5 — avaliadores por avaliado. Each evaluatee needs ≥2
+ * evaluators: with only one, the final-report quorum
+ * (`getReportStatus` in src/lib/reports/status.ts requires ≥2
+ * completed respondents to publish) is structurally impossible,
+ * and shipping a cycle that can never produce a report is a
+ * configuration bug, not a tradeoff. Self-assessment rows added
+ * by the `populate_cycle_self_assignments` trigger do NOT count
+ * toward this minimum — the rule is about peer/leader-style
+ * respondents, and not every cycle has self-assessment turned on.
+ *
+ * The cardinality threshold *per category* (§3.5 class-grouping
+ * cascade) is still a warning in Step6Review — the admin can ship a
+ * 1-evaluator category and accept the cascade absorbing it.
  */
 export const Step5Schema = z.object({
   respondentsByEvaluatee: z.record(
     z.uuid("Avaliado inválido."),
     z
       .array(respondentEntry)
-      .min(1, "Cada avaliado precisa de pelo menos um avaliador.")
+      .min(2, "Cada avaliado precisa de pelo menos dois avaliadores.")
       .superRefine((arr, ctx) => {
         // One person can only evaluate the same evaluatee under a
         // single category per cycle — mirrors the DB unique constraint

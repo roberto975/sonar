@@ -18,6 +18,7 @@ import {
   resolveAdminCompany,
 } from "@/lib/auth/admin-company";
 import { getCompanyContext, type CompanyContext } from "@/lib/auth/context";
+import { dispatchCycleInvitations } from "@/lib/cycles/dispatch-invitations";
 
 import {
   checkPreconditions,
@@ -690,10 +691,11 @@ export async function updateCycleStep5(
     }
   }
   for (const evaluateeId of evaluateeIds) {
-    if (!parsed.data.respondentsByEvaluatee[evaluateeId]) {
+    const entries = parsed.data.respondentsByEvaluatee[evaluateeId];
+    if (!entries || entries.length < 2) {
       return {
         ok: false,
-        error: "Cada avaliado precisa de pelo menos um avaliador.",
+        error: "Cada avaliado precisa de pelo menos dois avaliadores.",
       };
     }
   }
@@ -822,14 +824,15 @@ async function validateForActivation(
   if (!e5.success)
     return {
       ok: false,
-      error: "Atribua pelo menos um avaliador a cada avaliado (Tela 5).",
+      error: "Atribua pelo menos dois avaliadores a cada avaliado (Tela 5).",
     };
   for (const id of evaluateeIds) {
     const entries = respondentsByEvaluatee[id];
-    if (!entries || entries.length === 0) {
+    if (!entries || entries.length < 2) {
       return {
         ok: false,
-        error: "Há avaliados sem avaliador. Volte à Tela 5.",
+        error:
+          "Há avaliados com menos de dois avaliadores. Volte à Tela 5.",
       };
     }
   }
@@ -1006,6 +1009,17 @@ export async function activateCycle(
     });
   } catch (err) {
     return { ok: false, error: mapDbError(err) };
+  }
+
+  // Email dispatch sits OUTSIDE the activation transaction on purpose:
+  // Resend latency would hold a Postgres connection open for seconds,
+  // and a partial send cannot be rolled back anyway. A throw here must
+  // not undo the activation — the cycle is already live; missed mails
+  // can be re-dispatched manually later.
+  try {
+    await dispatchCycleInvitations(ctx, cycleId);
+  } catch (err) {
+    console.error(`[activateCycle] dispatch threw for cycle ${cycleId}:`, err);
   }
 
   revalidatePath(LIST_PATH);

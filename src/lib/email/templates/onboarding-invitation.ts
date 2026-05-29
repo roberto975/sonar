@@ -1,3 +1,5 @@
+import { firstName } from "@/lib/format/names";
+
 import { APP_URL } from "../resend";
 
 /**
@@ -22,10 +24,11 @@ export interface OnboardingInvitationParams {
 export function buildOnboardingInvitation(params: OnboardingInvitationParams) {
   const { memberName, companyName, tokenRaw } = params;
   const link = `${APP_URL}/onboarding?token=${encodeURIComponent(tokenRaw)}`;
+  const greetingName = firstName(memberName);
   return {
     subject: `${companyName} te convidou para o Sonar`,
-    html: buildHtml(escapeHtml(memberName), escapeHtml(companyName), link),
-    text: buildText(memberName, companyName, link),
+    html: buildHtml(escapeHtml(greetingName), escapeHtml(companyName), link),
+    text: buildText(greetingName, companyName, link),
   };
 }
 
@@ -125,3 +128,4 @@ function escapeHtml(text: string): string {
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#039;");
 }
+
