@@ -126,9 +126,15 @@ Para cada avaliado, ao processar pending_submissions:
 
     Marca role como processado.
 
-  # Nome do bucket combinado entre weaks-que-se-fundiram:
-  # role com MAIOR count; empate → menor hierarchy_level.
-  # Bucket com receptor strong: nome do strong (weak some pra dentro).
+  # Nome do bucket combinado: receptor + absorvidos, unidos por " + ",
+  # ordenados por hierarchy_level ascendente (mais "comum" primeiro).
+  # Exemplos:
+  #   Líderes(5) + 1 Gestor    → "Líderes + Gestores (6)"
+  #   Pares(2) + 1 Líder       → "Pares + Líderes (3)" (pares receptor
+  #                              por count; rótulo segue hierarchy_level:
+  #                              pares < líderes).
+  # Bucket Geral: rótulo "Geral (X + Y + ...)" listando as categorias
+  # que caíram nele, mesma ordenação por hierarchy_level.
 
   # Renderização final:
   # - bucket['self']           : sempre.
@@ -142,17 +148,17 @@ Para cada avaliado, ao processar pending_submissions:
 
 | Cenário | Composição | Resultado no relatório |
 |---|---|---|
-| **α** | 5 pares + 5 líderes + 1 gestor + self | 1 gestor cascateia em líderes (único vizinho não-self com mais respondentes). → **Self / Pares (5) / Líderes (6)** |
-| **β** | 1 par + 5 líderes + 5 gestores + self | Par só tem líder como vizinho não-self (self é exempt). → **Self / Líderes (6) / Gestores (5)** |
-| **γ** | 2 pares + 1 líder + 5 gestores + self | Par(2) cascateia em líder(1) → 3 juntos; pares=2 vs líder=1, maior count = pares → **Self / Pares (3) / Gestores (5)** |
-| **δ** | 1 par + 1 líder + 1 gestor + self | Todos weak. Cadeia par→líder=2; segue líder→gestor=3. Tied counts (todos 1), menor `hierarchy_level` ganha o nome → **Self / Pares (3)** |
+| **α** | 5 pares + 5 líderes + 1 gestor + self | 1 gestor cascateia em líderes (único vizinho não-self com mais respondentes). → **Self / Pares (5) / Líderes + Gestores (6)** |
+| **β** | 1 par + 5 líderes + 5 gestores + self | Par só tem líder como vizinho não-self (self é exempt). → **Self / Pares + Líderes (6) / Gestores (5)** |
+| **γ** | 2 pares + 1 líder + 5 gestores + self | Par(2) cascateia em líder(1) → 3 juntos; pares=2 vs líder=1, maior count = pares (receptor) → **Self / Pares + Líderes (3) / Gestores (5)** |
+| **δ** | 1 par + 1 líder + 1 gestor + self | Todos weak. Cadeia par→líder=2; segue líder→gestor=3. Tied counts (todos 1), menor `hierarchy_level` ganha o receptor → **Self / Pares + Líderes + Gestores (3)** |
 | **ε** | 5 pares + 5 líderes + 5 gestores + self | Todos ≥3, sem cascata. → **Self / Pares (5) / Líderes (5) / Gestores (5)** |
 | **ζ** | 1 par + self apenas | Par(1) sem vizinhos não-self → Geral=1 (omitido, <2). Total não-self=1 — abaixo do mínimo. → **Relatório não gerado**, badge "Aguardando avaliações adicionais". |
 
 **Edge cases adicionais:**
 
 - **Empate em `hierarchy_level`** (ex.: empresa cadastrou "Líder técnico" e "Líder de pessoas" ambos level=10): ambas ≥3 → ambas separadas; uma <3 + outra ≥3 → a fraca absorve na forte **dentro do mesmo nível** antes de cascatar pra outro; ambas <3 → somam entre si; se total ≥3, vira **um** bucket com o `display_name` da que tem mais respondentes (empate em count → menor `hierarchy_level`).
-- **Nome do bucket após cascata: privacidade de cardinalidade.** O bucket exibido carrega **apenas o `display_name` da categoria receptora** (a forte que absorveu, ou a weak vencedora em chain). **Nunca** uma composição tipo "Líderes + Gestores" ou "Pares (inclui 1 líder)" — listar quem foi absorvido vazaria cardinalidade do outlier, que é exatamente o que a cascata existe pra esconder. Mesmo princípio se aplica ao bucket Geral: sempre rotulado "Geral", nunca lista categorias que compõem.
+- **Nome do bucket após cascata: transparência de composição.** O bucket exibido lista **todas** as categorias que compõem o pool (receptora + absorvidas), unidas por " + " e ordenadas por `hierarchy_level` ascendente. Exemplo: 5 líderes + 1 gestor → "Líderes + Gestores (6)". Para o bucket Geral, mesma regra: "Geral (Pares + Líderes)". Racional: a cascata agrega respostas em um único score que **não** pode ser desempacotado em "o que cada categoria disse" — o respondente único continua impossível de identificar nas respostas pooled. O que o rótulo combinado revela é a *composição do pool* (metadado), não as *respostas* (dado). Esconder a composição enganaria o avaliado sobre a origem do feedback ("80% por Pares" sugere que só pares avaliaram quando na verdade um líder também avaliou) — honestidade sobre a fonte do feedback > esconder cardinalidade quando a resposta individual já está protegida pela agregação. A cardinalidade do outlier pode ser inferida em alguns casos (ex.: receptor strong tinha ≥3, bucket final tem 4 → 1 absorvido), mas isso não viabiliza desanônimização. **Emenda em 2026-05-28**: a versão anterior desta regra ocultava categorias absorvidas; foi revertida porque o ganho marginal em privacidade de cardinalidade não compensava o custo em transparência semântica pro avaliado.
 - **`self` é exempt nas duas pontas.** Nunca cascata (1 respondente, mas estruturalmente único e sabido) e **nunca é destino** de absorção (uma categoria fraca não vira "Autoavaliação" ao cascatear). Em termos do algoritmo: `self` é removido tanto da lista de vizinhos quanto de candidatos a receber.
 - **"Geral" como bucket sintético.** Valor literal `'general'` em `responses.evaluator_role`, sem row correspondente em `evaluator_role_categories`. UI hardcoda o `display_name` "Geral" pra esse slug.
 

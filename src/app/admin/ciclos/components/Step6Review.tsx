@@ -1,0 +1,524 @@
+"use client";
+
+import { useMemo, useState, useTransition } from "react";
+
+import { simulateGrouping } from "@/lib/anonymity/grouping";
+
+import { activateCycle } from "../actions";
+import type {
+  AvailableCategoryRow,
+  AvailableTemplateRow,
+  AvailableUserRow,
+} from "../queries";
+import type { DraftState, RespondentEntry } from "../schema";
+import type { WizardCycle } from "./WizardShell";
+
+function formatDate(iso: string) {
+  return new Date(iso).toLocaleDateString("pt-BR", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+/**
+ * Tela 6 — revisão e ativação. Renders the full plan grouped by
+ * section, with edit-step links, surfaces warnings (avaliados sem
+ * respondentes, categorias que vão cascatear, mínimos não-atingidos),
+ * and submits the activation through a confirm dialog.
+ *
+ * The activation re-validates everything server-side; this client
+ * pre-flight just surfaces what the admin can fix in-place before
+ * the click.
+ */
+export function Step6Review({
+  cycle,
+  draftState,
+  availableUsers,
+  availableCategories,
+  availableTemplates,
+  onBack,
+  onEditStep,
+}: {
+  cycle: WizardCycle;
+  draftState: DraftState;
+  availableUsers: AvailableUserRow[];
+  availableCategories: AvailableCategoryRow[];
+  availableTemplates: AvailableTemplateRow[];
+  onBack: () => void;
+  onEditStep: (step: number) => void;
+}) {
+  const [pending, startTransition] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
+
+  const evaluateeIds = useMemo(
+    () => draftState.evaluateeIds ?? [],
+    [draftState.evaluateeIds],
+  );
+  const participatingCategoryIds = useMemo(
+    () => draftState.participatingCategoryIds ?? [],
+    [draftState.participatingCategoryIds],
+  );
+  const templatesByEvaluatee = useMemo(
+    () => draftState.templatesByEvaluatee ?? {},
+    [draftState.templatesByEvaluatee],
+  );
+  const respondentsByEvaluatee = useMemo(
+    () => draftState.respondentsByEvaluatee ?? {},
+    [draftState.respondentsByEvaluatee],
+  );
+
+  const userById = useMemo(() => {
+    const m = new Map<string, AvailableUserRow>();
+    for (const u of availableUsers) m.set(u.id, u);
+    return m;
+  }, [availableUsers]);
+  const templateById = useMemo(() => {
+    const m = new Map<string, AvailableTemplateRow>();
+    for (const t of availableTemplates) m.set(t.id, t);
+    return m;
+  }, [availableTemplates]);
+
+  const participatingCategories = useMemo(
+    () =>
+      availableCategories.filter((c) =>
+        participatingCategoryIds.includes(c.id),
+      ),
+    [availableCategories, participatingCategoryIds],
+  );
+
+  const warnings = useMemo(() => {
+    const w: string[] = [];
+    if (evaluateeIds.length === 0) w.push("Nenhum avaliado definido.");
+    if (participatingCategoryIds.length === 0)
+      w.push("Nenhuma categoria participante.");
+    const noTemplate = evaluateeIds.filter((id) => !templatesByEvaluatee[id]);
+    if (noTemplate.length > 0)
+      w.push(`${noTemplate.length} avaliado(s) sem modelo.`);
+    const noRespondents = evaluateeIds.filter(
+      (id) => (respondentsByEvaluatee[id] ?? []).length === 0,
+    );
+    if (noRespondents.length > 0)
+      w.push(`${noRespondents.length} avaliado(s) sem avaliador.`);
+    return w;
+  }, [
+    evaluateeIds,
+    participatingCategoryIds,
+    templatesByEvaluatee,
+    respondentsByEvaluatee,
+  ]);
+
+  function onActivate() {
+    setError(null);
+    const form = new FormData();
+    form.set("cycleId", cycle.id);
+    startTransition(async () => {
+      const result = await activateCycle(form);
+      if (!result.ok) {
+        setError(result.error);
+        setConfirming(false);
+        return;
+      }
+      if (result.redirectTo && typeof window !== "undefined") {
+        window.location.href = result.redirectTo;
+      }
+    });
+  }
+
+  const canActivate = warnings.length === 0;
+
+  return (
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-1">
+        <h2 className="text-lg font-semibold text-text-primary">Revisão</h2>
+        <p className="text-sm text-text-secondary">
+          Confira os dados abaixo e inicie o ciclo. Após iniciar, não será
+          possível editar — autoavaliações (quando habilitadas) e snapshots
+          de modelo são gerados automaticamente.
+        </p>
+      </div>
+
+      <Section
+        title="Dados básicos"
+        onEdit={() => onEditStep(1)}
+      >
+        <dl className="grid grid-cols-1 gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
+          <Item label="Nome">{cycle.name}</Item>
+          <Item label="Descrição">{cycle.description ?? "—"}</Item>
+          <Item label="Período avaliado">
+            {formatDate(cycle.evaluationPeriodStart)}–
+            {formatDate(cycle.evaluationPeriodEnd)}
+          </Item>
+          <Item label="Janela de resposta">
+            {formatDate(cycle.responseWindowStart)}–
+            {formatDate(cycle.responseWindowEnd)}
+          </Item>
+          <Item label="Autoavaliação">
+            {cycle.hasSelfAssessment ? "Habilitada" : "Desabilitada"}
+          </Item>
+          <Item label="Comentários obrigatórios">
+            {cycle.commentsRequired ? "Sim" : "Não"}
+          </Item>
+        </dl>
+      </Section>
+
+      <Section
+        title={`Categorias participantes (${participatingCategories.length})`}
+        onEdit={() => onEditStep(3)}
+      >
+        {participatingCategories.length === 0 ? (
+          <p className="text-xs text-text-secondary">Nenhuma categoria.</p>
+        ) : (
+          <ul className="flex flex-col gap-1 text-sm text-text-primary">
+            {participatingCategories.map((c) => (
+              <li key={c.id}>{c.displayName}</li>
+            ))}
+          </ul>
+        )}
+      </Section>
+
+      <Section
+        title={`Avaliados (${evaluateeIds.length})`}
+        onEdit={() => onEditStep(2)}
+      >
+        {evaluateeIds.length === 0 ? (
+          <p className="text-xs text-text-secondary">Nenhum avaliado.</p>
+        ) : (
+          <ul className="flex flex-col gap-2">
+            {evaluateeIds.map((id) => (
+              <EvaluateeReviewRow
+                key={id}
+                evaluatee={userById.get(id)}
+                template={templateById.get(templatesByEvaluatee[id] ?? "")}
+                entries={respondentsByEvaluatee[id] ?? []}
+                participatingCategories={participatingCategories}
+                hasSelfAssessment={cycle.hasSelfAssessment}
+                userById={userById}
+              />
+            ))}
+          </ul>
+        )}
+      </Section>
+
+      {warnings.length > 0 && (
+        <div
+          role="alert"
+          className="rounded-[var(--radius-md)] border px-4 py-3 text-sm"
+          style={{
+            background:
+              "color-mix(in oklab, var(--color-danger) 12%, transparent)",
+            borderColor:
+              "color-mix(in oklab, var(--color-danger) 30%, transparent)",
+            color: "var(--text-primary)",
+          }}
+        >
+          <p className="mb-1 font-medium">Antes de iniciar, resolva:</p>
+          <ul className="list-disc pl-5 text-xs">
+            {warnings.map((w) => (
+              <li key={w}>{w}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {error && (
+        <p className="text-xs" style={{ color: "var(--color-danger)" }}>
+          {error}
+        </p>
+      )}
+
+      <div className="flex items-center justify-between gap-3 pt-2">
+        <button
+          type="button"
+          onClick={onBack}
+          className="text-sm text-text-secondary hover:text-text-primary"
+        >
+          ← Anterior
+        </button>
+        <button
+          type="button"
+          onClick={() => setConfirming(true)}
+          disabled={!canActivate || pending}
+          className="rounded-[var(--radius-md)] bg-sonar-500 px-4 py-2 text-sm font-medium text-text-on-accent hover:bg-sonar-700 disabled:cursor-not-allowed disabled:opacity-50"
+          style={{
+            transition:
+              "background-color var(--duration-fast) var(--ease-out-water)",
+          }}
+        >
+          {pending ? "Iniciando…" : "Iniciar ciclo"}
+        </button>
+      </div>
+
+      {confirming && (
+        <div
+          role="dialog"
+          aria-modal
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          onClick={() => !pending && setConfirming(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-[var(--radius-lg)] bg-surface-card p-6 shadow-xl"
+          >
+            <h3 className="text-base font-semibold text-text-primary">
+              Iniciar ciclo?
+            </h3>
+            <p className="mt-2 text-sm text-text-secondary">
+              Após iniciar, não será possível editar este ciclo. As atribuições
+              de avaliadores ficam congeladas e os snapshots de modelo são
+              gerados automaticamente.
+            </p>
+            <div className="mt-5 flex items-center justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setConfirming(false)}
+                disabled={pending}
+                className="text-sm text-text-secondary hover:text-text-primary"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={onActivate}
+                disabled={pending}
+                className="rounded-[var(--radius-md)] bg-sonar-500 px-4 py-2 text-sm font-medium text-text-on-accent hover:bg-sonar-700 disabled:cursor-not-allowed disabled:opacity-50"
+                style={{
+                  transition:
+                    "background-color var(--duration-fast) var(--ease-out-water)",
+                }}
+              >
+                {pending ? "Iniciando…" : "Confirmar e iniciar"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Section({
+  title,
+  onEdit,
+  children,
+}: {
+  title: string;
+  onEdit: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="rounded-[var(--radius-md)] border border-border-subtle bg-surface-card px-4 py-3">
+      <div className="mb-2 flex items-center justify-between">
+        <h3 className="text-sm font-semibold text-text-primary">{title}</h3>
+        <button
+          type="button"
+          onClick={onEdit}
+          className="text-xs text-sonar-500 hover:text-sonar-700"
+          style={{
+            transition: "color var(--duration-fast) var(--ease-out-water)",
+          }}
+        >
+          Editar
+        </button>
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function Item({
+  label,
+  children,
+}: {
+  label: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="flex flex-col">
+      <dt className="text-xs text-text-secondary">{label}</dt>
+      <dd className="text-text-primary">{children}</dd>
+    </div>
+  );
+}
+
+function EvaluateeReviewRow({
+  evaluatee,
+  template,
+  entries,
+  participatingCategories,
+  hasSelfAssessment,
+  userById,
+}: {
+  evaluatee: AvailableUserRow | undefined;
+  template: AvailableTemplateRow | undefined;
+  entries: RespondentEntry[];
+  participatingCategories: AvailableCategoryRow[];
+  hasSelfAssessment: boolean;
+  userById: Map<string, AvailableUserRow>;
+}) {
+  const counts: Record<string, number> = {};
+  for (const e of entries) {
+    counts[e.categoryId] = (counts[e.categoryId] ?? 0) + 1;
+  }
+  const grouping = simulateGrouping({
+    countsByCategoryId: counts,
+    categories: participatingCategories,
+    hasSelfAssessment,
+  });
+
+  const evaluatorsByCategory = new Map<string, AvailableUserRow[]>();
+  for (const c of participatingCategories) evaluatorsByCategory.set(c.id, []);
+  for (const e of entries) {
+    const u = userById.get(e.evaluatorId);
+    if (!u) continue;
+    const arr = evaluatorsByCategory.get(e.categoryId);
+    if (arr) arr.push(u);
+  }
+
+  return (
+    <li className="overflow-hidden rounded-[var(--radius-md)] border border-border-subtle bg-surface-bg">
+      <details className="group">
+        <summary
+          className="flex cursor-pointer items-center justify-between gap-3 px-3 py-2"
+          style={{ listStyle: "none" }}
+        >
+          <div className="flex min-w-0 flex-col">
+            <span className="truncate text-sm font-semibold text-text-primary">
+              {evaluatee?.name ?? "—"}
+            </span>
+            <span className="truncate text-xs text-text-secondary">
+              {evaluatee?.email ?? ""}
+            </span>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            {template ? (
+              <span
+                className="whitespace-nowrap rounded-[var(--radius-sm)] border px-1.5 py-0.5 text-[10px] font-medium"
+                style={{
+                  color: "var(--sonar-500)",
+                  borderColor:
+                    "color-mix(in oklab, var(--sonar-500) 30%, transparent)",
+                  background:
+                    "color-mix(in oklab, var(--sonar-500) 8%, transparent)",
+                }}
+                title="Modelo atribuído"
+              >
+                {template.name}
+              </span>
+            ) : (
+              <span
+                className="whitespace-nowrap rounded-[var(--radius-sm)] border px-1.5 py-0.5 text-[10px] font-medium"
+                style={{
+                  color: "var(--color-warning)",
+                  borderColor:
+                    "color-mix(in oklab, var(--color-warning) 30%, transparent)",
+                  background:
+                    "color-mix(in oklab, var(--color-warning) 8%, transparent)",
+                }}
+              >
+                Sem modelo
+              </span>
+            )}
+            <span
+              aria-hidden="true"
+              className="text-text-secondary transition-transform group-open:rotate-180"
+            >
+              ▾
+            </span>
+          </div>
+        </summary>
+
+        <div className="flex flex-col gap-3 border-t border-border-subtle px-3 py-3">
+          <div>
+            <p className="mb-1 text-xs font-medium text-text-secondary">
+              Buckets previstos
+            </p>
+            <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+              {grouping.buckets.length === 0 ? (
+                <li className="text-text-secondary">—</li>
+              ) : (
+                grouping.buckets.map((b, i) => {
+                  const isCombined =
+                    b.kind === "general" ||
+                    (b.kind === "category" &&
+                      b.absorbedCategoryIds.length > 0);
+                  const dotColor = isCombined
+                    ? "var(--color-warning)"
+                    : "var(--color-success)";
+                  return (
+                    <li
+                      key={`${b.kind}-${i}`}
+                      className="flex items-center gap-1.5 text-text-primary"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="inline-block h-1.5 w-1.5 shrink-0 rounded-full"
+                        style={{ background: dotColor }}
+                      />
+                      <span className="font-medium">{b.label}</span>
+                      <span className="text-text-secondary">· {b.count}</span>
+                    </li>
+                  );
+                })
+              )}
+            </ul>
+            {!grouping.minimumMet && (
+              <p
+                className="mt-1 text-xs"
+                style={{ color: "var(--color-warning)" }}
+              >
+                Mínimo de 2 avaliadores não atingido — relatório não será
+                gerado.
+              </p>
+            )}
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <p className="text-xs font-medium text-text-secondary">
+              Avaliadores
+            </p>
+            {participatingCategories.length === 0 ? (
+              <p className="text-xs text-text-secondary">
+                Nenhuma categoria participante.
+              </p>
+            ) : (
+              participatingCategories.map((c) => {
+                const evaluators = evaluatorsByCategory.get(c.id) ?? [];
+                return (
+                  <div key={c.id} className="flex flex-col gap-0.5">
+                    <h4 className="text-xs font-medium text-text-primary">
+                      {c.displayName}
+                      <span className="ml-1 font-normal text-text-secondary">
+                        — {evaluators.length} avaliador
+                        {evaluators.length === 1 ? "" : "es"}
+                      </span>
+                    </h4>
+                    {evaluators.length === 0 ? (
+                      <p className="pl-2 text-xs text-text-secondary">
+                        Nenhum avaliador.
+                      </p>
+                    ) : (
+                      <ul className="flex flex-col gap-0.5 pl-2 text-xs text-text-primary">
+                        {evaluators.map((ev, i) => (
+                          <li key={`${ev.id}-${i}`}>
+                            {ev.name}
+                            {!ev.onboardingCompleted && (
+                              <span className="ml-1 text-text-secondary">
+                                (pendente)
+                              </span>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      </details>
+    </li>
+  );
+}

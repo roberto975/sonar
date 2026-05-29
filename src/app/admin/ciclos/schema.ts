@@ -1,0 +1,240 @@
+import { z } from "zod";
+
+/**
+ * Validation for the cycle creation wizard at /admin/ciclos.
+ *
+ * One Zod schema per wizard step, all re-run server-side in
+ * `updateCycleStep` even though they're also enforced by the
+ * client-side form — the server is the source of truth and the only
+ * thing standing between draft_state and a malformed JSON blob.
+ *
+ * The DraftState shape (DraftStateSchema below) is what actually
+ * lives in `cycles.draft_state` (M0020). Every server action that
+ * reads the column parses through this schema, so downstream code
+ * (the activation expansion, the resume-step logic) can treat the
+ * payload as already-validated.
+ *
+ * Field rules mirror the DB constraints
+ * (src/db/schema/cycles.ts):
+ *   - name: 1-100, not-empty (cycles_name_not_empty).
+ *   - description: optional, 0-500 (nullable text).
+ *   - evaluationPeriodStart < evaluationPeriodEnd
+ *     (cycles_evaluation_period_ordered).
+ *   - responseWindowStart < responseWindowEnd
+ *     (cycles_response_window_ordered).
+ *   - responseWindowStart >= evaluationPeriodEnd
+ *     (cycles_response_after_evaluation): "you can't answer about Q1
+ *     before Q1 ends".
+ */
+
+const nameField = z
+  .string()
+  .trim()
+  .min(1, "Nome é obrigatório.")
+  .max(100, "Máximo 100 caracteres.");
+
+const descriptionField = z.preprocess(
+  (v) => {
+    if (typeof v !== "string") return undefined;
+    const trimmed = v.trim();
+    return trimmed === "" ? undefined : trimmed;
+  },
+  z.string().max(500, "Máximo 500 caracteres.").nullable().optional(),
+);
+
+const dateField = z.preprocess(
+  (v) => {
+    if (v instanceof Date) return v;
+    if (typeof v !== "string" || v.trim() === "") return undefined;
+    const parsed = new Date(v);
+    return Number.isNaN(parsed.getTime()) ? undefined : parsed;
+  },
+  z.date({ message: "Data inválida." }),
+);
+
+const boolField = z.preprocess((v) => {
+  if (typeof v === "boolean") return v;
+  if (v === "true" || v === "on" || v === "1") return true;
+  if (v === "false" || v === "off" || v === "0" || v == null || v === "") {
+    return false;
+  }
+  return v;
+}, z.boolean());
+
+/**
+ * Step 1 — dados básicos do ciclo.
+ *
+ * Date ordering mirrors the DB CHECK constraints so the form rejects
+ * the same combinations the DB would reject, but earlier and with
+ * friendlier copy.
+ */
+export const Step1Schema = z
+  .object({
+    name: nameField,
+    description: descriptionField,
+    evaluationPeriodStart: dateField,
+    evaluationPeriodEnd: dateField,
+    responseWindowStart: dateField,
+    responseWindowEnd: dateField,
+    commentsRequired: boolField,
+    hasSelfAssessment: boolField,
+  })
+  .superRefine((v, ctx) => {
+    if (v.evaluationPeriodStart >= v.evaluationPeriodEnd) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["evaluationPeriodEnd"],
+        message: "O fim do período avaliado deve ser após o início.",
+      });
+    }
+    if (v.responseWindowStart >= v.responseWindowEnd) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["responseWindowEnd"],
+        message: "O fim da janela de resposta deve ser após o início.",
+      });
+    }
+    if (v.responseWindowStart < v.evaluationPeriodEnd) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["responseWindowStart"],
+        message:
+          "A janela de resposta deve começar após o fim do período avaliado.",
+      });
+    }
+  });
+
+/** Step 2 — quem será avaliado. */
+export const Step2Schema = z.object({
+  evaluateeIds: z
+    .array(z.uuid("Colaborador inválido."))
+    .min(1, "Selecione pelo menos um avaliado.")
+    .superRefine((arr, ctx) => {
+      const seen = new Set<string>();
+      arr.forEach((id, i) => {
+        if (seen.has(id)) {
+          ctx.addIssue({
+            code: "custom",
+            path: [i],
+            message: "Avaliado repetido.",
+          });
+        }
+        seen.add(id);
+      });
+    }),
+});
+
+/** Step 3 — categorias participantes (exclui 'self'). */
+export const Step3Schema = z.object({
+  participatingCategoryIds: z
+    .array(z.uuid("Categoria inválida."))
+    .min(1, "Selecione pelo menos uma categoria.")
+    .superRefine((arr, ctx) => {
+      const seen = new Set<string>();
+      arr.forEach((id, i) => {
+        if (seen.has(id)) {
+          ctx.addIssue({
+            code: "custom",
+            path: [i],
+            message: "Categoria repetida.",
+          });
+        }
+        seen.add(id);
+      });
+    }),
+});
+
+/**
+ * Step 4 — modelo por avaliado. The keys must cover 100% of the
+ * evaluateeIds chosen in Step 2; the action enforces that
+ * cross-step invariant because Zod alone can't see other steps.
+ */
+export const Step4Schema = z.object({
+  templatesByEvaluatee: z.record(
+    z.uuid("Avaliado inválido."),
+    z.uuid("Modelo inválido."),
+  ),
+});
+
+const respondentEntry = z.object({
+  evaluatorId: z.uuid("Avaliador inválido."),
+  categoryId: z.uuid("Categoria inválida."),
+});
+
+/**
+ * Step 5 — avaliadores por avaliado. Each evaluatee gets ≥1
+ * evaluator; the cardinality threshold per category for the
+ * class-grouping rule (§3.5) is computed as a *warning* in
+ * Step6Review, not enforced here — the admin can ship a 1-evaluator
+ * category and accept the cascade.
+ */
+export const Step5Schema = z.object({
+  respondentsByEvaluatee: z.record(
+    z.uuid("Avaliado inválido."),
+    z
+      .array(respondentEntry)
+      .min(1, "Cada avaliado precisa de pelo menos um avaliador.")
+      .superRefine((arr, ctx) => {
+        // One person can only evaluate the same evaluatee under a
+        // single category per cycle — mirrors the DB unique constraint
+        // cycle_assignments_cycle_evaluator_evaluatee_unique.
+        const seen = new Set<string>();
+        arr.forEach((entry, i) => {
+          if (seen.has(entry.evaluatorId)) {
+            ctx.addIssue({
+              code: "custom",
+              path: [i],
+              message:
+                "Cada avaliador só pode atuar em uma categoria por avaliado.",
+            });
+          }
+          seen.add(entry.evaluatorId);
+        });
+      }),
+  ),
+});
+
+/**
+ * Full draft_state shape persisted in `cycles.draft_state`. Every
+ * field is optional because the wizard fills them incrementally —
+ * a draft just past Tela 2 has `evaluateeIds` but not
+ * `templatesByEvaluatee`. `step` is the last confirmed step so the
+ * wizard can resume from where the admin left off.
+ *
+ * Activation (`activateCycle`) re-parses through the per-step
+ * schemas plus this one, and additionally enforces cross-step
+ * invariants (templates cover all evaluatees; every evaluatee has
+ * respondents; etc.) — see actions.ts.
+ */
+export const DraftStateSchema = z.object({
+  evaluateeIds: z.array(z.uuid()).optional(),
+  participatingCategoryIds: z.array(z.uuid()).optional(),
+  templatesByEvaluatee: z.record(z.uuid(), z.uuid()).optional(),
+  respondentsByEvaluatee: z
+    .record(
+      z.uuid(),
+      z.array(
+        z.object({
+          evaluatorId: z.uuid(),
+          categoryId: z.uuid(),
+        }),
+      ),
+    )
+    .optional(),
+  step: z.union([
+    z.literal(1),
+    z.literal(2),
+    z.literal(3),
+    z.literal(4),
+    z.literal(5),
+    z.literal(6),
+  ]).optional(),
+});
+
+export type Step1Input = z.infer<typeof Step1Schema>;
+export type Step2Input = z.infer<typeof Step2Schema>;
+export type Step3Input = z.infer<typeof Step3Schema>;
+export type Step4Input = z.infer<typeof Step4Schema>;
+export type Step5Input = z.infer<typeof Step5Schema>;
+export type DraftState = z.infer<typeof DraftStateSchema>;
+export type RespondentEntry = z.infer<typeof respondentEntry>;

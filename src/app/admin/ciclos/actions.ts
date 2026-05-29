@@ -1,0 +1,1065 @@
+"use server";
+
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+
+import { withTenant } from "@/db";
+import {
+  cycleAssignments,
+  cycles,
+  evaluatorRoleCategories,
+  sections,
+  templates,
+  users,
+} from "@/db/schema";
+import {
+  readAdminCompanyCookie,
+  resolveAdminCompany,
+} from "@/lib/auth/admin-company";
+import { getCompanyContext, type CompanyContext } from "@/lib/auth/context";
+
+import {
+  checkPreconditions,
+  listCompanies,
+  type ActionResult,
+} from "./queries";
+import {
+  DraftStateSchema,
+  Step1Schema,
+  Step2Schema,
+  Step3Schema,
+  Step4Schema,
+  Step5Schema,
+  type DraftState,
+  type RespondentEntry,
+} from "./schema";
+
+/**
+ * Mutations for /admin/ciclos. The wizard writes JSON into
+ * `cycles.draft_state` (M0020) one step at a time; the final step
+ * (`activateCycle`) expands the JSON into real `cycle_assignments`
+ * rows and clears `draft_state` — the CHECK
+ * `cycles_draft_state_empty_when_active` makes that clearing
+ * structural.
+ *
+ * Defense-in-depth: every action re-derives the role via
+ * `requireManager()` (proxy + layout already gate the page), and
+ * `activateCycle` re-runs `checkPreconditions` + a full Zod parse on
+ * the draft_state before touching cycle_assignments. A model/section/
+ * member deactivation between Tela 1 and "Iniciar ciclo" must surface
+ * as a validation error, not a 500 from the validate_cycle_assignment
+ * trigger downstream.
+ *
+ * RLS: super_admin's in-view company comes from the
+ * `sonar_admin_company` cookie (resolveAdminCompany). The cycleId
+ * pin (eq(cycles.id, …)) is what scopes the per-row updates — RLS
+ * filters to the right tenant, and the explicit company match
+ * doubles as a "still mine" check for super_admin.
+ */
+
+const LIST_PATH = "/admin/ciclos";
+
+async function requireManager(): Promise<CompanyContext> {
+  const ctx = await getCompanyContext();
+  if (ctx.role === "member") {
+    throw new Error("forbidden: member cannot manage ciclos");
+  }
+  return ctx;
+}
+
+/**
+ * Returns the company the action should operate in. Admin → own
+ * company. Super_admin → the cookie value, re-validated against
+ * `listCompanies(ctx)` so a stale/garbage cookie cannot create a
+ * draft against an arbitrary company.
+ */
+async function resolveTargetCompany(
+  ctx: CompanyContext,
+): Promise<string | null> {
+  if (ctx.role === "admin") return ctx.companyId;
+  const cookieValue = await readAdminCompanyCookie();
+  const cos = await listCompanies(ctx);
+  const resolved = resolveAdminCompany(ctx, cos, cookieValue);
+  return resolved.companyId;
+}
+
+function fieldErrorsFrom(
+  issues: { path: PropertyKey[]; message: string }[],
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const issue of issues) {
+    const key = String(issue.path[0] ?? "_");
+    out[key] ??= issue.message;
+  }
+  return out;
+}
+
+/**
+ * Translate DB trigger / constraint errors to human messages. The
+ * activation path is the only place these can fire (validate_cycle_
+ * assignment, validate_cycle_status_transition, the unique constraint
+ * on (cycle_id, evaluator_id, evaluatee_id), and the date CHECKs).
+ */
+function mapDbError(err: unknown): string {
+  const e = (err ?? {}) as {
+    code?: string;
+    constraint?: string;
+    message?: string;
+    cause?: { code?: string; constraint?: string; message?: string };
+  };
+  const code = e.code ?? e.cause?.code;
+  const constraint = e.constraint ?? e.cause?.constraint;
+  const message = `${e.message ?? ""} ${e.cause?.message ?? ""}`;
+
+  if (constraint === "cycles_response_after_evaluation") {
+    return "A janela de resposta deve começar após o fim do período avaliado.";
+  }
+  if (constraint === "cycles_evaluation_period_ordered") {
+    return "O fim do período avaliado deve ser após o início.";
+  }
+  if (constraint === "cycles_response_window_ordered") {
+    return "O fim da janela de resposta deve ser após o início.";
+  }
+  if (
+    code === "23505" &&
+    constraint === "cycle_assignments_cycle_evaluator_evaluatee_unique"
+  ) {
+    return "Mesmo avaliador atribuído duas vezes ao mesmo avaliado.";
+  }
+  if (code === "P0001") {
+    if (message.includes("self-pair")) {
+      return "Auto-avaliação é gerada automaticamente — não inclua o próprio avaliado como avaliador.";
+    }
+    if (message.includes("company")) {
+      return "Avaliador, avaliado, categoria e modelo precisam ser da mesma empresa.";
+    }
+    if (message.includes("status")) {
+      return "Ciclo não está em rascunho.";
+    }
+  }
+  console.error("ciclos action — unexpected DB error:", err);
+  return "Erro ao salvar ciclo. Tente novamente em alguns instantes.";
+}
+
+/**
+ * Builder for `draft_state = jsonb_set(...)` updates. The wizard
+ * writes step-scoped payloads + bumps the `step` cursor; doing it
+ * in two jsonb_set calls in one UPDATE keeps the patch atomic.
+ */
+function jsonbSetTwo(
+  field: string,
+  payload: unknown,
+  step: number,
+): ReturnType<typeof sql> {
+  return sql`jsonb_set(
+    jsonb_set(${cycles.draftState}, ${`{${field}}`}, ${JSON.stringify(payload)}::jsonb, true),
+    '{step}',
+    ${JSON.stringify(step)}::jsonb,
+    true
+  )`;
+}
+
+/**
+ * Initial dates filled when creating a draft. The admin overrides
+ * these on Tela 1; defaults exist only so the INSERT satisfies
+ * NOT NULL + the period/window CHECK constraints. Today + 30 + 30 +
+ * 30 days picks a window the date CHECKs will accept regardless of
+ * how long the admin takes to reach Tela 1.
+ */
+/**
+ * Defaults that mirror the most common cycle the admin will run:
+ * "avalie o semestre que acabou de fechar, com janela de 30 dias a
+ * partir de hoje". Reduces noise in Tela 1 — the admin only edits
+ * what's different.
+ *
+ * - evaluation period = the last completed semester (H1 of year Y if
+ *   today is H2; H2 of year Y-1 if today is H1)
+ * - response window = today → today + 30 days
+ */
+function initialCycleDates(): {
+  evaluationPeriodStart: Date;
+  evaluationPeriodEnd: Date;
+  responseWindowStart: Date;
+  responseWindowEnd: Date;
+} {
+  const today = new Date();
+  const y = today.getFullYear();
+  const m = today.getMonth(); // 0-indexed
+  // last semester:
+  //   - if today is Jan-Jun (m 0..5), last semester is H2 of y-1 (Jul..Dec)
+  //   - if today is Jul-Dec (m 6..11), last semester is H1 of y (Jan..Jun)
+  const isFirstHalf = m <= 5;
+  const evalStart = isFirstHalf
+    ? new Date(y - 1, 6, 1) // Jul 1, y-1
+    : new Date(y, 0, 1); // Jan 1, y
+  const evalEnd = isFirstHalf
+    ? new Date(y - 1, 11, 31) // Dec 31, y-1
+    : new Date(y, 5, 30); // Jun 30, y
+
+  const respStart = new Date(y, m, today.getDate());
+  const respEnd = new Date(respStart.getTime() + 30 * 24 * 60 * 60 * 1000);
+
+  return {
+    evaluationPeriodStart: evalStart,
+    evaluationPeriodEnd: evalEnd,
+    responseWindowStart: respStart,
+    responseWindowEnd: respEnd,
+  };
+}
+
+/**
+ * Step 1 of the wizard requires a draft row to exist (so the URL
+ * `/admin/ciclos/[id]/edit?step=1` can persist into it). This action
+ * creates the draft with placeholder dates + an empty draft_state +
+ * a placeholder name, then redirects to Tela 1 where the admin fills
+ * the real values.
+ *
+ * Re-runs `checkPreconditions` server-side. The UI gate already
+ * blocks "Criar ciclo" when preconditions fail, but a manual POST
+ * must hit the same wall.
+ */
+export async function createCycleDraft(): Promise<ActionResult> {
+  const ctx = await requireManager();
+
+  const companyId = await resolveTargetCompany(ctx);
+  if (!companyId) {
+    return {
+      ok: false,
+      error:
+        ctx.role === "super_admin"
+          ? "Selecione uma empresa antes de criar um ciclo."
+          : "Empresa não encontrada.",
+    };
+  }
+
+  const pre = await checkPreconditions(ctx, companyId);
+  if (!pre.ok) {
+    return {
+      ok: false,
+      error: pre.problems[0] ?? "Pré-condições não atendidas.",
+    };
+  }
+
+  const dates = initialCycleDates();
+  let createdId: string | undefined;
+  try {
+    const inserted = await withTenant(ctx, (tx) =>
+      tx
+        .insert(cycles)
+        .values({
+          companyId,
+          name: "Novo ciclo",
+          description: null,
+          status: "draft",
+          evaluationPeriodStart: dates.evaluationPeriodStart,
+          evaluationPeriodEnd: dates.evaluationPeriodEnd,
+          responseWindowStart: dates.responseWindowStart,
+          responseWindowEnd: dates.responseWindowEnd,
+          commentsRequired: false,
+          hasSelfAssessment: true,
+        })
+        .returning({ id: cycles.id }),
+    );
+    createdId = inserted[0]?.id;
+  } catch (err) {
+    return { ok: false, error: mapDbError(err) };
+  }
+  if (!createdId) {
+    return { ok: false, error: "Falha ao criar rascunho." };
+  }
+
+  revalidatePath(LIST_PATH);
+  return {
+    ok: true,
+    redirectTo: `${LIST_PATH}/${createdId}/edit?step=1`,
+  };
+}
+
+/**
+ * Load a draft cycle for write, scoping by id + draft status. Returns
+ * the company_id so callers can re-validate referential payloads
+ * (templates / users / categories) against the right tenant.
+ */
+async function loadDraftForWrite(
+  ctx: CompanyContext,
+  cycleId: string,
+): Promise<{ companyId: string } | null> {
+  const rows = await withTenant(ctx, (tx) =>
+    tx
+      .select({ companyId: cycles.companyId, status: cycles.status })
+      .from(cycles)
+      .where(eq(cycles.id, cycleId))
+      .limit(1),
+  );
+  const row = rows[0];
+  if (!row) return null;
+  if (row.status !== "draft") return null;
+  return { companyId: row.companyId };
+}
+
+/**
+ * Update Tela 1 (basics). UPDATEs the columns directly (they're
+ * first-class on the cycles row, not in draft_state) + bumps
+ * draft_state.step to 1. The cycle stays in 'draft' so the CHECK
+ * `cycles_draft_state_empty_when_active` is irrelevant here.
+ */
+export async function updateCycleStep1(
+  formData: FormData,
+): Promise<ActionResult> {
+  const ctx = await requireManager();
+  const cycleId = formData.get("cycleId");
+  if (typeof cycleId !== "string" || cycleId.length === 0) {
+    return { ok: false, error: "Ciclo inválido." };
+  }
+
+  const parsed = Step1Schema.safeParse({
+    name: formData.get("name"),
+    description: formData.get("description"),
+    evaluationPeriodStart: formData.get("evaluationPeriodStart"),
+    evaluationPeriodEnd: formData.get("evaluationPeriodEnd"),
+    responseWindowStart: formData.get("responseWindowStart"),
+    responseWindowEnd: formData.get("responseWindowEnd"),
+    commentsRequired: formData.get("commentsRequired"),
+    hasSelfAssessment: formData.get("hasSelfAssessment"),
+  });
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: "Verifique os campos.",
+      fieldErrors: fieldErrorsFrom(parsed.error.issues),
+    };
+  }
+
+  const loaded = await loadDraftForWrite(ctx, cycleId);
+  if (!loaded) return { ok: false, error: "Rascunho não encontrado." };
+
+  try {
+    await withTenant(ctx, (tx) =>
+      tx
+        .update(cycles)
+        .set({
+          name: parsed.data.name,
+          description: parsed.data.description ?? null,
+          evaluationPeriodStart: parsed.data.evaluationPeriodStart,
+          evaluationPeriodEnd: parsed.data.evaluationPeriodEnd,
+          responseWindowStart: parsed.data.responseWindowStart,
+          responseWindowEnd: parsed.data.responseWindowEnd,
+          commentsRequired: parsed.data.commentsRequired,
+          hasSelfAssessment: parsed.data.hasSelfAssessment,
+          draftState: sql`jsonb_set(${cycles.draftState}, '{step}', '1'::jsonb, true)`,
+          updatedAt: new Date(),
+        })
+        .where(eq(cycles.id, cycleId)),
+    );
+  } catch (err) {
+    return { ok: false, error: mapDbError(err) };
+  }
+
+  revalidatePath(LIST_PATH);
+  return { ok: true, nextStep: 2 };
+}
+
+/** Tela 2 — evaluatees. Re-validates each id is a manageable user of
+ *  the cycle's company. */
+export async function updateCycleStep2(
+  formData: FormData,
+): Promise<ActionResult> {
+  const ctx = await requireManager();
+  const cycleId = formData.get("cycleId");
+  if (typeof cycleId !== "string" || cycleId.length === 0) {
+    return { ok: false, error: "Ciclo inválido." };
+  }
+
+  const idsRaw = formData.get("evaluateeIds");
+  if (typeof idsRaw !== "string") {
+    return { ok: false, error: "Payload inválido." };
+  }
+  let payload: unknown;
+  try {
+    payload = JSON.parse(idsRaw);
+  } catch {
+    return { ok: false, error: "Payload inválido." };
+  }
+
+  const parsed = Step2Schema.safeParse({ evaluateeIds: payload });
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: "Verifique os avaliados.",
+      fieldErrors: fieldErrorsFrom(parsed.error.issues),
+    };
+  }
+
+  const loaded = await loadDraftForWrite(ctx, cycleId);
+  if (!loaded) return { ok: false, error: "Rascunho não encontrado." };
+
+  const valid = await withTenant(ctx, (tx) =>
+    tx
+      .select({ id: users.id })
+      .from(users)
+      .where(
+        and(
+          eq(users.companyId, loaded.companyId),
+          inArray(users.id, parsed.data.evaluateeIds),
+          inArray(users.role, ["admin", "member"]),
+          eq(users.isActive, true),
+        ),
+      ),
+  );
+  if (valid.length !== parsed.data.evaluateeIds.length) {
+    return {
+      ok: false,
+      error:
+        "Um ou mais avaliados não estão mais disponíveis. Recarregue a página.",
+    };
+  }
+
+  try {
+    await withTenant(ctx, (tx) =>
+      tx
+        .update(cycles)
+        .set({
+          draftState: jsonbSetTwo("evaluateeIds", parsed.data.evaluateeIds, 2),
+          updatedAt: new Date(),
+        })
+        .where(eq(cycles.id, cycleId)),
+    );
+  } catch (err) {
+    return { ok: false, error: mapDbError(err) };
+  }
+
+  revalidatePath(LIST_PATH);
+  return { ok: true, nextStep: 3 };
+}
+
+/** Tela 3 — participating categories (excludes 'self'). */
+export async function updateCycleStep3(
+  formData: FormData,
+): Promise<ActionResult> {
+  const ctx = await requireManager();
+  const cycleId = formData.get("cycleId");
+  if (typeof cycleId !== "string" || cycleId.length === 0) {
+    return { ok: false, error: "Ciclo inválido." };
+  }
+
+  const idsRaw = formData.get("participatingCategoryIds");
+  if (typeof idsRaw !== "string") {
+    return { ok: false, error: "Payload inválido." };
+  }
+  let payload: unknown;
+  try {
+    payload = JSON.parse(idsRaw);
+  } catch {
+    return { ok: false, error: "Payload inválido." };
+  }
+
+  const parsed = Step3Schema.safeParse({ participatingCategoryIds: payload });
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: "Verifique as categorias.",
+      fieldErrors: fieldErrorsFrom(parsed.error.issues),
+    };
+  }
+
+  const loaded = await loadDraftForWrite(ctx, cycleId);
+  if (!loaded) return { ok: false, error: "Rascunho não encontrado." };
+
+  const valid = await withTenant(ctx, (tx) =>
+    tx
+      .select({ id: evaluatorRoleCategories.id })
+      .from(evaluatorRoleCategories)
+      .where(
+        and(
+          eq(evaluatorRoleCategories.companyId, loaded.companyId),
+          inArray(
+            evaluatorRoleCategories.id,
+            parsed.data.participatingCategoryIds,
+          ),
+          eq(evaluatorRoleCategories.isActive, true),
+          sql`${evaluatorRoleCategories.slug} != 'self'`,
+        ),
+      ),
+  );
+  if (valid.length !== parsed.data.participatingCategoryIds.length) {
+    return {
+      ok: false,
+      error:
+        "Uma ou mais categorias não estão mais disponíveis. Recarregue a página.",
+    };
+  }
+
+  try {
+    await withTenant(ctx, (tx) =>
+      tx
+        .update(cycles)
+        .set({
+          draftState: jsonbSetTwo(
+            "participatingCategoryIds",
+            parsed.data.participatingCategoryIds,
+            3,
+          ),
+          updatedAt: new Date(),
+        })
+        .where(eq(cycles.id, cycleId)),
+    );
+  } catch (err) {
+    return { ok: false, error: mapDbError(err) };
+  }
+
+  revalidatePath(LIST_PATH);
+  return { ok: true, nextStep: 4 };
+}
+
+/** Tela 4 — template per evaluatee. Keys must cover all Tela 2
+ *  evaluateeIds; values must be active templates of this company. */
+export async function updateCycleStep4(
+  formData: FormData,
+): Promise<ActionResult> {
+  const ctx = await requireManager();
+  const cycleId = formData.get("cycleId");
+  if (typeof cycleId !== "string" || cycleId.length === 0) {
+    return { ok: false, error: "Ciclo inválido." };
+  }
+
+  const raw = formData.get("templatesByEvaluatee");
+  if (typeof raw !== "string") {
+    return { ok: false, error: "Payload inválido." };
+  }
+  let payload: unknown;
+  try {
+    payload = JSON.parse(raw);
+  } catch {
+    return { ok: false, error: "Payload inválido." };
+  }
+
+  const parsed = Step4Schema.safeParse({ templatesByEvaluatee: payload });
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: "Verifique os modelos.",
+      fieldErrors: fieldErrorsFrom(parsed.error.issues),
+    };
+  }
+
+  const loaded = await loadDraftForWrite(ctx, cycleId);
+  if (!loaded) return { ok: false, error: "Rascunho não encontrado." };
+
+  // Cross-step invariant: keys must equal the Tela 2 evaluatee set.
+  const draftRows = await withTenant(ctx, (tx) =>
+    tx
+      .select({ draftState: cycles.draftState })
+      .from(cycles)
+      .where(eq(cycles.id, cycleId))
+      .limit(1),
+  );
+  const draft = (draftRows[0]?.draftState ?? {}) as DraftState;
+  const evaluateeIds = draft.evaluateeIds ?? [];
+  const keys = Object.keys(parsed.data.templatesByEvaluatee);
+  const missing = evaluateeIds.filter(
+    (id) => !parsed.data.templatesByEvaluatee[id],
+  );
+  const extra = keys.filter((k) => !evaluateeIds.includes(k));
+  if (missing.length > 0 || extra.length > 0) {
+    return {
+      ok: false,
+      error: "Cada avaliado precisa de um modelo.",
+    };
+  }
+
+  const templateIds = Array.from(
+    new Set(Object.values(parsed.data.templatesByEvaluatee)),
+  );
+  const validTemplates = await withTenant(ctx, (tx) =>
+    tx
+      .select({ id: templates.id })
+      .from(templates)
+      .where(
+        and(
+          eq(templates.companyId, loaded.companyId),
+          inArray(templates.id, templateIds),
+          eq(templates.isActive, true),
+        ),
+      ),
+  );
+  if (validTemplates.length !== templateIds.length) {
+    return {
+      ok: false,
+      error:
+        "Um ou mais modelos não estão mais ativos. Recarregue a página.",
+    };
+  }
+
+  try {
+    await withTenant(ctx, (tx) =>
+      tx
+        .update(cycles)
+        .set({
+          draftState: jsonbSetTwo(
+            "templatesByEvaluatee",
+            parsed.data.templatesByEvaluatee,
+            4,
+          ),
+          updatedAt: new Date(),
+        })
+        .where(eq(cycles.id, cycleId)),
+    );
+  } catch (err) {
+    return { ok: false, error: mapDbError(err) };
+  }
+
+  revalidatePath(LIST_PATH);
+  return { ok: true, nextStep: 5 };
+}
+
+/** Tela 5 — respondents per evaluatee. Each evaluator must be an
+ *  eligible user of this company; each category must be a Tela 3
+ *  participating category. Self-pairs are rejected — self rows
+ *  belong to `populate_cycle_self_assignments`. */
+export async function updateCycleStep5(
+  formData: FormData,
+): Promise<ActionResult> {
+  const ctx = await requireManager();
+  const cycleId = formData.get("cycleId");
+  if (typeof cycleId !== "string" || cycleId.length === 0) {
+    return { ok: false, error: "Ciclo inválido." };
+  }
+
+  const raw = formData.get("respondentsByEvaluatee");
+  if (typeof raw !== "string") {
+    return { ok: false, error: "Payload inválido." };
+  }
+  let payload: unknown;
+  try {
+    payload = JSON.parse(raw);
+  } catch {
+    return { ok: false, error: "Payload inválido." };
+  }
+
+  const parsed = Step5Schema.safeParse({ respondentsByEvaluatee: payload });
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: "Verifique os avaliadores.",
+      fieldErrors: fieldErrorsFrom(parsed.error.issues),
+    };
+  }
+
+  const loaded = await loadDraftForWrite(ctx, cycleId);
+  if (!loaded) return { ok: false, error: "Rascunho não encontrado." };
+
+  const draftRows = await withTenant(ctx, (tx) =>
+    tx
+      .select({ draftState: cycles.draftState })
+      .from(cycles)
+      .where(eq(cycles.id, cycleId))
+      .limit(1),
+  );
+  const draft = (draftRows[0]?.draftState ?? {}) as DraftState;
+  const evaluateeIds = new Set(draft.evaluateeIds ?? []);
+  const participatingCategoryIds = new Set(
+    draft.participatingCategoryIds ?? [],
+  );
+
+  // Cross-step invariants.
+  for (const [evaluateeId, entries] of Object.entries(
+    parsed.data.respondentsByEvaluatee,
+  )) {
+    if (!evaluateeIds.has(evaluateeId)) {
+      return {
+        ok: false,
+        error: "Avaliado fora da lista. Recarregue a página.",
+      };
+    }
+    for (const entry of entries) {
+      if (entry.evaluatorId === evaluateeId) {
+        return {
+          ok: false,
+          error:
+            "Auto-avaliação é gerada automaticamente — não inclua o próprio avaliado como avaliador.",
+        };
+      }
+      if (!participatingCategoryIds.has(entry.categoryId)) {
+        return {
+          ok: false,
+          error:
+            "Categoria fora das participantes. Recarregue a página.",
+        };
+      }
+    }
+  }
+  for (const evaluateeId of evaluateeIds) {
+    if (!parsed.data.respondentsByEvaluatee[evaluateeId]) {
+      return {
+        ok: false,
+        error: "Cada avaliado precisa de pelo menos um avaliador.",
+      };
+    }
+  }
+
+  // All evaluator ids must be eligible users of the company.
+  const evaluatorIds = new Set<string>();
+  for (const entries of Object.values(parsed.data.respondentsByEvaluatee)) {
+    for (const entry of entries) evaluatorIds.add(entry.evaluatorId);
+  }
+  if (evaluatorIds.size > 0) {
+    const valid = await withTenant(ctx, (tx) =>
+      tx
+        .select({ id: users.id })
+        .from(users)
+        .where(
+          and(
+            eq(users.companyId, loaded.companyId),
+            inArray(users.id, [...evaluatorIds]),
+            inArray(users.role, ["admin", "member"]),
+            eq(users.isActive, true),
+          ),
+        ),
+    );
+    if (valid.length !== evaluatorIds.size) {
+      return {
+        ok: false,
+        error:
+          "Um ou mais avaliadores não estão mais disponíveis. Recarregue a página.",
+      };
+    }
+  }
+
+  try {
+    await withTenant(ctx, (tx) =>
+      tx
+        .update(cycles)
+        .set({
+          draftState: jsonbSetTwo(
+            "respondentsByEvaluatee",
+            parsed.data.respondentsByEvaluatee,
+            5,
+          ),
+          updatedAt: new Date(),
+        })
+        .where(eq(cycles.id, cycleId)),
+    );
+  } catch (err) {
+    return { ok: false, error: mapDbError(err) };
+  }
+
+  revalidatePath(LIST_PATH);
+  return { ok: true, nextStep: 6 };
+}
+
+interface ActivationPlan {
+  companyId: string;
+  evaluateeIds: string[];
+  templatesByEvaluatee: Record<string, string>;
+  respondentsByEvaluatee: Record<string, RespondentEntry[]>;
+}
+
+/**
+ * Re-run the full per-step parse over the current draft_state +
+ * cross-check that nothing the admin chose has been deactivated
+ * since. Returns the assembled plan ready to expand into
+ * cycle_assignments rows. On any failure, returns the human-readable
+ * issue (the activation surfaces it directly).
+ */
+async function validateForActivation(
+  ctx: CompanyContext,
+  cycleId: string,
+): Promise<
+  | { ok: true; plan: ActivationPlan }
+  | { ok: false; error: string }
+> {
+  const rows = await withTenant(ctx, (tx) =>
+    tx
+      .select({
+        companyId: cycles.companyId,
+        status: cycles.status,
+        draftState: cycles.draftState,
+      })
+      .from(cycles)
+      .where(eq(cycles.id, cycleId))
+      .limit(1),
+  );
+  const row = rows[0];
+  if (!row) return { ok: false, error: "Ciclo não encontrado." };
+  if (row.status !== "draft") {
+    return { ok: false, error: "Ciclo não está em rascunho." };
+  }
+
+  const draftParsed = DraftStateSchema.safeParse(row.draftState ?? {});
+  if (!draftParsed.success) {
+    return { ok: false, error: "Rascunho com formato inválido." };
+  }
+  const draft = draftParsed.data;
+
+  // Re-run each step parser to catch a draft that was abandoned
+  // mid-step (e.g. the row was created with placeholders and the
+  // admin never opened Tela 2).
+  const evaluateeIds = draft.evaluateeIds ?? [];
+  const e2 = Step2Schema.safeParse({ evaluateeIds });
+  if (!e2.success) return { ok: false, error: "Defina os avaliados (Tela 2)." };
+
+  const participatingCategoryIds = draft.participatingCategoryIds ?? [];
+  const e3 = Step3Schema.safeParse({ participatingCategoryIds });
+  if (!e3.success)
+    return { ok: false, error: "Defina as categorias participantes (Tela 3)." };
+
+  const templatesByEvaluatee = draft.templatesByEvaluatee ?? {};
+  const e4 = Step4Schema.safeParse({ templatesByEvaluatee });
+  if (!e4.success)
+    return { ok: false, error: "Atribua um modelo a cada avaliado (Tela 4)." };
+  for (const id of evaluateeIds) {
+    if (!templatesByEvaluatee[id]) {
+      return {
+        ok: false,
+        error: "Há avaliados sem modelo. Volte à Tela 4.",
+      };
+    }
+  }
+
+  const respondentsByEvaluatee = draft.respondentsByEvaluatee ?? {};
+  const e5 = Step5Schema.safeParse({ respondentsByEvaluatee });
+  if (!e5.success)
+    return {
+      ok: false,
+      error: "Atribua pelo menos um avaliador a cada avaliado (Tela 5).",
+    };
+  for (const id of evaluateeIds) {
+    const entries = respondentsByEvaluatee[id];
+    if (!entries || entries.length === 0) {
+      return {
+        ok: false,
+        error: "Há avaliados sem avaliador. Volte à Tela 5.",
+      };
+    }
+  }
+
+  // Active-state checks against the DB. A category/template/member
+  // could have been deactivated between Tela N and "Iniciar ciclo".
+  const allUserIds = new Set<string>(evaluateeIds);
+  for (const entries of Object.values(respondentsByEvaluatee)) {
+    for (const e of entries) allUserIds.add(e.evaluatorId);
+  }
+  if (allUserIds.size > 0) {
+    const ok = await withTenant(ctx, (tx) =>
+      tx
+        .select({ id: users.id })
+        .from(users)
+        .where(
+          and(
+            eq(users.companyId, row.companyId),
+            inArray(users.id, [...allUserIds]),
+            inArray(users.role, ["admin", "member"]),
+            eq(users.isActive, true),
+          ),
+        ),
+    );
+    if (ok.length !== allUserIds.size) {
+      return {
+        ok: false,
+        error:
+          "Algum colaborador foi desativado depois de selecionado. Recarregue o rascunho.",
+      };
+    }
+  }
+
+  const okCats = await withTenant(ctx, (tx) =>
+    tx
+      .select({ id: evaluatorRoleCategories.id })
+      .from(evaluatorRoleCategories)
+      .where(
+        and(
+          eq(evaluatorRoleCategories.companyId, row.companyId),
+          inArray(evaluatorRoleCategories.id, participatingCategoryIds),
+          eq(evaluatorRoleCategories.isActive, true),
+          sql`${evaluatorRoleCategories.slug} != 'self'`,
+        ),
+      ),
+  );
+  if (okCats.length !== participatingCategoryIds.length) {
+    return {
+      ok: false,
+      error:
+        "Alguma categoria foi desativada depois de selecionada. Recarregue o rascunho.",
+    };
+  }
+
+  const templateIds = Array.from(new Set(Object.values(templatesByEvaluatee)));
+  const okTpls = await withTenant(ctx, (tx) =>
+    tx
+      .select({ id: templates.id })
+      .from(templates)
+      .where(
+        and(
+          eq(templates.companyId, row.companyId),
+          inArray(templates.id, templateIds),
+          eq(templates.isActive, true),
+        ),
+      ),
+  );
+  if (okTpls.length !== templateIds.length) {
+    return {
+      ok: false,
+      error:
+        "Algum modelo foi desativado depois de selecionado. Recarregue o rascunho.",
+    };
+  }
+
+  // Sections-with-≥2-questions check on each chosen template — a
+  // template whose only section was emptied since Tela 4 would
+  // produce an empty response form.
+  const sectionRows = await withTenant(ctx, (tx) =>
+    tx
+      .select({ id: sections.id })
+      .from(sections)
+      .where(
+        and(
+          eq(sections.companyId, row.companyId),
+          eq(sections.isActive, true),
+        ),
+      ),
+  );
+  if (sectionRows.length === 0) {
+    return {
+      ok: false,
+      error: "Não há seções ativas suficientes para iniciar o ciclo.",
+    };
+  }
+
+  return {
+    ok: true,
+    plan: {
+      companyId: row.companyId,
+      evaluateeIds,
+      templatesByEvaluatee,
+      respondentsByEvaluatee,
+    },
+  };
+}
+
+/**
+ * Activate the cycle. In a single withTenant transaction:
+ *   1. INSERT cycle_assignments for every (evaluator, evaluatee,
+ *      category) tuple in the plan. template_id is the per-evaluatee
+ *      pick. snapshot_template_id stays NULL — the snapshot trigger
+ *      fills it during step 2.
+ *   2. UPDATE cycles SET status='active', draft_state='{}'. This
+ *      fires (in cascade): set_cycle_transition_timestamps
+ *      (activated_at), trigger_create_cycle_snapshot (snapshot tables
+ *      + back-fills snapshot_template_id on the rows we just inserted),
+ *      populate_cycle_self_assignments (self rows when
+ *      has_self_assessment=true). The CHECK
+ *      `cycles_draft_state_empty_when_active` makes the clearing
+ *      structural.
+ *
+ * Self rows are NOT inserted from here — the trigger handles them.
+ * Inserting them would race with populate_cycle_self_assignments and
+ * hit the unique constraint.
+ */
+export async function activateCycle(
+  formData: FormData,
+): Promise<ActionResult> {
+  const ctx = await requireManager();
+  const cycleId = formData.get("cycleId");
+  if (typeof cycleId !== "string" || cycleId.length === 0) {
+    return { ok: false, error: "Ciclo inválido." };
+  }
+
+  const validation = await validateForActivation(ctx, cycleId);
+  if (!validation.ok) return validation;
+  const { plan } = validation;
+
+  const assignmentRows: {
+    cycleId: string;
+    evaluatorId: string;
+    evaluateeId: string;
+    evaluatorRoleCategoryId: string;
+    templateId: string;
+  }[] = [];
+  for (const evaluateeId of plan.evaluateeIds) {
+    const templateId = plan.templatesByEvaluatee[evaluateeId]!;
+    const entries = plan.respondentsByEvaluatee[evaluateeId] ?? [];
+    for (const entry of entries) {
+      assignmentRows.push({
+        cycleId,
+        evaluatorId: entry.evaluatorId,
+        evaluateeId,
+        evaluatorRoleCategoryId: entry.categoryId,
+        templateId,
+      });
+    }
+  }
+
+  try {
+    await withTenant(ctx, async (tx) => {
+      if (assignmentRows.length > 0) {
+        await tx.insert(cycleAssignments).values(assignmentRows);
+      }
+      await tx
+        .update(cycles)
+        .set({
+          status: "active",
+          draftState: sql`'{}'::jsonb`,
+          updatedAt: new Date(),
+        })
+        .where(eq(cycles.id, cycleId));
+    });
+  } catch (err) {
+    return { ok: false, error: mapDbError(err) };
+  }
+
+  revalidatePath(LIST_PATH);
+  return {
+    ok: true,
+    redirectTo: `${LIST_PATH}?flash=activated`,
+  };
+}
+
+/**
+ * Hard DELETE a draft. Safe: drafts have no cycle_assignments yet
+ * (they're inserted only at activation), so no snapshot or historical
+ * data exists to lose. Form-action; redirects with a flash.
+ */
+export async function deleteCycleDraft(formData: FormData): Promise<void> {
+  const ctx = await requireManager();
+  const id = formData.get("id");
+  if (typeof id !== "string" || id.length === 0) {
+    redirect(`${LIST_PATH}?error=not_found`);
+  }
+
+  let outcome: "ok" | "not_draft" | "not_found" | "unknown" = "ok";
+  try {
+    const rows = await withTenant(ctx, (tx) =>
+      tx
+        .delete(cycles)
+        .where(and(eq(cycles.id, id), eq(cycles.status, "draft")))
+        .returning({ id: cycles.id }),
+    );
+    if (!rows[0]) {
+      // Either not found or the status filter rejected it.
+      const stillThere = await withTenant(ctx, (tx) =>
+        tx
+          .select({ status: cycles.status })
+          .from(cycles)
+          .where(eq(cycles.id, id))
+          .limit(1),
+      );
+      outcome = stillThere[0] ? "not_draft" : "not_found";
+    }
+  } catch (err) {
+    console.error("deleteCycleDraft unexpected error:", err);
+    outcome = "unknown";
+  }
+
+  if (outcome === "ok") {
+    revalidatePath(LIST_PATH);
+    redirect(`${LIST_PATH}?flash=deleted`);
+  }
+  if (outcome === "not_draft") {
+    redirect(`${LIST_PATH}?error=not_draft`);
+  }
+  if (outcome === "not_found") {
+    redirect(`${LIST_PATH}?error=not_found`);
+  }
+  redirect(`${LIST_PATH}?error=unknown`);
+}

@@ -23,9 +23,16 @@
  * not a bug (UI breaks ties by id or created_at).
  *
  * `weight` is a positive integer (DB-level CHECK `weight > 0`) with
- * DEFAULT 10. The report formula reads:
- *   contribution_section = (Σ scores / Σ max_scores) × weight
- *   final_grade = (Σ contributions / Σ weights) × 100
+ * DEFAULT 1. The report formula is **per-question, with the section
+ * weight as a multiplier** — not normalize-by-section then aggregate:
+ *   final_grade = Σ (score_q × weight_section_of_q)
+ *               / Σ (max_score_q × weight_section_of_q) × 100
+ * In other words, each question contributes raw points × its section
+ * weight to both numerator and denominator. A section with twice the
+ * weight makes every one of its questions count twice as much per
+ * point, so sections with more questions naturally pull more total
+ * influence — opposite of the old "normalize each section to 100%
+ * then weight" approach (changed 2026-05-28 at client request).
  * Integer-only, no decimals — the admin form must reject letters and
  * non-integers. The same column lives on
  * `cycle_snapshot_template_sections` so cycle reports are immune to
@@ -65,7 +72,7 @@ export const templateSections = pgTable(
       .notNull()
       .references(() => sections.id, { onDelete: "restrict" }),
     displayOrder: integer("display_order").notNull().default(0),
-    weight: integer("weight").notNull().default(10),
+    weight: integer("weight").notNull().default(1),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

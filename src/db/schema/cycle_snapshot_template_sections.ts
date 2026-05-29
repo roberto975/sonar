@@ -59,7 +59,7 @@ export const cycleSnapshotTemplateSections = pgTable(
         onDelete: "cascade",
       }),
     displayOrder: integer("display_order").notNull().default(0),
-    weight: integer("weight").notNull().default(10),
+    weight: integer("weight").notNull().default(1),
   },
   (table) => [
     primaryKey({
