@@ -1,0 +1,237 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import Link from "next/link";
+
+import { updateCycleStep1 } from "../actions";
+import { DatePicker } from "./DatePicker";
+import type { WizardCycle } from "./WizardShell";
+
+function toDateInput(iso: string) {
+  return iso.slice(0, 10);
+}
+
+/**
+ * Tela 1 — nome, descrição, datas e toggles. Submits to
+ * `updateCycleStep1`; on success the shell navigates to Tela 2.
+ *
+ * `commentsRequired=true` shows a risk banner linking to
+ * docs/COMMENTS_RISK.md per the wizard plan — comments are the
+ * single biggest place an evaluator can betray themselves stylometrically,
+ * so the UX has to surface that tradeoff at the moment the choice
+ * is made.
+ */
+export function Step1Basics({
+  cycle,
+  onAdvance,
+}: {
+  cycle: WizardCycle;
+  onAdvance: (nextStep: number) => void;
+}) {
+  const [pending, startTransition] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [commentsRequired, setCommentsRequired] = useState(
+    cycle.commentsRequired,
+  );
+
+  function onSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    form.set("cycleId", cycle.id);
+    setError(null);
+    setFieldErrors({});
+    startTransition(async () => {
+      const result = await updateCycleStep1(form);
+      if (!result.ok) {
+        setError(result.error);
+        if (result.fieldErrors) setFieldErrors(result.fieldErrors);
+        return;
+      }
+      onAdvance(result.nextStep ?? 2);
+    });
+  }
+
+  return (
+    <form onSubmit={onSubmit} className="flex flex-col gap-5">
+      <h2 className="text-lg font-semibold text-text-primary">Dados básicos</h2>
+
+      <Field label="Nome do ciclo" error={fieldErrors.name}>
+        <input
+          name="name"
+          type="text"
+          required
+          maxLength={100}
+          defaultValue={cycle.name}
+          className="w-full rounded-[var(--radius-md)] border border-border-default bg-surface-card text-sm text-text-primary"
+          style={{ padding: "var(--input-py) var(--input-px)" }}
+        />
+      </Field>
+
+      <Field label="Descrição (opcional)" error={fieldErrors.description}>
+        <textarea
+          name="description"
+          maxLength={500}
+          rows={3}
+          defaultValue={cycle.description ?? ""}
+          className="w-full rounded-[var(--radius-md)] border border-border-default bg-surface-card text-sm text-text-primary"
+          style={{ padding: "var(--input-py) var(--input-px)" }}
+        />
+      </Field>
+
+      <fieldset className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <legend className="mb-2 text-sm font-medium text-text-primary">
+          Período avaliado
+        </legend>
+        <Field
+          label="Início"
+          error={fieldErrors.evaluationPeriodStart}
+        >
+          <DatePicker
+            name="evaluationPeriodStart"
+            required
+            defaultValue={toDateInput(cycle.evaluationPeriodStart)}
+            ariaLabel="Início do período avaliado"
+          />
+        </Field>
+        <Field label="Fim" error={fieldErrors.evaluationPeriodEnd}>
+          <DatePicker
+            name="evaluationPeriodEnd"
+            required
+            defaultValue={toDateInput(cycle.evaluationPeriodEnd)}
+            ariaLabel="Fim do período avaliado"
+          />
+        </Field>
+      </fieldset>
+
+      <fieldset className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <legend className="mb-2 text-sm font-medium text-text-primary">
+          Janela de resposta
+        </legend>
+        <Field
+          label="Início"
+          error={fieldErrors.responseWindowStart}
+        >
+          <DatePicker
+            name="responseWindowStart"
+            required
+            defaultValue={toDateInput(cycle.responseWindowStart)}
+            ariaLabel="Início da janela de resposta"
+          />
+        </Field>
+        <Field label="Fim" error={fieldErrors.responseWindowEnd}>
+          <DatePicker
+            name="responseWindowEnd"
+            required
+            defaultValue={toDateInput(cycle.responseWindowEnd)}
+            ariaLabel="Fim da janela de resposta"
+          />
+        </Field>
+      </fieldset>
+
+      <div className="flex flex-col gap-3">
+        <label className="flex items-start gap-3 text-sm">
+          <input
+            type="checkbox"
+            name="hasSelfAssessment"
+            defaultChecked={cycle.hasSelfAssessment}
+            className="mt-0.5 accent-sonar-500"
+          />
+          <span>
+            <span className="block font-medium text-text-primary">
+              Incluir autoavaliação
+            </span>
+            <span className="text-text-secondary">
+              Cada avaliado também responde sobre si mesmo. Recomendado.
+            </span>
+          </span>
+        </label>
+
+        <label className="flex items-start gap-3 text-sm">
+          <input
+            type="checkbox"
+            name="commentsRequired"
+            checked={commentsRequired}
+            onChange={(e) => setCommentsRequired(e.target.checked)}
+            className="mt-0.5 accent-sonar-500"
+          />
+          <span>
+            <span className="block font-medium text-text-primary">
+              Comentários obrigatórios
+            </span>
+            <span className="text-text-secondary">
+              Toda pergunta com campo de comentário exigirá um texto. Pode
+              aumentar risco de identificação por estilo de escrita.
+            </span>
+          </span>
+        </label>
+
+        {commentsRequired && (
+          <div
+            role="alert"
+            className="rounded-[var(--radius-md)] border px-3 py-2 text-xs"
+            style={{
+              background:
+                "color-mix(in oklab, var(--color-warning) 12%, transparent)",
+              borderColor:
+                "color-mix(in oklab, var(--color-warning) 30%, transparent)",
+              color: "var(--text-primary)",
+            }}
+          >
+            Comentários obrigatórios podem expor o avaliador por estilo de
+            escrita. Leia{" "}
+            <Link
+              href="/docs/comments-risk"
+              className="underline underline-offset-2"
+            >
+              o risco de comentários
+            </Link>{" "}
+            antes de habilitar.
+          </div>
+        )}
+      </div>
+
+      {error && (
+        <p className="text-xs" style={{ color: "var(--color-danger)" }}>
+          {error}
+        </p>
+      )}
+
+      <div className="flex items-center justify-end gap-3 pt-2">
+        <button
+          type="submit"
+          disabled={pending}
+          className="rounded-[var(--radius-md)] bg-sonar-500 px-4 py-2 text-sm font-medium text-text-on-accent hover:bg-sonar-700 disabled:cursor-not-allowed disabled:opacity-50"
+          style={{
+            transition:
+              "background-color var(--duration-fast) var(--ease-out-water)",
+          }}
+        >
+          {pending ? "Salvando…" : "Salvar e avançar"}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function Field({
+  label,
+  error,
+  children,
+}: {
+  label: string;
+  error?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <label className="flex flex-col gap-1">
+      <span className="text-sm font-medium text-text-primary">{label}</span>
+      {children}
+      {error && (
+        <span className="text-xs" style={{ color: "var(--color-danger)" }}>
+          {error}
+        </span>
+      )}
+    </label>
+  );
+}

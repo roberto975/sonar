@@ -141,6 +141,20 @@
       "when": 1779973625331,
       "tag": "0019_template_section_weight_and_remove_template_questions",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1779986142845,
+      "tag": "0020_cycles_draft_state",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1779997255295,
+      "tag": "0021_template_section_weight_default_one",
+      "breakpoints": true
     }
   ]
 }

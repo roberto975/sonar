@@ -77,6 +77,7 @@ import {
   boolean,
   check,
   index,
+  jsonb,
   pgTable,
   text,
   timestamp,
@@ -134,6 +135,23 @@ export const cycles = pgTable(
     activatedAt: timestamp("activated_at", { withTimezone: true }),
     closedAt: timestamp("closed_at", { withTimezone: true }),
 
+    // Wizard scratch space (M0020). While status='draft', the admin
+    // wizard incrementally writes evaluatees / participating
+    // categories / template-per-evaluatee / respondents-per-evaluatee
+    // here — none of these slot into cycle_assignments cleanly until
+    // the whole picture is complete, because that table has
+    // NOT NULL FKs and the validate_cycle_assignment trigger needs
+    // every row internally consistent. On activation (draft → active),
+    // activateCycle expands the JSON into real cycle_assignments rows
+    // and clears the field — the CHECK constraint
+    // `cycles_draft_state_empty_when_active` makes the cleared state
+    // structural, not a convention. Shape is documented in
+    // src/app/admin/ciclos/schema.ts (DraftStateSchema).
+    draftState: jsonb("draft_state")
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default(sql`'{}'::jsonb`),
+
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -177,6 +195,16 @@ export const cycles = pgTable(
     check(
       "cycles_closed_at_consistent",
       sql`(${table.status} != 'closed') OR (${table.closedAt} IS NOT NULL)`,
+    ),
+    // draft_state is admin scratch space and is only meaningful while
+    // status='draft'. Once the cycle activates, the source of truth
+    // moves to cycle_assignments + cycle_snapshot_* and draft_state
+    // is cleared. The CHECK makes the cleared state structural so a
+    // stale JSON blob cannot survive past activation (which would
+    // otherwise drift from cycle_assignments without anyone noticing).
+    check(
+      "cycles_draft_state_empty_when_active",
+      sql`(${table.status} = 'draft') OR (${table.draftState} = '{}'::jsonb)`,
     ),
     // Hot path: per-company cycle listing.
     index("cycles_company_id_idx").on(table.companyId),

@@ -29,15 +29,14 @@ import type { SectionPickerEntry } from "../schema";
  *     mobile keyboards and triggers HTML5 validation on submit if a
  *     user pastes "1.5" or "10a". Zod is the final fence on the
  *     server (schema.ts).
- *   - Default weight = 10 (matches the DB column default + the
- *     M0019 comment "Default 10 mirrors the admin form's default").
+ *   - Default weight = 1 (matches the DB column default after M0021).
  */
 
 export type SectionPickerSection = AvailableSection & {
   isActive?: boolean; // available sections are always active; preloaded ones may be inactive
 };
 
-const DEFAULT_WEIGHT = 10;
+const DEFAULT_WEIGHT = 1;
 
 function clampWeightInput(raw: string): string {
   // Strip everything that isn't 0-9. Empty string is allowed (lets the
