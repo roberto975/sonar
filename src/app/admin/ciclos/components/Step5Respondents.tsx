@@ -111,11 +111,11 @@ export function Step5Respondents({
   }
 
   function onSave() {
-    const missing = evaluateeIds.filter(
-      (id) => (byEvaluatee[id] ?? []).length === 0,
+    const understaffed = evaluateeIds.filter(
+      (id) => (byEvaluatee[id] ?? []).length < 2,
     );
-    if (missing.length > 0) {
-      setError("Cada avaliado precisa de pelo menos um avaliador.");
+    if (understaffed.length > 0) {
+      setError("Cada avaliado precisa de pelo menos dois avaliadores.");
       return;
     }
     setError(null);

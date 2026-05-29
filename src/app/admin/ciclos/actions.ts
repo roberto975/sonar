@@ -691,10 +691,11 @@ export async function updateCycleStep5(
     }
   }
   for (const evaluateeId of evaluateeIds) {
-    if (!parsed.data.respondentsByEvaluatee[evaluateeId]) {
+    const entries = parsed.data.respondentsByEvaluatee[evaluateeId];
+    if (!entries || entries.length < 2) {
       return {
         ok: false,
-        error: "Cada avaliado precisa de pelo menos um avaliador.",
+        error: "Cada avaliado precisa de pelo menos dois avaliadores.",
       };
     }
   }
@@ -823,14 +824,15 @@ async function validateForActivation(
   if (!e5.success)
     return {
       ok: false,
-      error: "Atribua pelo menos um avaliador a cada avaliado (Tela 5).",
+      error: "Atribua pelo menos dois avaliadores a cada avaliado (Tela 5).",
     };
   for (const id of evaluateeIds) {
     const entries = respondentsByEvaluatee[id];
-    if (!entries || entries.length === 0) {
+    if (!entries || entries.length < 2) {
       return {
         ok: false,
-        error: "Há avaliados sem avaliador. Volte à Tela 5.",
+        error:
+          "Há avaliados com menos de dois avaliadores. Volte à Tela 5.",
       };
     }
   }

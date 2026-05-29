@@ -96,11 +96,13 @@ export function Step6Review({
     const noTemplate = evaluateeIds.filter((id) => !templatesByEvaluatee[id]);
     if (noTemplate.length > 0)
       w.push(`${noTemplate.length} avaliado(s) sem modelo.`);
-    const noRespondents = evaluateeIds.filter(
-      (id) => (respondentsByEvaluatee[id] ?? []).length === 0,
+    const understaffed = evaluateeIds.filter(
+      (id) => (respondentsByEvaluatee[id] ?? []).length < 2,
     );
-    if (noRespondents.length > 0)
-      w.push(`${noRespondents.length} avaliado(s) sem avaliador.`);
+    if (understaffed.length > 0)
+      w.push(
+        `${understaffed.length} avaliado(s) com menos de dois avaliadores.`,
+      );
     return w;
   }, [
     evaluateeIds,
