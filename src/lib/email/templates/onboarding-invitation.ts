@@ -1,3 +1,5 @@
+import { firstName } from "@/lib/format/names";
+
 import { APP_URL } from "../resend";
 
 /**
@@ -127,8 +129,3 @@ function escapeHtml(text: string): string {
     .replace(/'/g, "&#039;");
 }
 
-function firstName(fullName: string): string {
-  const trimmed = fullName.trim();
-  const space = trimmed.indexOf(" ");
-  return space === -1 ? trimmed : trimmed.slice(0, space);
-}
