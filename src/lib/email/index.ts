@@ -4,3 +4,7 @@ export {
   buildOnboardingInvitation,
   type OnboardingInvitationParams,
 } from "./templates/onboarding-invitation";
+export {
+  buildCycleInvitation,
+  type CycleInvitationParams,
+} from "./templates/cycle-invitation";

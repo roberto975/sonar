@@ -18,6 +18,7 @@ import {
   resolveAdminCompany,
 } from "@/lib/auth/admin-company";
 import { getCompanyContext, type CompanyContext } from "@/lib/auth/context";
+import { dispatchCycleInvitations } from "@/lib/cycles/dispatch-invitations";
 
 import {
   checkPreconditions,
@@ -1006,6 +1007,17 @@ export async function activateCycle(
     });
   } catch (err) {
     return { ok: false, error: mapDbError(err) };
+  }
+
+  // Email dispatch sits OUTSIDE the activation transaction on purpose:
+  // Resend latency would hold a Postgres connection open for seconds,
+  // and a partial send cannot be rolled back anyway. A throw here must
+  // not undo the activation — the cycle is already live; missed mails
+  // can be re-dispatched manually later.
+  try {
+    await dispatchCycleInvitations(ctx, cycleId);
+  } catch (err) {
+    console.error(`[activateCycle] dispatch threw for cycle ${cycleId}:`, err);
   }
 
   revalidatePath(LIST_PATH);
