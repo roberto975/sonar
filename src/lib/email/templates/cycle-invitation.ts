@@ -35,12 +35,13 @@ export function buildCycleInvitation(params: CycleInvitationParams) {
   const { evaluatorName, companyName, cycleName, responseWindowStart, responseWindowEnd } =
     params;
   const link = `${APP_URL}/login`;
+  const greetingName = firstName(evaluatorName);
   const startLabel = formatDate(responseWindowStart);
   const endLabel = formatDate(responseWindowEnd);
   return {
     subject: `${companyName}: novo ciclo de avaliação no Sonar`,
     html: buildHtml(
-      escapeHtml(evaluatorName),
+      escapeHtml(greetingName),
       escapeHtml(companyName),
       escapeHtml(cycleName),
       startLabel,
@@ -48,7 +49,7 @@ export function buildCycleInvitation(params: CycleInvitationParams) {
       link,
     ),
     text: buildText(
-      evaluatorName,
+      greetingName,
       companyName,
       cycleName,
       startLabel,
@@ -165,6 +166,12 @@ function escapeHtml(text: string): string {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#039;");
+}
+
+function firstName(fullName: string): string {
+  const trimmed = fullName.trim();
+  const space = trimmed.indexOf(" ");
+  return space === -1 ? trimmed : trimmed.slice(0, space);
 }
 
 function formatDate(d: Date): string {
