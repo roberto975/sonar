@@ -36,6 +36,10 @@ export interface CycleEvaluateeProgress {
   completedCount: number;
   totalCount: number;
   status: ReportStatus;
+  /** Evaluator roster for this evaluatee (the assignment graph the admin
+   *  authored). Names only — never a per-evaluator completion flag, so
+   *  the "x de y concluíram" aggregate can't be resolved to who answered. */
+  evaluators: { id: string; name: string; isSelf: boolean }[];
 }
 
 export interface CycleOverview {
@@ -79,10 +83,8 @@ export async function listCompanyCyclesOverview(
     const cycleIds = cycleRows.map((c) => c.id);
 
     // One row per (cycle, evaluatee) with progress counts. Joins
-    // users on the evaluatee side only — never on evaluator_id (the
-    // admin view does not need or want a respondent identity column
-    // surfacing here, even though admin sees the assignment graph
-    // elsewhere; minimizing surfaces is cheap and habit-forming).
+    // users on the evaluatee side only; the evaluator roster (names for
+    // the drill-down) is fetched separately in rosterRows below.
     const progressRows = await tx
       .select({
         cycleId: cycleAssignments.cycleId,
@@ -103,6 +105,39 @@ export async function listCompanyCyclesOverview(
       )
       .orderBy(asc(users.name));
 
+    // Evaluator roster per (cycle, evaluatee). Joins users on
+    // evaluator_id — surfaced deliberately for the admin drill-down
+    // (cycle → avaliado → avaliadores). This is the assignment graph the
+    // admin authored, NOT response content (responses is never touched
+    // here), and only names are exposed — no per-evaluator status — so
+    // response↔evaluator unlinkability holds. See docs/ANONYMITY.md §3.1.
+    const rosterRows = await tx
+      .select({
+        cycleId: cycleAssignments.cycleId,
+        evaluateeId: cycleAssignments.evaluateeId,
+        evaluatorId: cycleAssignments.evaluatorId,
+        evaluatorName: users.name,
+      })
+      .from(cycleAssignments)
+      .innerJoin(users, eq(users.id, cycleAssignments.evaluatorId))
+      .where(inArray(cycleAssignments.cycleId, cycleIds))
+      .orderBy(asc(users.name));
+
+    type Evaluator = { id: string; name: string; isSelf: boolean };
+    const rosterByCycleEvaluatee = new Map<string, Map<string, Evaluator[]>>();
+    for (const r of rosterRows) {
+      const byEvaluatee =
+        rosterByCycleEvaluatee.get(r.cycleId) ?? new Map<string, Evaluator[]>();
+      const list = byEvaluatee.get(r.evaluateeId) ?? [];
+      list.push({
+        id: r.evaluatorId,
+        name: r.evaluatorName,
+        isSelf: r.evaluatorId === r.evaluateeId,
+      });
+      byEvaluatee.set(r.evaluateeId, list);
+      rosterByCycleEvaluatee.set(r.cycleId, byEvaluatee);
+    }
+
     const byCycle = new Map<string, CycleEvaluateeProgress[]>();
     for (const row of progressRows) {
       const cycle = cycleRows.find((c) => c.id === row.cycleId);
@@ -120,6 +155,8 @@ export async function listCompanyCyclesOverview(
           completed,
           total,
         ),
+        evaluators:
+          rosterByCycleEvaluatee.get(row.cycleId)?.get(row.evaluateeId) ?? [],
       });
       byCycle.set(row.cycleId, list);
     }

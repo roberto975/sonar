@@ -1,14 +1,14 @@
-import { auth } from "@/auth";
 import CompletedEvaluations from "@/app/(app)/dashboard/components/CompletedEvaluations";
 import Greeting from "@/app/(app)/dashboard/components/Greeting";
 import MyReports from "@/app/(app)/dashboard/components/MyReports";
 import PendingEvaluations from "@/app/(app)/dashboard/components/PendingEvaluations";
-import StatsOverview from "@/app/(app)/dashboard/components/StatsOverview";
 import {
   listCompletedForEvaluator,
   listEvaluateeReports,
   listPendingForEvaluator,
 } from "@/app/(app)/dashboard/queries";
+import { auth } from "@/auth";
+import { ExpandableSection } from "@/components/ui/ExpandableSection";
 import {
   readAdminCompanyCookie,
   resolveAdminCompany,
@@ -24,49 +24,38 @@ import { listCompanyCyclesOverview } from "./queries";
 /**
  * Sonar — admin home (painel administrativo).
  *
- * Two layers stacked in the same shell:
+ * Two layers, all in collapsible sections with a count in the title:
  *
- *   1. Personal layer — admins are also evaluators/evaluatees in the
- *      cycles they administer. The same three blocks rendered on the
- *      member dashboard (Pendentes / Concluídas / Meus relatórios) are
- *      reused as-is via direct import from src/app/(app)/dashboard/
- *      components. Identity of these blocks is intentional: an admin
- *      who is also an evaluator should not have to switch contexts to
- *      respond, and a deduplicated component avoids drift between the
- *      two views.
+ *   1. Personal layer — admins are also evaluators/evaluatees. The same
+ *      three member-dashboard blocks (Meus relatórios / Avaliações
+ *      pendentes / Histórico) are reused as-is, tied to the caller's own
+ *      userId, so an admin who is also an evaluator responds without
+ *      switching context.
+ *   2. Global layer — "Ciclos" (open by default, last): one row per
+ *      active/closed cycle in the in-view company; drill down cycle →
+ *      avaliado → avaliadores to see progress.
  *
- *   2. Global layer — one card per active/closed cycle in the in-view
- *      company, listing each evaluatee's progress. This is what an
- *      operator needs to see at a glance: "is anything stuck?"
- *
- * Super_admin gets an `EmpresaFilter` at the top. The cookie value
- * (sonar_admin_company) resolves the in-view company and feeds the
- * cycles overview. The PERSONAL layer is NOT re-scoped by that cookie
- * — those blocks are tied to the super_admin's own userId and the
- * cookie's only role is to scope cross-tenant lookups.
- *
- * `getCompanyContext()` plus `assertCompanyActive()` already ran in
- * the layout, so by here the session is valid and (for admin) the
- * company is active.
+ * Super_admin gets an `EmpresaFilter`; the cookie scopes only the global
+ * cycles layer, never the personal blocks (those are the caller's own).
+ * `getCompanyContext()` + `assertCompanyActive()` already ran in the
+ * layout, so the session is valid and (for admin) the company is active.
  */
 export default async function AdminHomePage() {
   const ctx = await getCompanyContext();
   const session = await auth();
-  const displayName = firstName(session?.user?.name ?? session?.user?.email ?? "");
+  const displayName = firstName(
+    session?.user?.name ?? session?.user?.email ?? "",
+  );
 
-  // Personal blocks are always tied to the caller's own userId, never
-  // to the cookie-selected company. RLS handles tenant scoping for
-  // admins; for super_admin (companyId on session is null), these
-  // queries naturally return empty since super_admin has no
-  // assignments.
+  // Personal blocks are always tied to the caller's own userId, never to
+  // the cookie-selected company. For super_admin (no company on session)
+  // these naturally return empty (no assignments).
   const [pending, completed, reports] = await Promise.all([
     listPendingForEvaluator(ctx, ctx.userId),
     listCompletedForEvaluator(ctx, ctx.userId),
     listEvaluateeReports(ctx, ctx.userId),
   ]);
 
-  // Super_admin path: load companies, resolve cookie, render filter.
-  // Admin path: companies list is empty; selector is not rendered.
   const companies = await listCompanies(ctx);
   const cookieValue = await readAdminCompanyCookie();
   const { companyId, selectedCompany } = resolveAdminCompany(
@@ -75,8 +64,8 @@ export default async function AdminHomePage() {
     cookieValue,
   );
 
-  // Super_admin with zero companies in the system — render an honest
-  // empty state and bail before touching cycle-scoped queries.
+  // Super_admin with zero companies — honest empty state, bail before
+  // touching cycle-scoped queries.
   if (ctx.role === "super_admin" && companyId === null) {
     return (
       <div className="mx-auto max-w-5xl px-6 py-12">
@@ -88,9 +77,8 @@ export default async function AdminHomePage() {
     );
   }
 
-  // companyId is guaranteed non-null beyond this point: admins always
-  // have one from their session; super_admin's null path was just
-  // short-circuited above.
+  // companyId is non-null beyond here: admins always have one; the
+  // super_admin null path was just short-circuited.
   const cyclesOverview = await listCompanyCyclesOverview(ctx, companyId!);
 
   return (
@@ -102,51 +90,29 @@ export default async function AdminHomePage() {
       )}
 
       <Greeting firstName={displayName} />
-      <StatsOverview
-        pendingCount={pending.length}
-        completedCount={completed.length}
-        reportsCount={reports.length}
-      />
 
-      <section className="mt-10 rounded-[var(--radius-lg)] border border-border-subtle bg-surface-card p-6">
-        <h2 className="text-lg font-semibold text-text-primary">
-          Avaliações pendentes
-        </h2>
-        <div className="mt-4">
-          <PendingEvaluations items={pending} />
-        </div>
-      </section>
+      <ExpandableSection
+        title="Meus relatórios"
+        count={reports.length}
+        defaultOpen
+      >
+        <MyReports items={reports} />
+      </ExpandableSection>
 
-      <section className="mt-10 rounded-[var(--radius-lg)] border border-border-subtle bg-surface-card p-6">
-        <h2 className="text-lg font-semibold text-text-primary">
-          Histórico de avaliações
-        </h2>
-        <div className="mt-4">
-          <CompletedEvaluations items={completed} />
-        </div>
-      </section>
+      <ExpandableSection title="Avaliações pendentes" count={pending.length}>
+        <PendingEvaluations items={pending} />
+      </ExpandableSection>
 
-      <section className="mt-10 rounded-[var(--radius-lg)] border border-border-subtle bg-surface-card p-6">
-        <h2 className="text-lg font-semibold text-text-primary">
-          Meus relatórios
-        </h2>
-        <p className="mt-1 text-sm text-text-secondary">
-          Ciclos em que você está sendo avaliado.
-        </p>
-        <div className="mt-4">
-          <MyReports items={reports} />
-        </div>
-      </section>
+      <ExpandableSection
+        title="Histórico de avaliações"
+        count={completed.length}
+      >
+        <CompletedEvaluations items={completed} />
+      </ExpandableSection>
 
-      <section className="mt-10 rounded-[var(--radius-lg)] border border-border-subtle bg-surface-card p-6">
-        <h2 className="text-lg font-semibold text-text-primary">Ciclos</h2>
-        <p className="mt-1 text-sm text-text-secondary">
-          Progresso de cada avaliado nos ciclos ativos e encerrados.
-        </p>
-        <div className="mt-4">
-          <CyclesOverview cycles={cyclesOverview} />
-        </div>
-      </section>
+      <ExpandableSection title="Ciclos" count={cyclesOverview.length} defaultOpen>
+        <CyclesOverview cycles={cyclesOverview} />
+      </ExpandableSection>
     </div>
   );
 }
