@@ -1,27 +1,27 @@
+"use client";
+
 import Link from "next/link";
 
 import ReportStatusBadge from "@/app/(app)/dashboard/components/ReportStatusBadge";
+import { Disclosure } from "@/components/ui/ExpandableSection";
 
 import { type CycleOverview } from "../queries";
 
 /**
- * Sonar — global cycles overview (admin home).
+ * Sonar — global cycles overview (admin home), drill-down.
  *
- * One card per active/closed cycle in the in-view company. Each card
- * lists every evaluatee in the cycle with their current report status
- * plus a raw "X / Y avaliadores" — admins legitimately need this
- * progress signal to chase down respondents and decide when to close
- * a cycle. The members' own dashboard never exposes these numbers.
- *
- * The card title links to `/admin/ciclos/[id]` so the admin can drill
- * into the cycle detail. The per-evaluatee row is currently
- * non-interactive — `/relatorio/[cycleId]?evaluatee=...` is Sprint 3.
+ * Cycle → avaliados → avaliadores. Each cycle is collapsed; expanding it
+ * lists its evaluatees, and expanding an evaluatee lists its evaluator
+ * roster (names only, self labeled). The "x de y avaliadores concluíram"
+ * aggregate is the only progress signal — no per-evaluator status — so
+ * admins can chase laggards without learning who answered what (see
+ * queries.ts + docs/ANONYMITY.md §3.1). Members never see these numbers.
  */
-interface CyclesOverviewProps {
+export default function CyclesOverview({
+  cycles,
+}: {
   cycles: CycleOverview[];
-}
-
-export default function CyclesOverview({ cycles }: CyclesOverviewProps) {
+}) {
   if (cycles.length === 0) {
     return (
       <div className="text-sm text-text-secondary">
@@ -34,59 +34,83 @@ export default function CyclesOverview({ cycles }: CyclesOverviewProps) {
     );
   }
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-3">
       {cycles.map((cycle) => (
-        <article
+        <Disclosure
           key={cycle.cycleId}
-          className="rounded-[var(--radius-md)] border border-border-subtle bg-surface-shallow p-4"
-        >
-          <header className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex flex-col">
-              <Link
-                href={`/admin/ciclos/${cycle.cycleId}`}
-                className="text-sm font-semibold text-sonar-500 underline-offset-2 hover:underline"
-              >
+          summary={
+            <span className="flex flex-col">
+              <span className="text-sm font-semibold text-text-primary">
                 {cycle.cycleName}
-              </Link>
+              </span>
               <span className="text-xs text-text-tertiary">
                 {cycle.cycleStatus === "active"
                   ? `Em andamento · prazo até ${formatDate(cycle.responseWindowEnd)}`
                   : `Encerrado em ${formatDate(cycle.responseWindowEnd)}`}
+                {" · "}
+                {cycle.evaluatees.length}{" "}
+                {cycle.evaluatees.length === 1 ? "avaliado" : "avaliados"}
               </span>
-            </div>
-            <span className="text-xs text-text-tertiary">
-              {cycle.evaluatees.length}{" "}
-              {cycle.evaluatees.length === 1 ? "avaliado" : "avaliados"}
             </span>
-          </header>
+          }
+        >
+          <Link
+            href={`/admin/ciclos/${cycle.cycleId}`}
+            className="text-sm font-medium text-sonar-500 underline-offset-2 hover:underline"
+          >
+            Ver detalhes do ciclo
+          </Link>
           {cycle.evaluatees.length === 0 ? (
             <p className="mt-3 text-xs text-text-tertiary">
               Sem assignments registrados.
             </p>
           ) : (
-            <ul className="mt-3 flex flex-col divide-y divide-border-subtle">
+            <div className="mt-3 flex flex-col gap-2">
               {cycle.evaluatees.map((e) => (
-                <li
+                <Disclosure
                   key={e.evaluateeId}
-                  className="flex flex-col gap-2 py-2 sm:flex-row sm:items-center sm:justify-between"
+                  summary={
+                    <span className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+                      <span className="text-sm text-text-primary">
+                        {e.evaluateeName}
+                      </span>
+                      <span className="flex items-center gap-2">
+                        <span className="text-xs text-text-tertiary">
+                          {e.completedCount} de {e.totalCount}{" "}
+                          {e.totalCount === 1 ? "avaliador" : "avaliadores"}{" "}
+                          concluiu{e.completedCount === 1 ? "" : "ram"}
+                        </span>
+                        <ReportStatusBadge status={e.status} />
+                      </span>
+                    </span>
+                  }
                 >
-                  <div className="flex flex-col">
-                    <span className="text-sm text-text-primary">
-                      {e.evaluateeName}
-                    </span>
-                    <span className="text-xs text-text-tertiary">
-                      {e.completedCount} de {e.totalCount}{" "}
-                      {e.totalCount === 1 ? "avaliador" : "avaliadores"}{" "}
-                      concluiu
-                      {e.completedCount === 1 ? "" : "ram"}
-                    </span>
-                  </div>
-                  <ReportStatusBadge status={e.status} />
-                </li>
+                  {e.evaluators.length === 0 ? (
+                    <p className="text-xs text-text-tertiary">
+                      Sem avaliadores.
+                    </p>
+                  ) : (
+                    <ul className="flex flex-col gap-1">
+                      {e.evaluators.map((ev) => (
+                        <li
+                          key={ev.id}
+                          className="text-sm text-text-secondary"
+                        >
+                          {ev.name}
+                          {ev.isSelf && (
+                            <span className="ml-1 text-xs text-text-tertiary">
+                              (autoavaliação)
+                            </span>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </Disclosure>
               ))}
-            </ul>
+            </div>
           )}
-        </article>
+        </Disclosure>
       ))}
     </div>
   );

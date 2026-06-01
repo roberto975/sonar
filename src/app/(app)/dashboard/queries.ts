@@ -53,6 +53,7 @@ export interface CompletedEvaluation {
   cycleId: string;
   cycleName: string;
   cycleStatus: "draft" | "active" | "closed";
+  cycleCreatedAt: Date;
   evaluateeName: string;
   completedAt: Date;
   isSelf: boolean;
@@ -134,6 +135,7 @@ export async function listCompletedForEvaluator(
         cycleId: cycles.id,
         cycleName: cycles.name,
         cycleStatus: cycles.status,
+        cycleCreatedAt: cycles.createdAt,
         evaluateeName: users.name,
         completedAt: cycleAssignments.completedAt,
         evaluatorId: cycleAssignments.evaluatorId,
@@ -157,6 +159,7 @@ export async function listCompletedForEvaluator(
         cycleId: row.cycleId,
         cycleName: row.cycleName,
         cycleStatus: row.cycleStatus as "draft" | "active" | "closed",
+        cycleCreatedAt: row.cycleCreatedAt,
         evaluateeName: row.evaluateeName,
         completedAt: row.completedAt,
         isSelf: row.evaluatorId === row.evaluateeId,
