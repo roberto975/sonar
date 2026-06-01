@@ -19,6 +19,8 @@ export function DatePicker({
   min,
   max,
   ariaLabel,
+  disabled,
+  disabledHint,
 }: {
   name: string;
   defaultValue?: string;
@@ -26,6 +28,8 @@ export function DatePicker({
   min?: string;
   max?: string;
   ariaLabel?: string;
+  disabled?: boolean;
+  disabledHint?: string;
 }) {
   const initial = parseYMD(defaultValue ?? "");
   const [value, setValue] = useState<DateParts | null>(initial);
@@ -89,12 +93,18 @@ export function DatePicker({
       <input type="hidden" name={name} value={valueString} required={required} />
       <button
         type="button"
-        onClick={() => setOpen((o) => !o)}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-controls={popoverId}
+        onClick={() => !disabled && setOpen((o) => !o)}
+        disabled={disabled}
+        aria-haspopup={disabled ? undefined : "dialog"}
+        aria-expanded={disabled ? undefined : open}
+        aria-controls={disabled ? undefined : popoverId}
         aria-label={ariaLabel ?? "Selecionar data"}
-        className="flex w-full items-center justify-between gap-2 rounded-[var(--radius-md)] border border-border-default bg-surface-card text-sm text-text-primary hover:border-sonar-500 focus:border-sonar-500 focus:outline-none focus:shadow-[0_0_0_3px_color-mix(in_oklab,var(--sonar-500)_18%,transparent)]"
+        title={disabled ? disabledHint : undefined}
+        className={
+          disabled
+            ? "flex w-full cursor-not-allowed items-center justify-between gap-2 rounded-[var(--radius-md)] border border-dashed border-border-default bg-surface-shallow text-sm text-text-secondary"
+            : "flex w-full items-center justify-between gap-2 rounded-[var(--radius-md)] border border-border-default bg-surface-card text-sm text-text-primary hover:border-sonar-500 focus:border-sonar-500 focus:outline-none focus:shadow-[0_0_0_3px_color-mix(in_oklab,var(--sonar-500)_18%,transparent)]"
+        }
         style={{
           padding: "var(--input-py) var(--input-px)",
           transition:
@@ -104,10 +114,10 @@ export function DatePicker({
         <span className={value ? "" : "text-text-secondary"}>
           {displayString}
         </span>
-        <CalendarIcon />
+        {disabled ? <LockIcon /> : <CalendarIcon />}
       </button>
 
-      {open && (
+      {open && !disabled && (
         <div
           id={popoverId}
           role="dialog"
@@ -347,6 +357,25 @@ function CalendarIcon() {
     >
       <rect x="3" y="4" width="18" height="18" rx="2" />
       <path d="M16 2v4M8 2v4M3 10h18" />
+    </svg>
+  );
+}
+
+function LockIcon() {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="4" y="10" width="16" height="11" rx="2" />
+      <path d="M8 10V7a4 4 0 0 1 8 0v3" />
     </svg>
   );
 }

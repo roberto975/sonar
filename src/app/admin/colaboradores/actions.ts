@@ -13,9 +13,19 @@ import {
   generateProvisionalPassword,
   hash,
 } from "@/lib/auth/hash";
+import {
+  parseMembersWorkbook,
+  type ParseResult,
+} from "@/lib/colaboradores/excel";
 
 import { CreateMemberSchema, UpdateMemberSchema } from "./schema";
-import { getCompanyName, type MemberActionResult } from "./queries";
+import {
+  getCompanyCapacity,
+  getCompanyName,
+  type ImportMembersResult,
+  type ImportRowError,
+  type MemberActionResult,
+} from "./queries";
 
 const LIST_PATH = "/admin/colaboradores";
 
@@ -474,4 +484,229 @@ export async function resendOnboardingAction(
   }
 
   redirect(`/admin/colaboradores?resent=true`);
+}
+
+/**
+ * Bulk-import members from an uploaded .xlsx (the "Importar modelo
+ * preenchido" flow). ALL-OR-NOTHING: if any row fails validation, is a
+ * duplicate (in-file or already registered), or the batch would exceed
+ * the company's contracted max_users, nothing is written and the
+ * specific problems come back for the admin to fix. On success every
+ * row is inserted as a pending member (same shape as createMember);
+ * when `sendOnboarding` is checked each also gets an onboarding e-mail
+ * (non-fatal per row, tallied in the result).
+ *
+ * companyId resolution mirrors createMember: admin → own company;
+ * super_admin → the submitted UUID re-validated against the real list.
+ */
+export async function importMembersFromExcel(
+  formData: FormData,
+): Promise<ImportMembersResult> {
+  const ctx = await requireManager();
+
+  const file = formData.get("file");
+  if (!(file instanceof File) || file.size === 0) {
+    return { ok: false, error: "Selecione um arquivo .xlsx preenchido." };
+  }
+  const isXlsx =
+    file.name.toLowerCase().endsWith(".xlsx") ||
+    file.type ===
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  if (!isXlsx) {
+    return {
+      ok: false,
+      error:
+        "Formato inválido. Use o modelo .xlsx (baixe pelo botão “Baixar modelo”).",
+    };
+  }
+
+  const sendOnboarding = formData.get("sendOnboarding") === "on";
+
+  // Resolve target company + name (same rule as createMember).
+  let companyId: string;
+  let companyName: string;
+  if (ctx.role === "super_admin") {
+    const target = formData.get("companyId");
+    if (typeof target !== "string" || target.length === 0) {
+      return { ok: false, error: "Selecione uma empresa antes de importar." };
+    }
+    const exists = await withTenant(ctx, (tx) =>
+      tx
+        .select({ id: companies.id, name: companies.name })
+        .from(companies)
+        .where(eq(companies.id, target))
+        .limit(1),
+    );
+    if (!exists[0]) {
+      return { ok: false, error: "Empresa selecionada não encontrada." };
+    }
+    companyId = exists[0].id;
+    companyName = exists[0].name;
+  } else {
+    companyId = ctx.companyId;
+    companyName = (await getCompanyName(ctx, companyId)) ?? "";
+  }
+
+  // Parse the workbook (header validated inside; fields validated below).
+  let parsed: ParseResult;
+  try {
+    parsed = await parseMembersWorkbook(await file.arrayBuffer());
+  } catch (err) {
+    console.error("[importMembers] parse error:", err);
+    return {
+      ok: false,
+      error:
+        "Não foi possível ler o arquivo. Confirme que é um .xlsx válido (use o modelo).",
+    };
+  }
+  if (!parsed.ok) {
+    return { ok: false, error: parsed.error };
+  }
+  if (parsed.rows.length === 0) {
+    return { ok: false, error: "A planilha não tem nenhuma linha preenchida." };
+  }
+
+  // Per-row field validation — reuse CreateMemberSchema so the rules
+  // match individual cadastro exactly (email lowercased/trimmed, etc.).
+  const rowErrors: ImportRowError[] = [];
+  const validated: { row: number; name: string; email: string }[] = [];
+  for (const r of parsed.rows) {
+    const v = CreateMemberSchema.safeParse({ name: r.name, email: r.email });
+    if (!v.success) {
+      rowErrors.push({
+        row: r.row,
+        message: v.error.issues[0]?.message ?? "Linha inválida.",
+      });
+      continue;
+    }
+    validated.push({ row: r.row, name: v.data.name, email: v.data.email });
+  }
+
+  // Duplicate e-mails WITHIN the file (already lowercased by the schema).
+  const firstSeenAt = new Map<string, number>();
+  for (const v of validated) {
+    const prev = firstSeenAt.get(v.email);
+    if (prev !== undefined) {
+      rowErrors.push({
+        row: v.row,
+        message: `E-mail repetido na planilha (já aparece na linha ${prev}).`,
+      });
+    } else {
+      firstSeenAt.set(v.email, v.row);
+    }
+  }
+  const unique = validated.filter((v) => firstSeenAt.get(v.email) === v.row);
+
+  // E-mails already registered in this company.
+  if (unique.length > 0) {
+    const existing = await withTenant(ctx, (tx) =>
+      tx
+        .select({ email: users.email })
+        .from(users)
+        .where(
+          and(
+            eq(users.companyId, companyId),
+            inArray(
+              users.email,
+              unique.map((u) => u.email),
+            ),
+          ),
+        ),
+    );
+    const taken = new Set(existing.map((e) => e.email));
+    for (const u of unique) {
+      if (taken.has(u.email)) {
+        rowErrors.push({
+          row: u.row,
+          message: "Já existe colaborador com esse e-mail.",
+        });
+      }
+    }
+  }
+
+  // Capacity: active users + everyone we'd insert must fit max_users.
+  const toInsert = unique.filter(
+    (u) => !rowErrors.some((e) => e.row === u.row),
+  );
+  const { maxUsers, activeCount } = await getCompanyCapacity(ctx, companyId);
+  const remaining = maxUsers - activeCount;
+  let capacityError: string | undefined;
+  if (toInsert.length > remaining) {
+    capacityError = `Importar ${toInsert.length} colaborador(es) excede o limite contratado: restam ${Math.max(remaining, 0)} vaga(s) de ${maxUsers}. Desative inativos ou contate a Serraggio.`;
+  }
+
+  // All-or-nothing: any row problem or capacity overflow aborts before
+  // writing. The admin fixes the sheet and re-imports.
+  if (rowErrors.length > 0 || capacityError) {
+    rowErrors.sort((a, b) => a.row - b.row);
+    return {
+      ok: false,
+      error:
+        capacityError ??
+        "Algumas linhas têm problemas. Corrija e importe novamente.",
+      rowErrors,
+    };
+  }
+
+  // Insert all rows in one transaction (provisional hash per row, same
+  // pending shape as createMember). A unique/max_users race rolls the
+  // whole batch back — nothing partial.
+  const valuesWithHash = await Promise.all(
+    toInsert.map(async (u) => ({
+      companyId,
+      email: u.email,
+      passwordHash: await hash(generateProvisionalPassword()),
+      name: u.name,
+      role: "member" as const,
+      isActive: true,
+      onboardingCompleted: false,
+      createdBy: ctx.userId,
+    })),
+  );
+  let inserted: { id: string; name: string; email: string }[];
+  try {
+    inserted = await withTenant(ctx, (tx) =>
+      tx
+        .insert(users)
+        .values(valuesWithHash)
+        .returning({ id: users.id, name: users.name, email: users.email }),
+    );
+  } catch (err) {
+    return { ok: false, error: mapDbError(err) };
+  }
+
+  // Onboarding e-mails (optional, per the modal checkbox). Non-fatal
+  // per row, exactly like createMember: a failure only logs + tallies;
+  // the admin can "Reenviar onboarding" individually afterward.
+  let emailsSent = 0;
+  let emailsFailed = 0;
+  if (sendOnboarding) {
+    for (const u of inserted) {
+      try {
+        const res = await dispatchOnboarding(ctx, {
+          userId: u.id,
+          name: u.name,
+          email: u.email,
+          companyName,
+        });
+        if (res.ok) {
+          emailsSent++;
+        } else {
+          emailsFailed++;
+          console.error(
+            `[importMembers] onboarding ${res.reason} for ${u.id}: ${res.detail}`,
+          );
+        }
+      } catch (err) {
+        emailsFailed++;
+        console.error(
+          `[importMembers] onboarding pipeline error for ${u.id}:`,
+          err,
+        );
+      }
+    }
+  }
+
+  revalidatePath(LIST_PATH);
+  return { ok: true, imported: inserted.length, emailsSent, emailsFailed };
 }

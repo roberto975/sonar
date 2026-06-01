@@ -29,33 +29,28 @@ export interface CycleInvitationParams {
   evaluatorName: string;
   companyName: string;
   cycleName: string;
-  responseWindowStart: Date;
   responseWindowEnd: Date;
 }
 
 export function buildCycleInvitation(params: CycleInvitationParams) {
-  const { evaluatorName, companyName, cycleName, responseWindowStart, responseWindowEnd } =
-    params;
+  const { evaluatorName, companyName, cycleName, responseWindowEnd } = params;
   const link = `${APP_URL}/login`;
   const greetingName = firstName(evaluatorName);
-  const startLabel = formatDate(responseWindowStart);
-  const endLabel = formatDate(responseWindowEnd);
+  const deadlineLabel = formatDate(responseWindowEnd);
   return {
     subject: `${companyName}: novo ciclo de avaliação no Sonar`,
     html: buildHtml(
       escapeHtml(greetingName),
       escapeHtml(companyName),
       escapeHtml(cycleName),
-      startLabel,
-      endLabel,
+      deadlineLabel,
       link,
     ),
     text: buildText(
       greetingName,
       companyName,
       cycleName,
-      startLabel,
-      endLabel,
+      deadlineLabel,
       link,
     ),
   };
@@ -65,8 +60,7 @@ function buildHtml(
   evaluatorName: string,
   companyName: string,
   cycleName: string,
-  startLabel: string,
-  endLabel: string,
+  deadlineLabel: string,
   link: string,
 ): string {
   return `<!DOCTYPE html>
@@ -94,7 +88,7 @@ function buildHtml(
           <strong>Ciclo:</strong> ${cycleName}
         </p>
         <p style="margin:0 0 30px 0;font-size:15px;line-height:1.6;color:#374151;">
-          <strong>Janela de resposta:</strong> ${startLabel} até ${endLabel}
+          <strong>Prazo para responder:</strong> até ${deadlineLabel}
         </p>
       </td>
     </tr>
@@ -136,8 +130,7 @@ function buildText(
   evaluatorName: string,
   companyName: string,
   cycleName: string,
-  startLabel: string,
-  endLabel: string,
+  deadlineLabel: string,
   link: string,
 ): string {
   return `Olá, ${evaluatorName}.
@@ -145,7 +138,7 @@ function buildText(
 ${companyName} acaba de iniciar um novo ciclo de avaliação 360 no Sonar e você tem avaliações para responder.
 
 Ciclo: ${cycleName}
-Janela de resposta: ${startLabel} até ${endLabel}
+Prazo para responder: até ${deadlineLabel}
 
 Acesse suas avaliações pelo link abaixo:
 

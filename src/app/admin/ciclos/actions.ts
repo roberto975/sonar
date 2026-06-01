@@ -998,10 +998,18 @@ export async function activateCycle(
       if (assignmentRows.length > 0) {
         await tx.insert(cycleAssignments).values(assignmentRows);
       }
+      // responseWindowStart is intentionally rewritten to "now" at the
+      // moment of activation. Step 1 stores a placeholder value (locked
+      // to "today" in the UI for visual feedback), but the placeholder
+      // can go stale if the admin saves the draft and activates days
+      // later — overwriting here guarantees the window opens at the
+      // exact instant the cycle goes live, which is also when the
+      // invitation emails are dispatched.
       await tx
         .update(cycles)
         .set({
           status: "active",
+          responseWindowStart: new Date(),
           draftState: sql`'{}'::jsonb`,
           updatedAt: new Date(),
         })

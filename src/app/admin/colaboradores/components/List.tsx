@@ -12,6 +12,7 @@ import { CreateMemberForm } from "./CreateMemberForm";
 import { EditMemberForm } from "./EditMemberForm";
 import { EmpresaFilter } from "./EmpresaFilter";
 import { FlashMessage } from "./FlashMessage";
+import { ImportMembersForm } from "./ImportMembersForm";
 import { ResendOnboardingButton } from "./ResendOnboardingButton";
 import { SearchBox } from "./SearchBox";
 import { StatusBadge } from "./StatusBadge";
@@ -172,6 +173,7 @@ function SortableHeader({
 type ModalState =
   | { mode: "closed" }
   | { mode: "create" }
+  | { mode: "import" }
   | { mode: "edit"; row: MemberRow };
 
 export function List({
@@ -197,6 +199,7 @@ export function List({
   const [search, setSearch] = useState("");
   const [showInactive, setShowInactive] = useState(false);
   const [modal, setModal] = useState<ModalState>({ mode: "closed" });
+  const [importMenuOpen, setImportMenuOpen] = useState(false);
 
   const filtered = useMemo(() => {
     const q = search.toLowerCase().trim();
@@ -220,6 +223,12 @@ export function List({
     router.replace(`${LIST_PATH}?${params.toString()}`, { scroll: false });
   }
 
+  function onImportSuccess() {
+    setModal({ mode: "closed" });
+    // Re-run the server component so the freshly imported rows appear.
+    router.refresh();
+  }
+
   const modalOpen = modal.mode !== "closed";
 
   return (
@@ -231,17 +240,67 @@ export function List({
         >
           Colaboradores
         </h1>
-        <button
-          type="button"
-          onClick={() => setModal({ mode: "create" })}
-          className="rounded-[var(--radius-md)] bg-sonar-500 px-4 py-2 text-sm font-medium text-text-on-accent hover:bg-sonar-700"
-          style={{
-            transition:
-              "background-color var(--duration-fast) var(--ease-out-water)",
-          }}
-        >
-          Cadastrar colaborador
-        </button>
+        <div className="flex items-center gap-2">
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setImportMenuOpen((open) => !open)}
+              aria-haspopup="menu"
+              aria-expanded={importMenuOpen}
+              className="rounded-[var(--radius-md)] border border-border-default px-4 py-2 text-sm font-medium text-text-secondary transition-colors hover:text-text-primary"
+            >
+              Importar
+            </button>
+            {importMenuOpen && (
+              <>
+                {/* Invisible backdrop: click outside closes the menu. */}
+                <button
+                  type="button"
+                  aria-hidden="true"
+                  tabIndex={-1}
+                  onClick={() => setImportMenuOpen(false)}
+                  className="fixed inset-0 z-10 cursor-default"
+                />
+                <div
+                  role="menu"
+                  className="absolute right-0 z-20 mt-1 w-60 overflow-hidden rounded-[var(--radius-md)] border border-border-subtle bg-surface-card shadow-lg"
+                >
+                  <a
+                    href="/api/colaboradores/template"
+                    download
+                    role="menuitem"
+                    onClick={() => setImportMenuOpen(false)}
+                    className="block px-4 py-2.5 text-sm text-text-primary transition-colors hover:bg-surface-shallow"
+                  >
+                    Baixar modelo .xlsx
+                  </a>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setImportMenuOpen(false);
+                      setModal({ mode: "import" });
+                    }}
+                    className="block w-full px-4 py-2.5 text-left text-sm text-text-primary transition-colors hover:bg-surface-shallow"
+                  >
+                    Importar modelo preenchido
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setModal({ mode: "create" })}
+            className="rounded-[var(--radius-md)] bg-sonar-500 px-4 py-2 text-sm font-medium text-text-on-accent hover:bg-sonar-700"
+            style={{
+              transition:
+                "background-color var(--duration-fast) var(--ease-out-water)",
+            }}
+          >
+            Cadastrar colaborador
+          </button>
+        </div>
       </div>
 
       {isSuperAdmin && (
@@ -326,7 +385,11 @@ export function List({
         open={modalOpen}
         onClose={() => setModal({ mode: "closed" })}
         title={
-          modal.mode === "edit" ? "Editar colaborador" : "Cadastrar colaborador"
+          modal.mode === "edit"
+            ? "Editar colaborador"
+            : modal.mode === "import"
+              ? "Importar colaboradores (.xlsx)"
+              : "Cadastrar colaborador"
         }
       >
         {modal.mode === "create" && (
@@ -344,6 +407,14 @@ export function List({
             defaultEmail={modal.row.email}
             onCancel={() => setModal({ mode: "closed" })}
             onSuccess={onModalSuccess}
+          />
+        )}
+        {modal.mode === "import" && (
+          <ImportMembersForm
+            companyId={companyId}
+            companyName={companyName}
+            onCancel={() => setModal({ mode: "closed" })}
+            onSuccess={onImportSuccess}
           />
         )}
       </Modal>

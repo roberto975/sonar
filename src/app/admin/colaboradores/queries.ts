@@ -1,4 +1,4 @@
-import { asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import { withTenant } from "@/db";
@@ -196,5 +196,55 @@ export async function getCompanyName(
       .limit(1),
   );
   return rows[0]?.name ?? null;
+}
+
+/** A single problematic row in a bulk import (1-based sheet row). */
+export interface ImportRowError {
+  row: number;
+  message: string;
+}
+
+/**
+ * Result of importMembersFromExcel. On success: how many rows were
+ * inserted and the onboarding-email tally. On failure: a top-level
+ * message plus optional per-row errors. The import is all-or-nothing,
+ * so on failure nothing was written. Lives here (not actions.ts) so
+ * the client modal can `import type` it without pulling the
+ * "use server" module.
+ */
+export type ImportMembersResult =
+  | { ok: true; imported: number; emailsSent: number; emailsFailed: number }
+  | { ok: false; error: string; rowErrors?: ImportRowError[] };
+
+/**
+ * Capacity snapshot for the bulk-import pre-check: the company's
+ * contracted max_users and its current active-user count. The DB
+ * trigger enforce_max_users (M0001) is the real gate (per-INSERT);
+ * this is the friendly upfront check so the import can tell the admin
+ * "30 excede o limite: restam 12 vagas" before touching the table.
+ * super_admin reads any company (RLS admits all, the predicate
+ * scopes); admin is RLS-bound to its own company anyway.
+ */
+export async function getCompanyCapacity(
+  ctx: CompanyContext,
+  companyId: string,
+): Promise<{ maxUsers: number; activeCount: number }> {
+  const companyRow = await withTenant(ctx, (tx) =>
+    tx
+      .select({ maxUsers: companies.maxUsers })
+      .from(companies)
+      .where(eq(companies.id, companyId))
+      .limit(1),
+  );
+  const counted = await withTenant(ctx, (tx) =>
+    tx
+      .select({ n: sql<number>`count(*)::int` })
+      .from(users)
+      .where(and(eq(users.companyId, companyId), eq(users.isActive, true))),
+  );
+  return {
+    maxUsers: companyRow[0]?.maxUsers ?? 0,
+    activeCount: counted[0]?.n ?? 0,
+  };
 }
 

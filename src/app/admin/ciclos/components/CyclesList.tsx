@@ -182,10 +182,9 @@ function CycleCard({
           </dd>
         </div>
         <div className="flex flex-col">
-          <dt className="font-medium text-text-secondary">Janela de resposta</dt>
+          <dt className="font-medium text-text-secondary">Prazo para responder</dt>
           <dd className="text-text-primary">
-            {formatDate(row.responseWindowStart)}–
-            {formatDate(row.responseWindowEnd)}
+            até {formatDate(row.responseWindowEnd)}
           </dd>
         </div>
         <div className="flex flex-col">
