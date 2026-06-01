@@ -25,7 +25,7 @@
 - **Atribuição** (`cycle_assignments`): vínculo "X avalia Y neste ciclo, no papel R, usando o template T". Campos: `evaluator_id`, `evaluatee_id`, `evaluator_role` (papel **real** configurado pelo admin — sem "original/effective"; a regra de agrupamento §3.6 é aplicada **pelo worker em tempo de shuffle**, não congelada aqui), `template_id` (template congelado no snapshot, atribuído ao avaliado), `is_completed` (boolean, default false — único bit que indica "respondeu sim/não", **sem progresso parcial**; ver §3.11). Sem `created_at` de submissão (não existe submissão parcial — ver `ANONYMITY.md` §3.9).
 - **Buffer de submissão** (`pending_submissions`): tabela intermediária no mesmo banco (Neon) onde respostas ficam temporariamente entre o submit e o cron de shuffle (diário, meia-noite Brasil). Cron lê, embaralha, aplica cascata de agrupamento (§3.6), grava em `responses`, limpa. Acesso é auditado por logs externos (ver `ANONYMITY.md` §3.11). Campos: `evaluatee_id`, `cycle_id`, `question_snapshot_id`, `evaluator_role` (slug real), `score`, `comment` — **sem `evaluator_id`, sem `assignment_id`, sem timestamp preciso**.
 - **Resposta** (`responses`): registro permanente, **sem identificação do respondente**. Campos: `id` (UUID v4), `cycle_id`, `evaluatee_id`, `question_snapshot_id`, `evaluator_role` (slug **pós-cascata** gravado pelo worker — pode ser a categoria original ou `'general'` se cascateou pra Geral), `score`, `comment`, `inserted_at_day` (`DATE`, não timestamp — sem hora/minuto/segundo). Sem `evaluator_id`, sem `assignment_id`. Ver `ANONYMITY.md` §3.9–§3.10.
-- **Comentário final** (`response_final_comments`): comentário textual livre opcional ao fim da pesquisa, separado dos comentários por pergunta. Mesmo tratamento de anonimato — sem identidade, apenas o papel pós-cascata + `inserted_at_day`.
+- **Comentários** ficam em `responses.comment` — **um por pergunta**, somente nas perguntas com `questions.supports_comment = true`. **Não existe comentário final** nem tabela `response_final_comments`: o modelo C1 (ver §3.5) substituiu os 4 toggles + comentário final por algo mais simples.
 
 ### Modelo de cobrança
 
@@ -115,8 +115,7 @@ V1 **sem gráfico de linha temporal**. Comparação ano-sobre-ano fica pra Sprin
 - Cabeçalho: nome do ciclo, avaliado, papel.
 - Lista de perguntas, agrupadas por seção. Member pode **navegar livremente entre perguntas e alterar respostas anteriores** dentro da sessão (estado em memória React, zero escrita no banco antes do submit final — §3.11).
 - Cada pergunta tem o componente Likert 1-5 (do design system).
-- **Comentário por pergunta** (somente se `enable_per_question_comments = true` no ciclo): logo abaixo de cada pergunta, campo de texto livre. Opcional por padrão; obrigatório se `per_question_comments_required = true`.
-- **Comentário final** (somente se `enable_final_comment = true` no ciclo): ao fim da pesquisa, antes do botão de enviar, campo de texto livre. Opcional por padrão; obrigatório se `final_comment_required = true`.
+- **Comentário por pergunta** (modelo C1, somente nas perguntas com `questions.supports_comment = true`): logo abaixo da pergunta, campo de texto livre. Opcional por padrão; **obrigatório** quando o ciclo tem `comments_required = true` (ver §3.5). Não há comentário final na V1.
 - **Ícone de informação ao lado de cada campo de comentário** com tooltip "Boas práticas pra preservar seu anonimato". O tooltip expande pra modal/popover com dois recursos:
   1. **Lista de boas práticas**: evite bordões pessoais, expressões idiomáticas regionais, referências a eventos específicos identificáveis, frases que você sabe que são suas marca registrada.
   2. **Botão "Copiar prompt de normalização"**: copia pro clipboard um prompt pronto pra o usuário levar ao Claude/ChatGPT dele e normalizar o próprio texto antes de colar. Texto do prompt:
@@ -167,12 +166,10 @@ Wizard de 4 telas, navegação linear com indicador de progresso (stepper do des
 - Nome do ciclo
 - Descrição
 - Período de avaliação (data início + data fim)
-- **Configuração de comentários** (4 toggles condicionais):
-  - Toggle "Habilitar comentário por pergunta" (default: false). Se ativado, abre:
-    - Toggle "Comentário por pergunta obrigatório" (default: false).
-  - Toggle "Habilitar comentário ao final da pesquisa" (default: false). Se ativado, abre:
-    - Toggle "Comentário final obrigatório" (default: false).
-  - Quando qualquer um dos "obrigatório" é ativado, exibir banner em destaque com cor de alerta, explicando que comentários obrigatórios aumentam o risco de identificação por estilo de escrita, e linkando pra `docs/COMMENTS_RISK.md` no repositório.
+- **Configuração de comentários** (modelo C1):
+  - Quais perguntas aceitam comentário é decidido **por pergunta** no pool (`questions.supports_comment`, M0014), não aqui.
+  - Toggle único **"Comentários obrigatórios"** (`cycles.comments_required`, default: false): quando ligado, toda pergunta com `supports_comment = true` exige comentário; quando desligado, o comentário é opcional. Não há comentário final na V1.
+  - Quando "Comentários obrigatórios" é ativado, exibir banner de alerta explicando que isso aumenta o risco de identificação por estilo de escrita, com link para a página interna `/docs/comments-risk` (espelha `docs/COMMENTS_RISK.md`).
 - Botão "Próximo"
 
 **Tela 2 — Vincular colaboradores**
@@ -255,15 +252,11 @@ Não há "salvar rascunho" na V1. A pesquisa é respondida em **uma sessão** �
 - **Pra exibir uma categoria separada no relatório:** **≥3** respondentes nela. Categorias com <3 são absorvidas via **cascata híbrida** numa categoria vizinha populosa (§3.6) — a resposta é preservada no agregado, sem revelar cardinalidade de outlier.
 - **Autoavaliação (`self`) é exceção estrutural:** sempre aparece separada, mesmo com 1 respondente. O avaliado é o único respondente possível da autoavaliação, ele sabe o que respondeu, e é ele quem lê o relatório — sem vazamento de identidade. `self` **nunca** participa de cascata (nem como origem nem como destino).
 
-### 3.5 Comentários
-- O ciclo suporta **dois tipos independentes** de comentário, configurados pelo admin no wizard:
-  - **Comentário por pergunta**: aparece logo abaixo de cada pergunta na pesquisa. Útil pra feedback granular.
-  - **Comentário final**: aparece uma única vez ao fim da pesquisa. Útil pra feedback geral sobre o avaliado.
-- Cada tipo tem dois toggles:
-  - `enable_*`: liga o tipo de comentário no ciclo (default: false).
-  - `*_required`: torna obrigatório se ligado (default: false). Só faz sentido se `enable_*` está true.
-- **Quando qualquer "obrigatório" é ativado no wizard**, o sistema mostra aviso em destaque com cor de alerta, explicando que isso aumenta risco de identificação por estilo de escrita e linkando pra `docs/COMMENTS_RISK.md` (publicado no repositório). Mesmo aviso aparece pro respondente no topo da tela de pesquisa.
-- Comentários são embaralhados pelo worker (no momento de gravar em `responses` / `response_final_comments`) e re-embaralhados na exibição do relatório.
+### 3.5 Comentários (modelo C1)
+- **Um comentário por pergunta**, e somente nas perguntas marcadas com `questions.supports_comment = true` (decidido ao cadastrar a pergunta no pool, M0014). **Não há comentário final** na V1 — o modelo antigo de 4 toggles + tabela `response_final_comments` foi descartado em favor deste, mais simples (decisão C1).
+- O ciclo tem **um único toggle**, `cycles.comments_required` (default: false): quando true, toda pergunta com `supports_comment = true` exige comentário; quando false, o comentário é opcional. É independente do flag por pergunta — uma pergunta `supports_comment = false` nunca mostra campo, mesmo com `comments_required = true`.
+- **Quando `comments_required` é ativado no wizard**, o sistema mostra aviso em destaque com cor de alerta, linkando pra página interna `/docs/comments-risk` (espelha `docs/COMMENTS_RISK.md`). O mesmo aviso aparece pro respondente no topo da tela de pesquisa.
+- Comentários (em `responses.comment`) são embaralhados pelo worker ao gravar em `responses` e re-embaralhados na exibição do relatório.
 - A regra de agrupamento de classes (§3.6) se aplica também aos comentários — quando uma classe é agregada, seus comentários entram em "Feedback geral".
 - Cada campo de comentário na tela de resposta tem ícone de orientação ao lado (ver §2.2) com boas práticas e prompt copiável pra normalização externa via IA.
 
@@ -405,7 +398,7 @@ A pesquisa é respondida em **uma sessão**. State da pesquisa (qual pergunta o 
 
 **Submit atômico:** quando member clica "Enviar pesquisa":
 1. Transação ACID começa.
-2. N rows inseridas em `pending_submissions` (uma por pergunta), + 1 row em `response_final_comments` se houver comentário final.
+2. N rows inseridas em `pending_submissions` (uma por pergunta, com `comment` quando preenchido).
 3. `cycle_assignments.is_completed = true`.
 4. Transação commit.
 
