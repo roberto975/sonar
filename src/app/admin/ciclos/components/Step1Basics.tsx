@@ -11,6 +11,14 @@ function toDateInput(iso: string) {
   return iso.slice(0, 10);
 }
 
+function todayYMD(): string {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
 /**
  * Tela 1 — nome, descrição, datas e toggles. Submits to
  * `updateCycleStep1`; on success the shell navigates to Tela 2.
@@ -111,12 +119,15 @@ export function Step1Basics({
         <Field
           label="Início"
           error={fieldErrors.responseWindowStart}
+          hint="Definido automaticamente quando você ativar o ciclo."
         >
           <DatePicker
             name="responseWindowStart"
             required
-            defaultValue={toDateInput(cycle.responseWindowStart)}
+            defaultValue={todayYMD()}
             ariaLabel="Início da janela de resposta"
+            disabled
+            disabledHint="O ciclo começa no momento em que você clicar em Confirmar e iniciar."
           />
         </Field>
         <Field label="Fim" error={fieldErrors.responseWindowEnd}>
@@ -124,6 +135,7 @@ export function Step1Basics({
             name="responseWindowEnd"
             required
             defaultValue={toDateInput(cycle.responseWindowEnd)}
+            min={todayYMD()}
             ariaLabel="Fim da janela de resposta"
           />
         </Field>
@@ -217,16 +229,21 @@ export function Step1Basics({
 function Field({
   label,
   error,
+  hint,
   children,
 }: {
   label: string;
   error?: string;
+  hint?: string;
   children: React.ReactNode;
 }) {
   return (
     <label className="flex flex-col gap-1">
       <span className="text-sm font-medium text-text-primary">{label}</span>
       {children}
+      {hint && !error && (
+        <span className="text-xs text-text-secondary">{hint}</span>
+      )}
       {error && (
         <span className="text-xs" style={{ color: "var(--color-danger)" }}>
           {error}

@@ -62,7 +62,6 @@ export async function dispatchCycleInvitations(
     tx
       .select({
         cycleName: cycles.name,
-        responseWindowStart: cycles.responseWindowStart,
         responseWindowEnd: cycles.responseWindowEnd,
         companyName: companies.name,
       })
@@ -102,7 +101,6 @@ export async function dispatchCycleInvitations(
       evaluatorName: evaluator.name,
       companyName: cycle.companyName,
       cycleName: cycle.cycleName,
-      responseWindowStart: cycle.responseWindowStart,
       responseWindowEnd: cycle.responseWindowEnd,
     });
     return sendEmail({

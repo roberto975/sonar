@@ -152,9 +152,8 @@ export function Step6Review({
             {formatDate(cycle.evaluationPeriodStart)}–
             {formatDate(cycle.evaluationPeriodEnd)}
           </Item>
-          <Item label="Janela de resposta">
-            {formatDate(cycle.responseWindowStart)}–
-            {formatDate(cycle.responseWindowEnd)}
+          <Item label="Prazo para responder">
+            até {formatDate(cycle.responseWindowEnd)}
           </Item>
           <Item label="Autoavaliação">
             {cycle.hasSelfAssessment ? "Habilitada" : "Desabilitada"}
@@ -267,9 +266,11 @@ export function Step6Review({
               Iniciar ciclo?
             </h3>
             <p className="mt-2 text-sm text-text-secondary">
-              Após iniciar, não será possível editar este ciclo. As atribuições
-              de avaliadores ficam congeladas e os snapshots de modelo são
-              gerados automaticamente.
+              Ao confirmar, o ciclo começa agora: todos os avaliadores recebem
+              imediatamente um e-mail com o convite e a janela de respostas
+              abre na mesma hora, indo até o prazo definido. Após iniciar, não
+              será possível editar este ciclo — as atribuições ficam
+              congeladas e os snapshots de modelo são gerados automaticamente.
             </p>
             <div className="mt-5 flex items-center justify-end gap-3">
               <button

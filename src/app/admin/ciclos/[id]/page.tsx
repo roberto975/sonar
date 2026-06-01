@@ -66,9 +66,8 @@ export default async function CycleDetailsPage(props: {
             {formatDate(summary.cycle.evaluationPeriodStart)}–
             {formatDate(summary.cycle.evaluationPeriodEnd)}
           </Item>
-          <Item label="Janela de resposta">
-            {formatDate(summary.cycle.responseWindowStart)}–
-            {formatDate(summary.cycle.responseWindowEnd)}
+          <Item label="Prazo para responder">
+            até {formatDate(summary.cycle.responseWindowEnd)}
           </Item>
           <Item label="Autoavaliação">
             {summary.cycle.hasSelfAssessment ? "Habilitada" : "Desabilitada"}
