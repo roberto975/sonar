@@ -321,6 +321,19 @@ body {
   border-radius: var(--radius-sm);
 }
 
+/* Tailwind v4 Preflight no longer sets cursor:pointer on <button>. Restore
+   the clickable affordance for interactive controls across the app (the
+   "cursor problem" seen on every admin screen). Disabled controls are
+   excluded so they keep the default cursor (and any disabled:cursor-*
+   utility still applies). Links already get pointer from the UA. */
+button:not(:disabled),
+[role="button"],
+summary,
+label[for],
+select:not(:disabled) {
+  cursor: pointer;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
