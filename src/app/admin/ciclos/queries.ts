@@ -93,26 +93,48 @@ export async function listCycles(
         createdAt: cycles.createdAt,
         activatedAt: cycles.activatedAt,
         closedAt: cycles.closedAt,
-        evaluateeCount: sql<number>`(
-          CASE
-            WHEN ${cycles.status} = 'draft' THEN
-              COALESCE(jsonb_array_length(${cycles.draftState}->'evaluateeIds'), 0)
-            ELSE (
-              SELECT COUNT(DISTINCT evaluatee_id)::int
-              FROM cycle_assignments
-              WHERE cycle_id = ${cycles.id}
-            )
-          END
-        )::int`,
+        // Drafts count from the draft_state scratch; active/closed are
+        // counted from cycle_assignments in a separate query below. A
+        // correlated subquery here returns 0 for active/closed: it
+        // mis-binds `cycles.id` against the cycle_assignments RLS
+        // policy's own `cycles` reference instead of the outer row.
+        draftEvaluateeCount: sql<number>`COALESCE(jsonb_array_length(${cycles.draftState}->'evaluateeIds'), 0)::int`,
       })
       .from(cycles)
       .where(whereClause)
       .orderBy(desc(cycles.createdAt)),
   );
 
-  return rows.map((r) => ({
-    ...r,
-    status: r.status as CycleStatus,
+  // Distinct evaluatee count per non-draft cycle, straight from
+  // cycle_assignments (the frozen source post-activation). One grouped
+  // query + JS merge, NOT a correlated subquery — the latter returned 0
+  // because it collides with the cycle_assignments RLS policy's own
+  // `cycles` reference.
+  const nonDraftIds = rows
+    .filter((r) => r.status !== "draft")
+    .map((r) => r.id);
+  const countByCycle = new Map<string, number>();
+  if (nonDraftIds.length > 0) {
+    const counts = await withTenant(ctx, (tx) =>
+      tx
+        .select({
+          cycleId: cycleAssignments.cycleId,
+          n: sql<number>`count(distinct ${cycleAssignments.evaluateeId})::int`,
+        })
+        .from(cycleAssignments)
+        .where(inArray(cycleAssignments.cycleId, nonDraftIds))
+        .groupBy(cycleAssignments.cycleId),
+    );
+    for (const c of counts) countByCycle.set(c.cycleId, c.n);
+  }
+
+  return rows.map(({ draftEvaluateeCount, ...rest }) => ({
+    ...rest,
+    status: rest.status as CycleStatus,
+    evaluateeCount:
+      rest.status === "draft"
+        ? draftEvaluateeCount
+        : (countByCycle.get(rest.id) ?? 0),
   }));
 }
 

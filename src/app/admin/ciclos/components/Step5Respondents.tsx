@@ -272,8 +272,9 @@ function EvaluateeCard({
   function tryAdd() {
     if (!pickEvaluator || !pickCategory) return;
     onAdd({ evaluatorId: pickEvaluator, categoryId: pickCategory });
+    // Keep the category selected so the admin can add several evaluators
+    // of the same category in a row; reset only the evaluator picker.
     setPickEvaluator("");
-    setPickCategory("");
   }
 
   return (

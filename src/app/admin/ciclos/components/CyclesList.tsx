@@ -197,6 +197,7 @@ function CycleCard({
         {row.status === "draft" && (
           <form
             action={deleteCycleDraft}
+            className="contents"
             onSubmit={(e) => {
               if (
                 !confirm(
