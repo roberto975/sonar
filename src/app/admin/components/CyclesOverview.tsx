@@ -9,7 +9,7 @@ import { type CycleOverview } from "../queries";
  *
  * One card per active/closed cycle in the in-view company. Each card
  * lists every evaluatee in the cycle with their current report status
- * plus a raw "X / Y respondentes" — admins legitimately need this
+ * plus a raw "X / Y avaliadores" — admins legitimately need this
  * progress signal to chase down respondents and decide when to close
  * a cycle. The members' own dashboard never exposes these numbers.
  *
@@ -76,7 +76,7 @@ export default function CyclesOverview({ cycles }: CyclesOverviewProps) {
                     </span>
                     <span className="text-xs text-text-tertiary">
                       {e.completedCount} de {e.totalCount}{" "}
-                      {e.totalCount === 1 ? "respondente" : "respondentes"}{" "}
+                      {e.totalCount === 1 ? "avaliador" : "avaliadores"}{" "}
                       concluiu
                       {e.completedCount === 1 ? "" : "ram"}
                     </span>
