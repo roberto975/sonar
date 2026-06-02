@@ -156,7 +156,7 @@ export default function EvaluationForm({
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-6 px-6 py-8">
       {/* Pinned: who you are evaluating + section tabs (always visible). */}
-      <div className="sticky top-0 z-10 -mx-6 flex flex-col gap-3 border-b border-border-subtle bg-surface-card px-6 py-3">
+      <div className="sticky top-[67px] z-30 flex flex-col gap-3 rounded-[var(--radius-lg)] border border-border-default bg-surface-card px-5 py-4">
         <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
           <div className="flex min-w-0 flex-col">
             <span className="text-xs uppercase tracking-wide text-text-tertiary">

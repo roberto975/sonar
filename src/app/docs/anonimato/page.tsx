@@ -23,7 +23,7 @@ export const metadata: Metadata = {
 export default function AnonimatoPage() {
   return (
     <main className="mx-auto max-w-2xl px-6 py-12">
-      <article className="flex flex-col gap-6 text-text-secondary">
+      <article className="flex flex-col gap-6 text-base leading-relaxed text-text-secondary">
         <header className="flex flex-col gap-3">
           <h1
             className="text-2xl font-extrabold text-text-primary"
@@ -31,7 +31,7 @@ export default function AnonimatoPage() {
           >
             Como o Sonar protege o anonimato
           </h1>
-          <p className="text-sm">
+          <p>
             O Sonar trata anonimato como uma{" "}
             <strong className="text-text-primary">
               propriedade da arquitetura
@@ -45,7 +45,7 @@ export default function AnonimatoPage() {
         </header>
 
         <section className="flex flex-col gap-3">
-          <h2 className="text-lg font-semibold text-text-primary">
+          <h2 className="text-xl font-semibold text-text-primary">
             O que acontece quando você responde
           </h2>
           <ol className="flex list-decimal flex-col gap-2 pl-6">
@@ -78,7 +78,7 @@ export default function AnonimatoPage() {
         </section>
 
         <section className="flex flex-col gap-3">
-          <h2 className="text-lg font-semibold text-text-primary">
+          <h2 className="text-xl font-semibold text-text-primary">
             Por que não dá para salvar e continuar depois
           </h2>
           <p>
@@ -93,7 +93,7 @@ export default function AnonimatoPage() {
         </section>
 
         <section className="flex flex-col gap-3">
-          <h2 className="text-lg font-semibold text-text-primary">
+          <h2 className="text-xl font-semibold text-text-primary">
             O que isso protege — e os limites honestos
           </h2>
           <p>
@@ -121,7 +121,7 @@ export default function AnonimatoPage() {
         </section>
 
         <section className="flex flex-col gap-3">
-          <h2 className="text-lg font-semibold text-text-primary">
+          <h2 className="text-xl font-semibold text-text-primary">
             Por que isso é confiável
           </h2>
           <p>

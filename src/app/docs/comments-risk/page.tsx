@@ -2,171 +2,154 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 /**
- * Internal render of docs/COMMENTS_RISK.md, linked from the cycle
- * wizard (Step1Basics banner) and — in Sprint 3 — the response screen,
- * whenever mandatory comments are enabled. Kept as an authenticated
- * in-app page (the proxy gates everything not in its allowlist) rather
- * than an external GitHub link, because the repo is private until
- * launch; once public, the canonical source stays docs/COMMENTS_RISK.md.
- *
- * Content mirrors docs/COMMENTS_RISK.md — keep the two in sync when the
- * doc changes (it is the source of truth).
+ * Guidance for respondents on writing comments that don't compromise their
+ * anonymity, linked from the response screen and the cycle wizard. Framed
+ * constructively (how to write safely), not as a warning against the
+ * feature — the platform offers comments, so the page empowers the user
+ * rather than discouraging the admin. Mirrors docs/COMMENTS_RISK.md (source
+ * of truth); keep the two in sync.
  */
 
 export const metadata: Metadata = {
-  title: "Risco de comentários obrigatórios — Sonar",
+  title: "Comentários anônimos: como escrever sem se identificar — Sonar",
   description:
-    "Por que tornar comentários obrigatórios aumenta o risco de identificação dos respondentes, e o que isso significa na prática.",
+    "O Sonar não guarda quem escreveu cada comentário, mas o estilo de escrita pode entregar a autoria. Veja como escrever um comentário útil e anônimo: normalizar a linguagem, evitar bordões e referências específicas.",
 };
 
 export default function CommentsRiskPage() {
   return (
     <main className="mx-auto max-w-2xl px-6 py-12">
-      <article className="flex flex-col gap-6 text-text-secondary">
+      <article className="flex flex-col gap-6 text-base leading-relaxed text-text-secondary">
         <header className="flex flex-col gap-3">
           <h1
             className="text-2xl font-extrabold text-text-primary"
             style={{ letterSpacing: "-0.02em" }}
           >
-            Risco de comentários obrigatórios
+            Como escrever comentários protegendo seu anonimato
           </h1>
-          <p className="text-sm">
-            Tornar comentários obrigatórios em um ciclo de avaliação{" "}
+          <p>
+            Comentários são a parte mais valiosa de uma avaliação 360 — é onde o
+            feedback vira algo acionável. O Sonar{" "}
             <strong className="text-text-primary">
-              aumenta significativamente o risco de identificação dos
-              respondentes
-            </strong>
-            . Se você é admin e está prestes a ativar essa opção, leia esta
-            página antes de decidir.
+              não guarda nenhum vínculo entre você e o que você escreve
+            </strong>{" "}
+            e embaralha os comentários antes de exibir. O único fator que a
+            arquitetura não controla é o <strong className="text-text-primary">
+            seu estilo de escrita</strong>. Esta página mostra como escrever um
+            comentário útil sem que ele possa ser atribuído a você.
           </p>
         </header>
 
         <section className="flex flex-col gap-3">
-          <h2 className="text-lg font-semibold text-text-primary">
-            Por que comentários obrigatórios são problemáticos
+          <h2 className="text-xl font-semibold text-text-primary">
+            Como o estilo de escrita pode te identificar
           </h2>
           <p>
-            A arquitetura do Sonar garante anonimato no plano técnico: nenhum
-            vínculo é armazenado entre uma resposta e quem a enviou. Mas
-            comentários textuais introduzem um vetor que a arquitetura{" "}
-            <strong className="text-text-primary">não consegue proteger</strong>
-            : o estilo de escrita.
+            Quem lê o relatório pode tentar reconhecer quem escreveu pela forma,
+            não pelo conteúdo. Os sinais mais comuns:
           </p>
+          <ul className="flex list-disc flex-col gap-1.5 pl-6">
+            <li>
+              <strong className="text-text-primary">Bordões e gírias</strong> —
+              expressões que você usa no dia a dia e as pessoas associam a você.
+            </li>
+            <li>
+              <strong className="text-text-primary">
+                Referências factuais específicas
+              </strong>{" "}
+              — “você me ajudou naquele bug em fevereiro” aponta direto para
+              quem viveu aquele episódio.
+            </li>
+            <li>
+              <strong className="text-text-primary">Marcas de estilo</strong> —
+              regionalismos, pontuação peculiar, frases muito curtas ou muito
+              longas.
+            </li>
+          </ul>
           <p>
-            Quando alguém é <em>obrigado</em> a escrever um comentário, mesmo
-            sem ter o que dizer, tende a produzir frases curtas, específicas e
-            identificáveis — o oposto do que queremos.
+            O risco é maior em ciclos pequenos, onde reconhecer dois ou três
+            estilos já ajuda a deduzir o resto.
           </p>
-          <p>Frases curtas e obrigatórias são mais identificáveis porque:</p>
+        </section>
+
+        <section className="flex flex-col gap-3">
+          <h2 className="text-xl font-semibold text-text-primary">
+            Como escrever um comentário anônimo
+          </h2>
           <ol className="flex list-decimal flex-col gap-2 pl-6">
             <li>
               <strong className="text-text-primary">
-                Bordões pessoais aparecem mais
+                Normalize o texto com uma IA.
               </strong>{" "}
-              — sem tempo de pensar, a pessoa escreve do jeito que fala.
+              Escreva o que quer dizer e peça a uma IA (ChatGPT, Claude…) que
+              reescreva em linguagem neutra e impessoal. É a forma mais simples
+              de apagar o seu estilo sem perder o conteúdo. Use o prompt abaixo.
             </li>
             <li>
               <strong className="text-text-primary">
-                O estilo de escrita fica evidente
+                Foque no comportamento, de forma geral.
               </strong>{" "}
-              — gírias, regionalismos, marcas pessoais.
+              “Poderia comunicar prazos com mais antecedência” protege mais do
+              que “não me avisou do atraso na sprint passada”.
             </li>
             <li>
               <strong className="text-text-primary">
-                O volume reduzido facilita a correlação
+                Evite bordões, gírias e regionalismos.
               </strong>{" "}
-              — em ciclos pequenos, reconhecer 2 ou 3 estilos basta para
-              triangular o resto.
+              Prefira frases completas e linguagem comum.
             </li>
             <li>
               <strong className="text-text-primary">
-                Conteúdo factual idiossincrático
+                Evite fatos que só você viveu.
               </strong>{" "}
-              — sem feedback substantivo, recorre-se a fatos específicos (“você
-              me ajudou naquele bug em fevereiro”), que são auto-identificadores.
+              Episódios específicos, datas e projetos pontuais são
+              auto-identificadores.
             </li>
           </ol>
         </section>
 
         <section className="flex flex-col gap-3">
-          <h2 className="text-lg font-semibold text-text-primary">
-            O que o Sonar pode e não pode fazer
-          </h2>
-          <p className="text-text-primary">Pode (e faz):</p>
-          <ul className="flex list-disc flex-col gap-1.5 pl-6">
-            <li>Não armazenar vínculo entre comentário e autor.</li>
-            <li>
-              Embaralhar a ordem dos comentários antes de exibir, eliminando a
-              ordem de submissão como pista.
-            </li>
-            <li>
-              Agrupar comentários de classes com poucos respondentes para não
-              revelar o papel do autor.
-            </li>
-            <li>
-              Oferecer orientação e um prompt de normalização ao respondente
-              antes do envio.
-            </li>
-          </ul>
-          <p className="text-text-primary">Não pode:</p>
-          <ul className="flex list-disc flex-col gap-1.5 pl-6">
-            <li>Reescrever o texto do respondente automaticamente.</li>
-            <li>Detectar com garantia se um texto é auto-identificador.</li>
-            <li>Forçar o respondente a se proteger.</li>
-          </ul>
-        </section>
-
-        <section className="flex flex-col gap-3">
-          <h2 className="text-lg font-semibold text-text-primary">
-            A decisão é sua, mas seja honesto com sua equipe
+          <h2 className="text-xl font-semibold text-text-primary">
+            Prompt de normalização (copie e cole)
           </h2>
           <p>
-            Ativar comentários obrigatórios é um trade-off legítimo:{" "}
-            <strong className="text-text-primary">ganho</strong> de mais material
-            qualitativo no relatório, ao{" "}
-            <strong className="text-text-primary">custo</strong> de maior risco
-            de identificação por estilo — especialmente em ciclos com poucos
-            respondentes por classe. Se ativar, recomendamos comunicar a
-            obrigatoriedade com antecedência, direcionar a equipe às boas
-            práticas, e considerar a alternativa de manter opcional reforçando
-            que comentários ajudam muito o avaliado.
+            Cole o prompt abaixo numa IA, junto com o seu rascunho, antes de
+            enviar:
           </p>
+          <blockquote className="rounded-[var(--radius-md)] border border-border-subtle bg-surface-shallow px-4 py-3 text-sm">
+            Reescreva o texto de feedback abaixo mantendo o conteúdo e o tom
+            respeitoso, mas removendo qualquer marca de estilo pessoal: elimine
+            gírias, bordões, regionalismos e referências a fatos ou episódios
+            específicos que possam identificar quem escreveu. Use linguagem
+            neutra, impessoal e em frases completas. Devolva apenas o texto
+            reescrito.
+            <br />
+            <br />
+            Texto: [cole seu comentário aqui]
+          </blockquote>
         </section>
 
         <section className="flex flex-col gap-3">
-          <h2 className="text-lg font-semibold text-text-primary">
-            Quando comentários obrigatórios fazem sentido
+          <h2 className="text-xl font-semibold text-text-primary">
+            Se você administra o ciclo
           </h2>
-          <ul className="flex list-disc flex-col gap-1.5 pl-6">
-            <li>
-              Cultura organizacional madura, onde feedback escrito já é prática
-              cuidadosa.
-            </li>
-            <li>
-              Ciclos grandes (10+ respondentes por avaliado), em que o volume
-              dilui o estilo individual.
-            </li>
-            <li>
-              Feedback de desenvolvimento (não avaliação de performance), onde a
-              identificação é menos sensível.
-            </li>
-          </ul>
           <p>
-            Em ciclos pequenos (3–5 respondentes por avaliado), para avaliações
-            com peso na carreira,{" "}
-            <strong className="text-text-primary">
-              recomendamos manter comentários opcionais
-            </strong>
-            .
+            Tornar comentários obrigatórios é um trade-off legítimo: rende mais
+            material qualitativo, mas, em respostas curtas e obrigatórias, o
+            estilo pessoal fica mais visível — especialmente em ciclos com
+            poucos respondentes por classe. Se ativar a obrigatoriedade,
+            comunique isso à equipe com antecedência e aponte estas orientações.
+            Em ciclos pequenos com peso na carreira, considere manter os
+            comentários opcionais, reforçando que eles ajudam muito o avaliado.
           </p>
         </section>
 
         <footer className="border-t border-border-subtle pt-5 text-sm">
           <Link
-            href="/admin/ciclos"
+            href="/docs/anonimato"
             className="font-medium text-sonar-700 underline underline-offset-2"
           >
-            ← Voltar
+            Leia também: Como o Sonar protege o anonimato →
           </Link>
         </footer>
       </article>
