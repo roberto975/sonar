@@ -1,9 +1,12 @@
+import { Suspense } from "react";
+
 import { auth } from "@/auth";
 import { ExpandableSection } from "@/components/ui/ExpandableSection";
 import { getCompanyContext } from "@/lib/auth/context";
 import { firstName } from "@/lib/format/names";
 
 import CompletedEvaluations from "./components/CompletedEvaluations";
+import { DashboardFlash } from "./components/DashboardFlash";
 import Greeting from "./components/Greeting";
 import MyReports from "./components/MyReports";
 import PendingEvaluations from "./components/PendingEvaluations";
@@ -43,6 +46,10 @@ export default async function DashboardPage() {
 
   return (
     <div className="mx-auto max-w-5xl px-6 py-12">
+      <Suspense fallback={null}>
+        <DashboardFlash />
+      </Suspense>
+
       <Greeting firstName={displayName} />
 
       <ExpandableSection

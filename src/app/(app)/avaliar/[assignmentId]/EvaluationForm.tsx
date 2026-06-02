@@ -1,10 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useReducer, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useReducer, useState, useTransition } from "react";
 
 import { Likert } from "@/components/ui/Likert";
 
+import { submitResponses } from "../actions";
 import type { AssignmentForResponse } from "../queries";
 
 /**
@@ -13,9 +15,9 @@ import type { AssignmentForResponse } from "../queries";
  * Controlled questionnaire, one section per tab (mirrors the cycle wizard's
  * stepper). One Likert per question plus an optional/required comment. All
  * answers live in client state for the whole session — nothing is persisted
- * here (PRODUCT.md §3.11: no intermediate saves). The submit is a
- * PLACEHOLDER: it validates and logs the payload shape. The real atomic
- * write (pending_submissions + is_completed) is F5.
+ * here (PRODUCT.md §3.11: no intermediate saves) until submit, which calls
+ * the `submitResponses` server action — an atomic, race-safe write to
+ * pending_submissions + is_completed.
  *
  * The evaluatee (name + email) is pinned at the top so the respondent
  * always sees who they are evaluating. Links to the anonymity/comment-risk
@@ -67,9 +69,12 @@ export default function EvaluationForm({
     assignment,
     buildInitialAnswers,
   );
+  const router = useRouter();
+  const [isPending, startTransition] = useTransition();
   const [activeSection, setActiveSection] = useState(0);
   const [attemptedSubmit, setAttemptedSubmit] = useState(false);
-  const [validatedOk, setValidatedOk] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitted, setSubmitted] = useState(false);
 
   const { sections } = assignment;
   const allQuestions = sections.flatMap((s) => s.questions);
@@ -108,39 +113,51 @@ export default function EvaluationForm({
     return answer.score !== null || answer.comment.trim() !== "";
   });
   useEffect(() => {
-    if (!dirty || validatedOk) return;
+    if (!dirty || submitted) return;
     const handler = (event: BeforeUnloadEvent) => {
       event.preventDefault();
       event.returnValue = "";
     };
     window.addEventListener("beforeunload", handler);
     return () => window.removeEventListener("beforeunload", handler);
-  }, [dirty, validatedOk]);
+  }, [dirty, submitted]);
 
   function handleSubmit() {
     setAttemptedSubmit(true);
+    setSubmitError(null);
     if (!isValid) {
-      setValidatedOk(false);
       const firstIncomplete = sections.findIndex((s) => !sectionComplete(s));
       if (firstIncomplete >= 0) setActiveSection(firstIncomplete);
       return;
     }
-    const payload = {
-      assignmentId: assignment.assignmentId,
-      answers: allQuestions.map((question) => {
+    const answersPayload = allQuestions
+      .map((question) => {
         const answer = answers[question.id];
         return {
           questionId: question.id,
           score: answer?.score ?? null,
           comment: (answer?.comment ?? "").trim() || null,
         };
-      }),
-    };
-    // TODO(roberto, F5): replace with the submitResponses server action
-    // (atomic insert into pending_submissions + flip is_completed, then
-    // redirect to /dashboard with a success toast).
-    console.log("[avaliar/F4] payload pronto para a F5:", payload);
-    setValidatedOk(true);
+      })
+      .filter(
+        (a): a is { questionId: string; score: number; comment: string | null } =>
+          a.score !== null,
+      );
+    startTransition(async () => {
+      const result = await submitResponses({
+        assignmentId: assignment.assignmentId,
+        answers: answersPayload,
+      });
+      if (result.ok) {
+        setSubmitted(true);
+        router.push("/dashboard?flash=avaliacao-enviada");
+      } else if (result.alreadySubmitted) {
+        setSubmitted(true);
+        router.push("/dashboard?flash=ja-enviada");
+      } else {
+        setSubmitError(result.error);
+      }
+    });
   }
 
   const currentSection = sections[activeSection] ?? sections[0];
@@ -337,11 +354,8 @@ export default function EvaluationForm({
           </p>
         )}
 
-        {validatedOk && (
-          <p className="rounded-[var(--radius-md)] border border-border-subtle bg-surface-shallow px-4 py-3 text-sm text-text-secondary">
-            Formulário válido. O envio real será implementado na F5 — esta tela
-            ainda não grava nada.
-          </p>
+        {submitError && (
+          <p className="text-sm text-[var(--color-danger)]">{submitError}</p>
         )}
 
         <div className="flex items-center justify-between gap-3">
@@ -358,9 +372,10 @@ export default function EvaluationForm({
             <button
               type="button"
               onClick={handleSubmit}
-              className="rounded-[var(--radius-md)] bg-sonar-500 px-5 py-2.5 text-sm font-medium text-white hover:opacity-90"
+              disabled={isPending}
+              className="rounded-[var(--radius-md)] bg-sonar-500 px-5 py-2.5 text-sm font-medium text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              Enviar avaliação
+              {isPending ? "Enviando…" : "Enviar avaliação"}
             </button>
           ) : (
             <button
