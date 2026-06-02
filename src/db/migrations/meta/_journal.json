@@ -162,6 +162,13 @@
       "when": 1780416912264,
       "tag": "0022_closed_prowler",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1780427290047,
+      "tag": "0023_retire_sql_shuffle_cascade",
+      "breakpoints": true
     }
   ]
 }
