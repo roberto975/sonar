@@ -3,10 +3,11 @@
 /**
  * Likert 1–5 — the per-question response control (Sprint 3 /avaliar).
  *
- * Mirrors the design system (design-system/showcase.html), with ONE
- * deliberate change: hover OUTLINES the border (+ a soft ring) instead of
- * filling the card background (Roberto, 2026-06-02). The selected state
- * still fills with the weighted red→green color.
+ * Mirrors the design system (design-system/showcase.html), with two
+ * deliberate changes (Roberto, 2026-06-02): (1) hover OUTLINES the border
+ * (+ a soft ring) instead of filling the card background; (2) each cell
+ * shows only the centered label — no leading "01..05" number. The
+ * selected state still fills with the weighted red→green color.
  *
  * Styling lives in globals.css (`.likert-cell` + `--likert-*` tokens);
  * this is the controlled React wrapper. Pass `value` (1–5 or null) +
@@ -60,9 +61,6 @@ export function Likert({
             onClick={() => onChange(optionValue)}
             className="likert-cell"
           >
-            <span className="likert-num">
-              {String(optionValue).padStart(2, "0")}
-            </span>
             <span className="likert-lbl">{label}</span>
           </button>
         );

@@ -45,6 +45,7 @@ export interface AssignmentForResponse {
   assignmentId: string;
   cycleName: string;
   evaluateeName: string;
+  evaluateeEmail: string;
   roleName: string;
   isSelf: boolean;
   commentsRequired: boolean;
@@ -86,6 +87,7 @@ export async function loadAssignmentForResponse(
         responseWindowStart: cycles.responseWindowStart,
         responseWindowEnd: cycles.responseWindowEnd,
         evaluateeName: users.name,
+        evaluateeEmail: users.email,
         roleName: evaluatorRoleCategories.displayName,
       })
       .from(cycleAssignments)
@@ -173,6 +175,7 @@ export async function loadAssignmentForResponse(
         assignmentId: row.assignmentId,
         cycleName: row.cycleName,
         evaluateeName: row.evaluateeName,
+        evaluateeEmail: row.evaluateeEmail,
         roleName: row.roleName,
         isSelf: row.evaluatorId === row.evaluateeId,
         commentsRequired: row.commentsRequired,
