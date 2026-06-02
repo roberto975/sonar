@@ -351,12 +351,15 @@ select:not(:disabled) {
   position: relative;
   display: flex;
   flex-direction: column;
+  align-items: center;
+  justify-content: center;
   gap: 4px;
+  min-height: 60px;
   border: 1.5px solid var(--border-default);
   background: var(--surface-card);
   border-radius: var(--radius-md);
-  padding: 16px 12px;
-  text-align: left;
+  padding: 14px 12px;
+  text-align: center;
   transition:
     border-color var(--duration-base) var(--ease-out-water),
     background var(--duration-base) var(--ease-out-water),
@@ -369,11 +372,6 @@ select:not(:disabled) {
 .likert-cell[data-v="3"] { --cell-color: var(--likert-3); }
 .likert-cell[data-v="4"] { --cell-color: var(--likert-4); }
 .likert-cell[data-v="5"] { --cell-color: var(--likert-5); }
-.likert-cell .likert-num {
-  font-family: var(--font-mono, ui-monospace, "JetBrains Mono", monospace);
-  font-size: 12px;
-  color: var(--text-tertiary);
-}
 .likert-cell .likert-lbl {
   font-size: 13px;
   font-weight: 500;
@@ -392,9 +390,6 @@ select:not(:disabled) {
   color: #fff;
   transform: translateY(-4px);
   box-shadow: 0 10px 22px -8px color-mix(in oklab, var(--cell-color) 55%, transparent);
-}
-.likert-cell[data-selected="true"] .likert-num {
-  color: rgba(255, 255, 255, 0.8);
 }
 .likert-cell:disabled {
   cursor: not-allowed;

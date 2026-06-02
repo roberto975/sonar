@@ -10,15 +10,17 @@ import type { AssignmentForResponse } from "../queries";
 /**
  * Sonar — evaluation response form (Sprint 3 F4).
  *
- * Controlled, single-page questionnaire: one Likert per question plus an
- * optional/required comment. All answers live in client state for the
- * whole session — nothing is persisted here (PRODUCT.md §3.11: no
- * intermediate saves). The submit is a PLACEHOLDER: it validates and logs
- * the payload shape. The real atomic write (pending_submissions +
- * is_completed) is F5.
+ * Controlled questionnaire, one section per tab (mirrors the cycle wizard's
+ * stepper). One Likert per question plus an optional/required comment. All
+ * answers live in client state for the whole session — nothing is persisted
+ * here (PRODUCT.md §3.11: no intermediate saves). The submit is a
+ * PLACEHOLDER: it validates and logs the payload shape. The real atomic
+ * write (pending_submissions + is_completed) is F5.
  *
- * Privacy: this component never sends answer content anywhere yet. The
- * payload it logs on a valid submit is the contract F5 will implement.
+ * The evaluatee (name + email) is pinned at the top so the respondent
+ * always sees who they are evaluating. Links to the anonymity/comment-risk
+ * pages open in a NEW TAB on purpose — navigating away mid-session would
+ * lose the in-progress answers.
  */
 
 type AnswersState = Record<string, { score: number | null; comment: string }>;
@@ -65,10 +67,12 @@ export default function EvaluationForm({
     assignment,
     buildInitialAnswers,
   );
+  const [activeSection, setActiveSection] = useState(0);
   const [attemptedSubmit, setAttemptedSubmit] = useState(false);
   const [validatedOk, setValidatedOk] = useState(false);
 
-  const allQuestions = assignment.sections.flatMap((s) => s.questions);
+  const { sections } = assignment;
+  const allQuestions = sections.flatMap((s) => s.questions);
   const totalQuestions = allQuestions.length;
   const answeredCount = allQuestions.filter(
     (q) => (answers[q.id]?.score ?? null) !== null,
@@ -83,11 +87,17 @@ export default function EvaluationForm({
   }) => {
     const answer = answers[question.id];
     if (!answer || answer.score === null) return false;
-    if (commentRequired(question.supportsComment) && answer.comment.trim() === "") {
+    if (
+      commentRequired(question.supportsComment) &&
+      answer.comment.trim() === ""
+    ) {
       return false;
     }
     return true;
   };
+
+  const sectionComplete = (section: (typeof sections)[number]) =>
+    section.questions.every(isQuestionComplete);
 
   const isValid = allQuestions.every(isQuestionComplete);
 
@@ -111,6 +121,8 @@ export default function EvaluationForm({
     setAttemptedSubmit(true);
     if (!isValid) {
       setValidatedOk(false);
+      const firstIncomplete = sections.findIndex((s) => !sectionComplete(s));
+      if (firstIncomplete >= 0) setActiveSection(firstIncomplete);
       return;
     }
     const payload = {
@@ -131,21 +143,117 @@ export default function EvaluationForm({
     setValidatedOk(true);
   }
 
+  const currentSection = sections[activeSection] ?? sections[0];
+  if (!currentSection) {
+    return (
+      <div className="mx-auto max-w-3xl px-6 py-10 text-text-secondary">
+        Este ciclo não tem perguntas para responder.
+      </div>
+    );
+  }
+  const isLastSection = activeSection === sections.length - 1;
+
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-6 px-6 py-10">
-      <div className="rounded-[var(--radius-md)] border border-border-subtle bg-surface-shallow px-4 py-3 text-sm text-text-secondary">
-        Esta avaliação tem <strong>{totalQuestions}</strong>{" "}
-        {totalQuestions === 1 ? "pergunta" : "perguntas"}. Responda em uma única
-        sessão — não dá para salvar e continuar depois. Se fechar o navegador
-        antes de enviar, o progresso é perdido.
+    <div className="mx-auto flex max-w-3xl flex-col gap-6 px-6 py-8">
+      {/* Pinned: who you are evaluating + section tabs (always visible). */}
+      <div className="sticky top-0 z-10 -mx-6 flex flex-col gap-3 border-b border-border-subtle bg-surface-card px-6 py-3">
+        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
+          <div className="flex min-w-0 flex-col">
+            <span className="text-xs uppercase tracking-wide text-text-tertiary">
+              {assignment.cycleName} · {assignment.roleName}
+            </span>
+            {assignment.isSelf ? (
+              <span className="text-base font-bold text-text-primary">
+                Autoavaliação
+              </span>
+            ) : (
+              <>
+                <span className="truncate text-base font-bold text-text-primary">
+                  Avaliando: {assignment.evaluateeName}
+                </span>
+                <span className="truncate text-sm text-text-secondary">
+                  {assignment.evaluateeEmail}
+                </span>
+              </>
+            )}
+          </div>
+          <span className="whitespace-nowrap pt-0.5 text-xs text-text-tertiary">
+            {answeredCount} / {totalQuestions} respondidas
+          </span>
+        </div>
+
+        <ol className="flex flex-wrap items-center gap-2">
+          {sections.map((section, index) => {
+            const active = index === activeSection;
+            const complete = sectionComplete(section);
+            return (
+              <li key={section.id}>
+                <button
+                  type="button"
+                  onClick={() => setActiveSection(index)}
+                  className={`rounded-full px-3 py-1 text-xs font-medium ${
+                    active
+                      ? "bg-sonar-500 text-text-on-accent"
+                      : complete
+                        ? "border border-sonar-500 text-sonar-500"
+                        : "border border-border-default text-text-secondary"
+                  }`}
+                  style={{
+                    transition:
+                      "background-color var(--duration-fast) var(--ease-out-water), color var(--duration-fast) var(--ease-out-water)",
+                  }}
+                >
+                  {complete && !active ? "✓ " : ""}
+                  {section.name} ({section.questions.length})
+                </button>
+              </li>
+            );
+          })}
+        </ol>
       </div>
 
+      {/* Anonymity notice */}
+      <div className="rounded-[var(--radius-md)] border border-border-subtle bg-surface-shallow px-4 py-3 text-sm text-text-secondary">
+        <p>
+          O Sonar protege o anonimato de quem responde{" "}
+          <strong className="text-text-primary">por arquitetura</strong>: ao
+          enviar, suas respostas vão para uma área temporária e depois são
+          embaralhadas e agrupadas com as de outras pessoas antes de virarem
+          registro. O sistema{" "}
+          <strong className="text-text-primary">
+            não guarda vínculo entre a sua conta e as respostas
+          </strong>{" "}
+          que você dá.
+        </p>
+        <p className="mt-2">
+          É por isso que não dá para salvar e continuar depois — não associamos
+          respostas parciais ao seu usuário. Esta avaliação tem{" "}
+          <strong className="text-text-primary">{totalQuestions}</strong>{" "}
+          {totalQuestions === 1 ? "pergunta" : "perguntas"}; responda de uma só
+          vez. Se fechar o navegador antes de enviar, o progresso é perdido e
+          você precisará responder novamente.
+        </p>
+        <p className="mt-2">
+          <Link
+            href="/docs/anonimato"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-medium text-sonar-700 underline underline-offset-2"
+          >
+            Como o anonimato funciona (e seus limites) →
+          </Link>
+        </p>
+      </div>
+
+      {/* Mandatory-comment risk warning */}
       {assignment.commentsRequired && (
         <div className="rounded-[var(--radius-md)] border border-border-subtle border-l-4 border-l-[var(--color-danger)] bg-surface-shallow px-4 py-3 text-sm text-text-secondary">
           Comentários são obrigatórios neste ciclo, o que aumenta o risco de
           identificação por estilo de escrita.{" "}
           <Link
             href="/docs/comments-risk"
+            target="_blank"
+            rel="noopener noreferrer"
             className="font-medium text-[var(--color-danger)] underline"
           >
             Saiba mais
@@ -154,92 +262,78 @@ export default function EvaluationForm({
         </div>
       )}
 
-      <header className="flex flex-col gap-1">
-        <span className="text-xs uppercase tracking-wide text-text-tertiary">
-          {assignment.cycleName} · {assignment.roleName}
-        </span>
-        <h1 className="text-2xl font-bold text-text-primary">
-          {assignment.isSelf
-            ? "Autoavaliação"
-            : `Avaliando: ${assignment.evaluateeName}`}
-        </h1>
-      </header>
-
-      {assignment.sections.map((section) => (
-        <section key={section.id} className="flex flex-col gap-5">
-          <h2 className="border-b border-border-subtle pb-2 text-lg font-semibold text-text-primary">
-            {section.name}
-          </h2>
-          {section.questions.map((question) => {
-            const answer = answers[question.id];
-            const showScoreError = attemptedSubmit && answer?.score === null;
-            const showCommentError =
-              attemptedSubmit &&
-              commentRequired(question.supportsComment) &&
-              (answer?.comment ?? "").trim() === "";
-            return (
-              <div key={question.id} className="flex flex-col gap-3">
-                <p className="text-base font-medium text-text-primary">
-                  {question.text}
+      {/* Active section */}
+      <section className="flex flex-col gap-5">
+        <h2 className="text-lg font-semibold text-text-primary">
+          {currentSection.name}
+        </h2>
+        {currentSection.questions.map((question) => {
+          const answer = answers[question.id];
+          const showScoreError = attemptedSubmit && answer?.score === null;
+          const showCommentError =
+            attemptedSubmit &&
+            commentRequired(question.supportsComment) &&
+            (answer?.comment ?? "").trim() === "";
+          return (
+            <div key={question.id} className="flex flex-col gap-3">
+              <p className="text-base font-medium text-text-primary">
+                {question.text}
+              </p>
+              <Likert
+                value={answer?.score ?? null}
+                onChange={(score) =>
+                  dispatch({ type: "score", questionId: question.id, score })
+                }
+                ariaLabel={question.text}
+              />
+              {showScoreError && (
+                <p className="text-xs text-[var(--color-danger)]">
+                  Selecione uma nota de 1 a 5.
                 </p>
-                <Likert
-                  value={answer?.score ?? null}
-                  onChange={(score) =>
-                    dispatch({ type: "score", questionId: question.id, score })
-                  }
-                  ariaLabel={question.text}
-                />
-                {showScoreError && (
-                  <p className="text-xs text-[var(--color-danger)]">
-                    Selecione uma nota de 1 a 5.
-                  </p>
-                )}
-                {question.supportsComment && (
-                  <div className="flex flex-col gap-1">
-                    <label className="text-sm text-text-secondary">
-                      Comentário{" "}
-                      {commentRequired(question.supportsComment) ? (
-                        <span className="text-[var(--color-danger)]">
-                          (obrigatório)
-                        </span>
-                      ) : (
-                        <span className="text-text-tertiary">(opcional)</span>
-                      )}
-                    </label>
-                    <textarea
-                      value={answer?.comment ?? ""}
-                      onChange={(event) =>
-                        dispatch({
-                          type: "comment",
-                          questionId: question.id,
-                          comment: event.target.value,
-                        })
-                      }
-                      rows={3}
-                      placeholder="Escreva de forma específica e respeitosa."
-                      className="rounded-[var(--radius-md)] border border-border-subtle bg-surface-card px-3 py-2 text-sm text-text-primary focus:border-sonar-500 focus:outline-none"
-                    />
-                    {showCommentError && (
-                      <p className="text-xs text-[var(--color-danger)]">
-                        Este comentário é obrigatório neste ciclo.
-                      </p>
+              )}
+              {question.supportsComment && (
+                <div className="flex flex-col gap-1">
+                  <label className="text-sm text-text-secondary">
+                    Comentário{" "}
+                    {commentRequired(question.supportsComment) ? (
+                      <span className="text-[var(--color-danger)]">
+                        (obrigatório)
+                      </span>
+                    ) : (
+                      <span className="text-text-tertiary">(opcional)</span>
                     )}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </section>
-      ))}
+                  </label>
+                  <textarea
+                    value={answer?.comment ?? ""}
+                    onChange={(event) =>
+                      dispatch({
+                        type: "comment",
+                        questionId: question.id,
+                        comment: event.target.value,
+                      })
+                    }
+                    rows={3}
+                    placeholder="Escreva de forma específica e respeitosa."
+                    className="rounded-[var(--radius-md)] border border-border-subtle bg-surface-card px-3 py-2 text-sm text-text-primary focus:border-sonar-500 focus:outline-none"
+                  />
+                  {showCommentError && (
+                    <p className="text-xs text-[var(--color-danger)]">
+                      Este comentário é obrigatório neste ciclo.
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </section>
 
+      {/* Footer: navigation + submit */}
       <div className="flex flex-col gap-3 border-t border-border-subtle pt-5">
-        <span className="text-sm text-text-tertiary">
-          {answeredCount} de {totalQuestions} perguntas respondidas
-        </span>
-
         {attemptedSubmit && !isValid && (
           <p className="text-sm text-[var(--color-danger)]">
-            Faltam respostas obrigatórias — veja os campos destacados acima.
+            Faltam respostas obrigatórias — leve-o até as seções destacadas e
+            preencha os campos em vermelho.
           </p>
         )}
 
@@ -250,13 +344,36 @@ export default function EvaluationForm({
           </p>
         )}
 
-        <button
-          type="button"
-          onClick={handleSubmit}
-          className="self-start rounded-[var(--radius-md)] bg-sonar-500 px-5 py-2.5 text-sm font-medium text-white hover:opacity-90"
-        >
-          Enviar avaliação
-        </button>
+        <div className="flex items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => setActiveSection((s) => Math.max(0, s - 1))}
+            disabled={activeSection === 0}
+            className="rounded-[var(--radius-md)] border border-border-default px-4 py-2 text-sm font-medium text-text-secondary hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            ← Anterior
+          </button>
+
+          {isLastSection ? (
+            <button
+              type="button"
+              onClick={handleSubmit}
+              className="rounded-[var(--radius-md)] bg-sonar-500 px-5 py-2.5 text-sm font-medium text-white hover:opacity-90"
+            >
+              Enviar avaliação
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() =>
+                setActiveSection((s) => Math.min(sections.length - 1, s + 1))
+              }
+              className="rounded-[var(--radius-md)] bg-sonar-500 px-5 py-2.5 text-sm font-medium text-white hover:opacity-90"
+            >
+              Próxima →
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );
