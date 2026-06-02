@@ -1,0 +1,183 @@
+import { and, asc, eq, inArray } from "drizzle-orm";
+
+import { withTenant } from "@/db";
+import {
+  cycleAssignments,
+  cycleSnapshotQuestions,
+  cycleSnapshotSections,
+  cycleSnapshotTemplateSections,
+  cycles,
+  evaluatorRoleCategories,
+  users,
+} from "@/db/schema";
+import { type CompanyContext } from "@/lib/auth/context";
+
+/**
+ * Sonar — evaluation response screen (/avaliar) loader.
+ *
+ * Reads the assignment the member must answer + the cycle's frozen
+ * questionnaire from the immutable snapshot. Runs under `withTenant(ctx)`:
+ * member RLS (`cycle_assignments_member_own` → evaluator_id = me) plus the
+ * snapshot tables' `*_member_company_read` policies scope every row, so we
+ * never WHERE on company_id ourselves.
+ *
+ * Privacy (docs/ANONYMITY.md): this module reads ONLY the questionnaire +
+ * the assignment metadata. It NEVER touches `responses` or
+ * `pending_submissions` — the answers the member types live in client
+ * state until the submit path (Sprint 3 F5) writes them. Joining `users`
+ * on evaluatee_id is the evaluator's own context ("you are evaluating
+ * Carla"), not a leak — same rationale as the dashboard's pending list.
+ */
+
+export interface ResponseQuestion {
+  id: string;
+  text: string;
+  supportsComment: boolean;
+}
+
+export interface ResponseSection {
+  id: string;
+  name: string;
+  questions: ResponseQuestion[];
+}
+
+export interface AssignmentForResponse {
+  assignmentId: string;
+  cycleName: string;
+  evaluateeName: string;
+  roleName: string;
+  isSelf: boolean;
+  commentsRequired: boolean;
+  sections: ResponseSection[];
+}
+
+export type LoadAssignmentResult =
+  | { ok: true; data: AssignmentForResponse }
+  | {
+      ok: false;
+      reason: "not_found" | "completed" | "not_active" | "window_closed";
+    };
+
+/**
+ * Load one assignment for the response screen, with guards. A member may
+ * only load their OWN assignment (RLS). The only answerable state is an
+ * active cycle, within its response window, not yet completed — anything
+ * else returns a reason the caller maps to notFound()/redirect.
+ *
+ * Questions are ordered by the snapshot's `display_order` (M0022): sections
+ * by their template-junction order, questions by their intra-section order.
+ */
+export async function loadAssignmentForResponse(
+  ctx: CompanyContext,
+  userId: string,
+  assignmentId: string,
+): Promise<LoadAssignmentResult> {
+  return withTenant(ctx, async (tx) => {
+    const rows = await tx
+      .select({
+        assignmentId: cycleAssignments.id,
+        evaluatorId: cycleAssignments.evaluatorId,
+        evaluateeId: cycleAssignments.evaluateeId,
+        isCompleted: cycleAssignments.isCompleted,
+        snapshotTemplateId: cycleAssignments.snapshotTemplateId,
+        cycleName: cycles.name,
+        cycleStatus: cycles.status,
+        commentsRequired: cycles.commentsRequired,
+        responseWindowStart: cycles.responseWindowStart,
+        responseWindowEnd: cycles.responseWindowEnd,
+        evaluateeName: users.name,
+        roleName: evaluatorRoleCategories.displayName,
+      })
+      .from(cycleAssignments)
+      .innerJoin(cycles, eq(cycles.id, cycleAssignments.cycleId))
+      .innerJoin(users, eq(users.id, cycleAssignments.evaluateeId))
+      .innerJoin(
+        evaluatorRoleCategories,
+        eq(
+          evaluatorRoleCategories.id,
+          cycleAssignments.evaluatorRoleCategoryId,
+        ),
+      )
+      .where(
+        and(
+          eq(cycleAssignments.id, assignmentId),
+          eq(cycleAssignments.evaluatorId, userId),
+        ),
+      )
+      .limit(1);
+
+    const row = rows[0];
+    if (!row || !row.snapshotTemplateId) {
+      return { ok: false, reason: "not_found" };
+    }
+    if (row.isCompleted) return { ok: false, reason: "completed" };
+    if (row.cycleStatus !== "active") return { ok: false, reason: "not_active" };
+
+    const now = new Date();
+    if (now < row.responseWindowStart || now > row.responseWindowEnd) {
+      return { ok: false, reason: "window_closed" };
+    }
+
+    const sectionRows = await tx
+      .select({
+        id: cycleSnapshotSections.id,
+        name: cycleSnapshotSections.name,
+      })
+      .from(cycleSnapshotTemplateSections)
+      .innerJoin(
+        cycleSnapshotSections,
+        eq(
+          cycleSnapshotSections.id,
+          cycleSnapshotTemplateSections.snapshotSectionId,
+        ),
+      )
+      .where(
+        eq(
+          cycleSnapshotTemplateSections.snapshotTemplateId,
+          row.snapshotTemplateId,
+        ),
+      )
+      .orderBy(asc(cycleSnapshotTemplateSections.displayOrder));
+
+    const sectionIds = sectionRows.map((section) => section.id);
+    const questionRows = sectionIds.length
+      ? await tx
+          .select({
+            id: cycleSnapshotQuestions.id,
+            text: cycleSnapshotQuestions.text,
+            supportsComment: cycleSnapshotQuestions.supportsComment,
+            snapshotSectionId: cycleSnapshotQuestions.snapshotSectionId,
+          })
+          .from(cycleSnapshotQuestions)
+          .where(inArray(cycleSnapshotQuestions.snapshotSectionId, sectionIds))
+          .orderBy(asc(cycleSnapshotQuestions.displayOrder))
+      : [];
+
+    const sections: ResponseSection[] = sectionRows
+      .map((section) => ({
+        id: section.id,
+        name: section.name,
+        questions: questionRows
+          .filter((question) => question.snapshotSectionId === section.id)
+          .map((question) => ({
+            id: question.id,
+            text: question.text,
+            supportsComment: question.supportsComment,
+          })),
+      }))
+      .filter((section) => section.questions.length > 0);
+
+    return {
+      ok: true,
+      data: {
+        assignmentId: row.assignmentId,
+        cycleName: row.cycleName,
+        evaluateeName: row.evaluateeName,
+        roleName: row.roleName,
+        isSelf: row.evaluatorId === row.evaluateeId,
+        commentsRequired: row.commentsRequired,
+        sections,
+      },
+    };
+  });
+}
