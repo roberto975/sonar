@@ -13,14 +13,16 @@
  * `onChange`. Rendered as an ARIA radiogroup.
  */
 
-/** Default 1–5 anchors (from the showcase). Overridable per question via
- *  the `labels` prop if a scale ever needs different wording. */
+/** Default 1–5 anchors: the classic balanced agreement scale (2 negative /
+ *  neutral / 2 positive). Questions are phrased as statements, so the
+ *  respondent rates how much they agree. Overridable per question via the
+ *  `labels` prop if a scale ever needs different wording. */
 export const LIKERT_LABELS = [
-  "Muito insatisfatório",
-  "Insatisfatório",
-  "Atende às expectativas",
-  "Supera às expectativas",
-  "Acima das expectativas",
+  "Discordo totalmente",
+  "Discordo",
+  "Neutro",
+  "Concordo",
+  "Concordo totalmente",
 ] as const;
 
 export function Likert({
