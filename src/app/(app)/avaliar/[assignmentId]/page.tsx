@@ -1,0 +1,38 @@
+import { notFound, redirect } from "next/navigation";
+
+import { getCompanyContext } from "@/lib/auth/context";
+
+import { loadAssignmentForResponse } from "../queries";
+import EvaluationForm from "./EvaluationForm";
+
+/**
+ * Sonar — evaluation response screen.
+ *
+ * Loads the member's OWN assignment (RLS-scoped) + the frozen
+ * questionnaire, guards the answerable state, and hands a controlled form
+ * to the client. The actual submission is Sprint 3 F5 — this screen
+ * renders + validates only.
+ *
+ * Guards: an assignment the member doesn't own (or that doesn't exist)
+ * 404s; a completed assignment, a non-active cycle, or a closed response
+ * window send the member back to the dashboard (nothing to do here).
+ */
+export default async function AvaliarPage(props: {
+  params: Promise<{ assignmentId: string }>;
+}) {
+  const { assignmentId } = await props.params;
+  const ctx = await getCompanyContext();
+
+  const result = await loadAssignmentForResponse(
+    ctx,
+    ctx.userId,
+    assignmentId,
+  );
+
+  if (!result.ok) {
+    if (result.reason === "not_found") notFound();
+    redirect("/dashboard");
+  }
+
+  return <EvaluationForm assignment={result.data} />;
+}
