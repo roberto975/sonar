@@ -27,8 +27,11 @@
  * because the only INSERT path is create_cycle_snapshot, which sets
  * both consistently.
  *
- * `text` and `supports_comment` copied from `questions` at
- * activation. The cycle-level `comments_required` flag (cycles.* )
+ * `text`, `supports_comment` and `display_order` copied from
+ * `questions` at activation (`display_order` added in M0022 — the
+ * response screen needs a stable intra-section question order, and
+ * questions.display_order only landed in M0018, after this snapshot
+ * was first written). The cycle-level `comments_required` flag (cycles.* )
  * combines with per-question `supports_comment` at render time —
  * the snapshot stores the question's intent at activation.
  *
@@ -42,6 +45,7 @@ import {
   boolean,
   check,
   index,
+  integer,
   pgTable,
   text,
   timestamp,
@@ -77,6 +81,13 @@ export const cycleSnapshotQuestions = pgTable(
       }),
     text: text("text").notNull(),
     supportsComment: boolean("supports_comment").notNull().default(true),
+    // Intra-section question order, copied from questions.display_order at
+    // activation (M0022). The sibling cycle_snapshot_sections already
+    // snapshots display_order; questions did not, so the response screen
+    // had no stable order within a section. Default 0 mirrors
+    // cycle_snapshot_sections; create_cycle_snapshot always sets it
+    // explicitly from the pool.
+    displayOrder: integer("display_order").notNull().default(0),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
