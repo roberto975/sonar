@@ -169,6 +169,13 @@
       "when": 1780427290047,
       "tag": "0023_retire_sql_shuffle_cascade",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1780665671060,
+      "tag": "0024_add_liderados_category",
+      "breakpoints": true
     }
   ]
 }

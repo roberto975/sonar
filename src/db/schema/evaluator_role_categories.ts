@@ -74,16 +74,17 @@ export const evaluatorRoleCategories = pgTable(
       .references(() => companies.id, { onDelete: "restrict" }),
     // Stable machine-readable identifier — what gets persisted in
     // responses.evaluator_role (Etapa C). System defaults: 'self',
-    // 'peer', 'leader', 'manager'. Customs: free-form lowercase slug.
+    // 'subordinate', 'peer', 'leader', 'manager'. Customs: free-form
+    // lowercase slug.
     slug: text("slug").notNull(),
     // Human-readable label rendered in reports and admin UI. May be
     // edited freely even for system rows (a company that prefers
     // "Colegas" over "Pares" can rename without touching the slug).
     displayName: text("display_name").notNull(),
-    // Integer ordering for the cascade axis (lower = closer to self,
-    // higher = farther). See ANONYMITY.md §3.5 for the algorithm.
+    // Integer ordering for the grouping axis (lower = closer to the
+    // work, higher = farther). See ANONYMITY.md §3.5 for the algorithm.
     hierarchyLevel: integer("hierarchy_level").notNull(),
-    // true for the 4 defaults seeded by trigger. Locked against
+    // true for the 5 defaults seeded by trigger. Locked against
     // hard-delete (BEFORE DELETE trigger) and soft-delete (CHECK).
     isSystem: boolean("is_system").notNull().default(false),
     // Soft-delete flag (custom categories only — system stays true).

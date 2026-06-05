@@ -4,14 +4,14 @@ import type { CategoryMeta } from "./grouping";
 import { planEvaluateeResponses } from "./response-planning";
 
 const CATEGORIES: CategoryMeta[] = [
-  { id: "peer", slug: "peer", displayName: "Pares", hierarchyLevel: 10 },
-  { id: "leader", slug: "leader", displayName: "Líderes", hierarchyLevel: 20 },
-  { id: "manager", slug: "manager", displayName: "Gestores", hierarchyLevel: 30 },
+  { id: "peer", slug: "peer", displayName: "Pares", hierarchyLevel: 20 },
+  { id: "leader", slug: "leader", displayName: "Líderes", hierarchyLevel: 30 },
+  { id: "manager", slug: "manager", displayName: "Gestores", hierarchyLevel: 40 },
   { id: "self", slug: "self", displayName: "Autoavaliação", hierarchyLevel: 0 },
 ];
 
 /** One pending answer per slug — the score/question are placeholders; only
- *  the slug → post-cascade role mapping is under test. (Cascade counts are
+ *  the slug → post-grouping role mapping is under test. (Grouping counts are
  *  passed separately via completedCountsByCategoryId, since a respondent is
  *  a completed assignment, not a pending row.) */
 function answer(slug: string, score = 3) {
@@ -23,8 +23,8 @@ function answer(slug: string, score = 3) {
   };
 }
 
-describe("planEvaluateeResponses — cascade relabeling", () => {
-  it("keeps strong categories, absorbs a weak one into its receiver, keeps self", () => {
+describe("planEvaluateeResponses — grouping relabeling", () => {
+  it("keeps strong categories, pools a weak one into its bucket receiver, keeps self", () => {
     // counts: peer 2 + leader 1 pool into peer (receiver = most original);
     // manager 5 stays; self present.
     const { rows, omitted } = planEvaluateeResponses({
@@ -44,7 +44,7 @@ describe("planEvaluateeResponses — cascade relabeling", () => {
     expect(rows.map((r) => r.evaluatorRole).sort()).toEqual([
       "manager",
       "peer", // peer itself
-      "peer", // leader absorbed into peer
+      "peer", // peer+leader pooled into one bucket, receiver = peer
       "self",
     ]);
   });
@@ -73,7 +73,7 @@ describe("planEvaluateeResponses — cascade relabeling", () => {
     ]);
   });
 
-  it("drops a lone weak category whose Geral pool stays below 2", () => {
+  it("drops a lone respondent below the floor (<2 non-self → no report)", () => {
     const { rows, omitted } = planEvaluateeResponses({
       cycleId: "c",
       evaluateeId: "e",
