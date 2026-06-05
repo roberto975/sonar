@@ -38,12 +38,12 @@ A empresa contratante **não pode pedir à Serraggio** que quebre o anonimato �
 O ciclo de avaliação envolve **cinco** famílias de tabelas com responsabilidades distintas e disjuntas:
 
 - **`cycle_assignments`**: registra quem deve avaliar quem (`evaluator_id`, `evaluatee_id`, `template_id` apontando pro snapshot do template do avaliado), o papel real configurado pelo admin (`evaluator_role`, **slug único** — sem "original/effective"; a regra de agrupamento é aplicada pelo worker em tempo de shuffle, ver §3.5/§3.10), e o status de conclusão (`is_completed`, único bit de "respondeu sim/não"). Esta tabela **tem identidade**, mas **não tem respostas**, e **não tem progresso parcial** (sem coluna de "última pergunta", sem `created_at` de submissão).
-- **`pending_submissions`** (buffer): respostas recém-submetidas, antes do shuffle. Campos: `evaluatee_id`, `cycle_id`, `question_snapshot_id`, `evaluator_role` (slug real), `score`, `comment`. **Sem `evaluator_id`, sem `assignment_id`, sem timestamp preciso.** Vive no mesmo banco (Neon) que `responses`, mas é apenas zona temporária; o cron diário (§3.10) lê, embaralha, aplica cascata, e limpa. Acesso é auditado por logs externos (§3.11). Ver §3.3 pra justificativa de Postgres e não Redis.
-- **`responses`**: registro permanente. Notas e comentários por pergunta, com o papel **pós-cascata** do avaliador (peer/leader/manager/customizada/`'general'`/`'self'`), mas **nunca** com `evaluator_id` nem `assignment_id`. `inserted_at_day` é `DATE` (não timestamp) — só data, sem hora/minuto/segundo (ordem dentro do dia é embaralhada pelo worker e perdida ao gravar). Esta tabela **tem respostas, mas não tem identidade**.
-- **`response_final_comments`**: comentários finais (um por respondente, sobre o avaliado em geral). Mesmo tratamento de anonimato — sem identidade, apenas `cycle_id`, `evaluatee_id`, `evaluator_role` pós-cascata, `comment`, `inserted_at_day`.
+- **`pending_submissions`** (buffer): respostas recém-submetidas, antes do shuffle. Campos: `evaluatee_id`, `cycle_id`, `question_snapshot_id`, `evaluator_role` (slug real), `score`, `comment`. **Sem `evaluator_id`, sem `assignment_id`, sem timestamp preciso.** Vive no mesmo banco (Neon) que `responses`, mas é apenas zona temporária; o cron diário (§3.10) lê, embaralha, aplica o agrupamento, e limpa. Acesso é auditado por logs externos (§3.11). Ver §3.3 pra justificativa de Postgres e não Redis.
+- **`responses`**: registro permanente. Notas e comentários por pergunta, com o papel **pós-agrupamento** do avaliador (peer/leader/manager/customizada/`'general'`/`'self'`), mas **nunca** com `evaluator_id` nem `assignment_id`. `inserted_at_day` é `DATE` (não timestamp) — só data, sem hora/minuto/segundo (ordem dentro do dia é embaralhada pelo worker e perdida ao gravar). Esta tabela **tem respostas, mas não tem identidade**.
+- **`response_final_comments`**: comentários finais (um por respondente, sobre o avaliado em geral). Mesmo tratamento de anonimato — sem identidade, apenas `cycle_id`, `evaluatee_id`, `evaluator_role` pós-agrupamento, `comment`, `inserted_at_day`.
 - **`cycle_snapshot_*`** (`_sections` / `_questions` / `_templates` / `_template_sections` / `_section_questions`): cópias imutáveis das perguntas/seções/templates congeladas quando o ciclo vira `active`. Responses apontam pra `cycle_snapshot_questions.id` (não `questions.id`) — mesmo se admin renomear a pergunta no pool, a resposta histórica mantém o texto original. Imutabilidade por trigger READ ONLY. Ver §3.12.
 
-As cinco famílias **não compartilham nenhuma chave** que permita reconstruir o vínculo resposta → respondente. `cycle_assignments` diz "X respondeu sim/não"; `responses`/`response_final_comments` dizem "alguém de papel pós-cascata Y respondeu isto sobre Z" — nenhuma chave em comum cruza os dois lados.
+As cinco famílias **não compartilham nenhuma chave** que permita reconstruir o vínculo resposta → respondente. `cycle_assignments` diz "X respondeu sim/não"; `responses`/`response_final_comments` dizem "alguém de papel pós-agrupamento Y respondeu isto sobre Z" — nenhuma chave em comum cruza os dois lados.
 
 ### 3.2 IDs não-sequenciais
 
@@ -55,7 +55,7 @@ Quando um avaliador submete suas respostas, elas **não vão direto pra `respons
 
 1. As respostas (notas + comentários por pergunta + comentário final) vão pra `pending_submissions` no Postgres (Neon, mesmo banco das tabelas de avaliação). O schema dessa tabela **não carrega `evaluator_id` nem `assignment_id` nem timestamp preciso** (ver §3.1).
 2. O `cycle_assignment` correspondente é marcado como concluído imediatamente — `is_completed = true`, único bit (sem progresso parcial). Atualiza o dashboard do avaliador.
-3. **Uma vez por dia, à meia-noite Brasil** (03:00 UTC), um worker pega tudo de `pending_submissions`, **embaralha aleatoriamente** a ordem (Fisher-Yates), **aplica a regra de cascata** (§3.5) gravando `evaluator_role` pós-cascata, grava em batch em `responses` (com `inserted_at_day = NOW()::date`) + `response_final_comments`, e **limpa** `pending_submissions` (DELETE all) — tudo em **uma única transação ACID**.
+3. **Uma vez por dia, à meia-noite Brasil** (03:00 UTC), um worker pega tudo de `pending_submissions`, **embaralha aleatoriamente** a ordem (Fisher-Yates), **aplica a regra de agrupamento** (§3.5) gravando `evaluator_role` pós-agrupamento, grava em batch em `responses` (com `inserted_at_day = NOW()::date`) + `response_final_comments`, e **limpa** `pending_submissions` (DELETE all) — tudo em **uma única transação ACID**.
 
 Resultado: mesmo que alguém tente correlacionar timestamps em `responses`, **não há correlação a explorar** — várias submissões entram juntas, fora da ordem original, sem qualquer hora/minuto/segundo (`inserted_at_day` é `DATE`, não `timestamp`).
 
@@ -81,97 +81,95 @@ O Sonar suporta dois tipos de comentário (por pergunta e final — ver `PRODUCT
 
 ### 3.5 Mínimo de respondentes e regra de agrupamento de classes
 
-**Mínimo absoluto pra liberar relatório**: 2 respondentes não-self totais (somando todas as categorias `peer`/`leader`/`manager` + customizadas). Abaixo disso, o relatório **não é gerado** — o avaliado vê uma mensagem clara explicando que o ciclo não teve respondentes suficientes pra preservar anonimato.
+**Mínimo absoluto pra liberar relatório**: 2 respondentes não-self totais (somando todas as categorias `subordinate`/`peer`/`leader`/`manager` + customizadas). Abaixo disso, o relatório **não é gerado** — o avaliado vê uma mensagem clara explicando que o ciclo não teve respondentes suficientes pra preservar anonimato.
 
-**Pra mostrar uma categoria separada no relatório**: **≥3 respondentes nela**. Categorias com <3 são absorvidas via **cascata híbrida** numa categoria vizinha populosa (na hierarquia de `evaluator_role_categories`, ver `PRODUCT.md` §1 "Hierarquia de papéis"), preservando a resposta sem revelar cardinalidade do outlier.
+**Pra mostrar uma categoria separada no relatório**: **≥3 respondentes nela**. Categorias com <3 são **agrupadas com vizinhas na hierarquia** de `evaluator_role_categories` (ver `PRODUCT.md` §1 "Hierarquia de papéis") até o bloco somar ≥3, preservando a resposta sem revelar a cardinalidade do outlier.
 
-A regra é aplicada **pelo worker em tempo de shuffle** (cron diário, §3.10), gravando `evaluator_role` pós-cascata direto em `responses.evaluator_role`. Não há campo "effective" congelado em `cycle_assignments` — single source of truth é o conteúdo de `responses`.
+A regra é aplicada **pelo worker em tempo de shuffle** (cron diário, §3.10), gravando `evaluator_role` pós-agrupamento direto em `responses.evaluator_role`. Não há campo "effective" congelado em `cycle_assignments` — single source of truth é o conteúdo de `responses`.
 
-**Por que ≥3 (e não ≥2 como o design anterior)**: ≥2 era proteção fraca — em "5 pares + 5 líderes + 2 gestores", os 2 gestores apareciam separados, e basta o avaliado saber que existem só ~2 pessoas no papel de gestor pra inferir as identidades. ≥3 fecha esse vão. O custo é maior pressão pra empresa garantir massa em cada categoria; pra mitigar, usamos cascata em vez de descartar respostas.
+**Por que ≥3 (e não ≥2 como o design anterior)**: ≥2 era proteção fraca — em "5 pares + 5 líderes + 2 gestores", os 2 gestores apareciam separados, e basta o avaliado saber que existem só ~2 pessoas no papel de gestor pra inferir as identidades. ≥3 fecha esse vão. O custo é maior pressão pra empresa garantir massa em cada categoria; pra mitigar, agrupamos categorias vizinhas em vez de descartar respostas.
 
-**Por que cascata híbrida (e não "vai pra Geral" direto)**: 1 gestor entre 5 líderes é semanticamente mais próximo do bloco "Líderes" do que de um bloco genérico "Geral". Cascata absorvendo no vizinho com mais respondentes (a) minimiza descarte de respostas e (b) minimiza distorção semântica. O custo é regra mais elaborada — documentada aqui.
+**A regra é um problema de partição (reescrita 2026-06-05).** Como uma resposta só pode ser agrupada com **vizinhos adjacentes na hierarquia**, todo bucket é necessariamente um **trecho contíguo** das categorias ordenadas por `hierarchy_level`. Logo a regra é: ordena as categorias não-self por nível e corta a linha em trechos contíguos onde **cada trecho soma ≥3**. Entre todas as partições possíveis, escolhe a **mais coerente** — o menor "trecho mais largo" (menor span de hierarquia dentro de um bucket) — e, como desempates, a mais resolvida (mais buckets), depois menor span total, depois cortes mais à esquerda. Uma categoria com ≥3 fica no seu próprio bucket; categorias fracas (1–2) se juntam aos vizinhos mais próximos necessários pra fechar ≥3, **sem arrastar pra dentro uma categoria forte autossuficiente**.
+
+**Por que partição coerente (e não a cascata gulosa do design anterior)**: o design original (até 2026-06-05) absorvia cada categoria fraca no **vizinho mais populoso**. Isso colapsava demais: em "3 pares + 2 líderes + 1 gestor", os líderes(2) eram puxados pros pares(3) — categoria forte que já podia ser reportada sozinha — e o gestor seguia junto, produzindo um único balde "Pares + Líderes + Gestores (6)" que dilui feedback de pares com feedback de liderança. A partição coerente preserva "Pares (3)" puro e junta "Líderes + Gestores (3)". O critério "menor span máximo primeiro" também evita o oposto — espalhar um par junto dos chefes — preferindo sempre o agrupamento mais apertado na hierarquia (ex.: "abaixo × acima" em vez de um bloco que atravessa toda a hierarquia). Comparado modelo-a-modelo nas 512 configurações com 3–4 categorias e 1–4 respondentes cada: a nova regra **nunca** produz bucket abaixo de 3 (anonimato idêntico ao guloso), **nunca** regride resolução nem coerência, e melhora um ou ambos em ~31% dos casos.
+
+**Trade-off honesto (cardinalidade)**: dividir mais expõe mais *metadado estrutural* — o avaliado vê tamanhos de bucket mais finos (ex.: "Pares (3)" revela que havia exatamente 3 pares, enquanto o balde único de 6 escondia o split). Isso **nunca** fura o piso ≥3: o vazamento é estrutural (quantos / que tamanho), nunca atributivo (quem disse) — qualquer resposta individual continua indistinguível entre ≥3. Trocamos um pouco de ocultação de cardinalidade por resolução semântica substancialmente melhor.
 
 **Algoritmo (worker aplica por avaliado):**
 
 ```
 Para cada avaliado, ao processar pending_submissions:
-  counts        = contagem por evaluator_role no buffer
-  hierarchies   = lookup de hierarchy_level via evaluator_role_categories
+  counts = contagem por evaluator_role no buffer
 
-  # Self é exceção estrutural, sempre separado
+  # Self é exceção estrutural, sempre separado, nunca agrupado.
   Se 'self' em counts:
-    bucket['self'] = counts['self']
+    bucket['self'] = counts['self']            # = 1
 
-  strong = roles não-self com count >= 3
-  weak   = roles não-self com 0 < count < 3
+  ativos = categorias não-self com >=1 respondente,
+           ordenadas por hierarchy_level ascendente (linha de adjacência)
+  total  = soma dos ativos
 
-  Para cada role em strong:
-    bucket[role] = counts[role]
+  Se total >= 3:
+    # Buckets são trechos CONTÍGUOS da linha ordenada (só vizinhos
+    # adjacentes podem se agrupar). Enumera os 2^(n-1) jeitos de cortar
+    # entre categorias adjacentes; mantém as partições onde TODO trecho
+    # soma >= 3; escolhe:
+    #   1) menor span máximo por trecho   (coerência — bucket mais apertado)
+    #   2) mais trechos                    (resolução)
+    #   3) menor span total
+    #   4) cortes mais à esquerda          (determinístico)
+    # (n = categorias distintas com respondente pra ESTE avaliado —
+    #  pequeno; brute force é barato e auditável por leitura.)
+    Para cada trecho da melhor partição:
+      bucket[trecho] = soma do trecho
+      receptor = membro com mais respondentes ORIGINAIS
+                 (empate → menor hierarchy_level) — seu slug é gravado
+                 em responses.evaluator_role pra todas as respostas do pool
+  Senão se total == 2:
+    bucket['general'] = total       # acima do piso (>=2), abaixo de >=3
+  Senão (total < 2):
+    nada é emitido (relatório suprimido)
 
-  Enquanto existir role em weak ainda não processado:
-    vizinhos = roles em (strong ∪ weak ainda não processados)
-               com hierarchy_level adjacente a role
-               (próximo maior E próximo menor que existam no buffer),
-               excluindo 'self' (exempt) e excluindo o próprio role.
-
-    Se vizinhos vazio:
-      bucket['general'] += counts[role]            # fallback Geral
-    Senão:
-      # Escolhe vizinho com MAIS respondentes;
-      # empate em count → menor hierarchy_level (mais "comum").
-      alvo = vizinhos ordenados desc por (count, -hierarchy_level)[0]
-      bucket[alvo] += counts[role]
-      # Se alvo era weak e o agregado ainda <3, próxima iteração
-      # processa o alvo, podendo cascatear de novo (cadeia).
-
-    Marca role como processado.
-
-  # Nome do bucket combinado: receptor + absorvidos, unidos por " + ",
-  # ordenados por hierarchy_level ascendente (mais "comum" primeiro).
+  # Nome do bucket combinado: todas as categorias do trecho, unidas por
+  # " + ", ordenadas por hierarchy_level ascendente.
   # Exemplos:
-  #   Líderes(5) + 1 Gestor    → "Líderes + Gestores (6)"
-  #   Pares(2) + 1 Líder       → "Pares + Líderes (3)" (pares receptor
-  #                              por count; rótulo segue hierarchy_level:
-  #                              pares < líderes).
-  # Bucket Geral: rótulo "Geral (X + Y + ...)" listando as categorias
-  # que caíram nele, mesma ordenação por hierarchy_level.
-
-  # Renderização final:
-  # - bucket['self']           : sempre.
-  # - bucket[role_não-self]    : se count >= 3.
-  # - bucket['general']        : se count >= 2; senão omitido
-  #                              (respostas silenciosamente descartadas
-  #                              — privacy > completude).
+  #   Pares(3) sozinho           → "Pares (3)"
+  #   Líderes(2) + Gestor(1)     → "Líderes + Gestores (3)"
+  # Bucket Geral: rótulo "Geral (X + Y + ...)", mesma ordenação.
 ```
 
-**Cenários ilustrativos:**
+**Cenários ilustrativos** (categorias e níveis: liderados=10, pares=20, líderes=30, gestores=40; espelham `src/lib/anonymity/grouping.test.ts`):
 
 | Cenário | Composição | Resultado no relatório |
 |---|---|---|
-| **α** | 5 pares + 5 líderes + 1 gestor + self | 1 gestor cascateia em líderes (único vizinho não-self com mais respondentes). → **Self / Pares (5) / Líderes + Gestores (6)** |
-| **β** | 1 par + 5 líderes + 5 gestores + self | Par só tem líder como vizinho não-self (self é exempt). → **Self / Pares + Líderes (6) / Gestores (5)** |
-| **γ** | 2 pares + 1 líder + 5 gestores + self | Par(2) cascateia em líder(1) → 3 juntos; pares=2 vs líder=1, maior count = pares (receptor) → **Self / Pares + Líderes (3) / Gestores (5)** |
-| **δ** | 1 par + 1 líder + 1 gestor + self | Todos weak. Cadeia par→líder=2; segue líder→gestor=3. Tied counts (todos 1), menor `hierarchy_level` ganha o receptor → **Self / Pares + Líderes + Gestores (3)** |
-| **ε** | 5 pares + 5 líderes + 5 gestores + self | Todos ≥3, sem cascata. → **Self / Pares (5) / Líderes (5) / Gestores (5)** |
-| **ζ** | 1 par + self apenas | Par(1) sem vizinhos não-self → Geral=1 (omitido, <2). Total não-self=1 — abaixo do mínimo. → **Relatório não gerado**, badge "Aguardando avaliações adicionais". |
+| **α** | 3 pares + 2 líderes + 1 gestor + self | Pares(3) fica puro; líderes(2)+gestor(1) fecham ≥3 juntos. → **Self / Pares (3) / Líderes + Gestores (3)** |
+| **β** | 2 liderados + 2 pares + 2 líderes + 2 gestores | Ninguém ≥3 sozinho; split contíguo mais apertado (abaixo × acima). → **Liderados + Pares (4) / Líderes + Gestores (4)** |
+| **γ** | 3 liderados + 3 pares + 3 líderes + 3 gestores | Todos ≥3 → quatro buckets separados. → **Liderados (3) / Pares (3) / Líderes (3) / Gestores (3)** |
+| **δ** | 3 liderados + 2 pares + 1 líder + 2 gestores | Isolar Liderados(3) forçaria um Pares+Líderes+Gestores(5) largo (span 20); o split abaixo×acima (span 10 cada) é mais coerente. → **Liderados + Pares (5) / Líderes + Gestores (3)** |
+| **ε** | 1 liderado + 1 par + 1 líder + 1 gestor + self | Dados ralos: nenhum trecho contíguo soma ≥3 exceto a linha inteira. → **Self / Liderados + Pares + Líderes + Gestores (4)** |
+| **ζ** | 1 par + self apenas | Total não-self = 1, abaixo do mínimo. → **Relatório não gerado**, badge "Aguardando avaliações adicionais". |
 
 **Edge cases adicionais:**
 
-- **Empate em `hierarchy_level`** (ex.: empresa cadastrou "Líder técnico" e "Líder de pessoas" ambos level=10): ambas ≥3 → ambas separadas; uma <3 + outra ≥3 → a fraca absorve na forte **dentro do mesmo nível** antes de cascatar pra outro; ambas <3 → somam entre si; se total ≥3, vira **um** bucket com o `display_name` da que tem mais respondentes (empate em count → menor `hierarchy_level`).
-- **Nome do bucket após cascata: transparência de composição.** O bucket exibido lista **todas** as categorias que compõem o pool (receptora + absorvidas), unidas por " + " e ordenadas por `hierarchy_level` ascendente. Exemplo: 5 líderes + 1 gestor → "Líderes + Gestores (6)". Para o bucket Geral, mesma regra: "Geral (Pares + Líderes)". Racional: a cascata agrega respostas em um único score que **não** pode ser desempacotado em "o que cada categoria disse" — o respondente único continua impossível de identificar nas respostas pooled. O que o rótulo combinado revela é a *composição do pool* (metadado), não as *respostas* (dado). Esconder a composição enganaria o avaliado sobre a origem do feedback ("80% por Pares" sugere que só pares avaliaram quando na verdade um líder também avaliou) — honestidade sobre a fonte do feedback > esconder cardinalidade quando a resposta individual já está protegida pela agregação. A cardinalidade do outlier pode ser inferida em alguns casos (ex.: receptor strong tinha ≥3, bucket final tem 4 → 1 absorvido), mas isso não viabiliza desanônimização. **Emenda em 2026-05-28**: a versão anterior desta regra ocultava categorias absorvidas; foi revertida porque o ganho marginal em privacidade de cardinalidade não compensava o custo em transparência semântica pro avaliado.
-- **`self` é exempt nas duas pontas.** Nunca cascata (1 respondente, mas estruturalmente único e sabido) e **nunca é destino** de absorção (uma categoria fraca não vira "Autoavaliação" ao cascatear). Em termos do algoritmo: `self` é removido tanto da lista de vizinhos quanto de candidatos a receber.
+- **Empate em `hierarchy_level`** (ex.: empresa cadastrou "Líder técnico" e "Líder de pessoas" ambos level=30): categorias de mesmo nível ficam adjacentes na linha ordenada (span 0 entre elas), então a partição contígua as trata naturalmente — juntas formam um trecho de span 0; separadas quando cada uma já tem ≥3.
+- **Nome do bucket combinado: transparência de composição.** O bucket exibido lista **todas** as categorias que compõem o pool (receptora + agrupadas), unidas por " + " e ordenadas por `hierarchy_level` ascendente. Exemplo: 5 líderes + 1 gestor → "Líderes + Gestores (6)". Para o bucket Geral, mesma regra: "Geral (Pares + Líderes)". Racional: o agrupamento agrega respostas em um único score que **não** pode ser desempacotado em "o que cada categoria disse" — o respondente único continua impossível de identificar nas respostas pooled. O que o rótulo combinado revela é a *composição do pool* (metadado), não as *respostas* (dado). Esconder a composição enganaria o avaliado sobre a origem do feedback ("80% por Pares" sugere que só pares avaliaram quando na verdade um líder também avaliou) — honestidade sobre a fonte do feedback > esconder cardinalidade quando a resposta individual já está protegida pela agregação. A cardinalidade do outlier pode ser inferida em alguns casos (ex.: receptor strong tinha ≥3, bucket final tem 4 → 1 absorvido), mas isso não viabiliza desanônimização. **Emenda em 2026-05-28**: a versão anterior desta regra ocultava categorias absorvidas; foi revertida porque o ganho marginal em privacidade de cardinalidade não compensava o custo em transparência semântica pro avaliado.
+- **`self` é exempt nas duas pontas.** Nunca é agrupado (1 respondente, estruturalmente único e sabido) e **nunca é destino** de agrupamento (uma categoria fraca não vira "Autoavaliação"). No algoritmo, `self` é removido dos ativos antes da partição.
 - **"Geral" como bucket sintético.** Valor literal `'general'` em `responses.evaluator_role`, sem row correspondente em `evaluator_role_categories`. UI hardcoda o `display_name` "Geral" pra esse slug.
+
+**Histórico do modelo de agrupamento:**
+- Até 2026-06-05: **cascata gulosa** — cada categoria fraca absorvida no vizinho adjacente mais populoso.
+- Desde 2026-06-05: **partição contígua coerência-primeiro** (esta seção). Motivo da troca: a cascata gulosa dissolvia categorias fortes autossuficientes (ver "Por que partição coerente"). A troca foi validada modelo-a-modelo (0 violações de anonimato, 0 regressões de resolução/coerência, ~31% de melhora nas 512 configurações) antes de tocar `src/lib/anonymity/grouping.ts`.
 
 Esta regra é **codificada e fixa** — não é configurável pelo administrador.
 
 ### 3.6 Transparência da regra de agrupamento durante a configuração
 
-Pra não esconder a regra do admin que cria o ciclo, a UI mostra em tempo real, na Tela 4 do wizard de criação, uma **simulação da cascata** baseada nas atribuições configuradas:
+Pra não esconder a regra do admin que cria o ciclo, a UI mostra em tempo real, na Tela 4 do wizard de criação, uma **simulação do agrupamento** baseada nas atribuições configuradas:
 
-- Cada categoria que **será absorvida** (por ter <3 respondentes) recebe borda amarela e mostra o destino da cascata: "1 gestor → será agregado em **Líderes**" (com seta visual).
-- Categorias que cairiam em "Geral" (sem vizinho não-self) mostram borda laranja: "1 par → agregado em **Geral**" + aviso "se Geral ficar <2, será omitido do relatório".
-- Categorias que terão ≥3 respondentes ficam neutras (sem destaque).
-- O admin pode (a) ignorar e prosseguir, (b) adicionar mais respondentes pra evitar absorção, (c) remover respondentes singulares e simplificar o ciclo.
+- Cada categoria que **será agrupada** (por ter <3 respondentes) recebe borda amarela e mostra o bucket combinado em que cai: "1 gestor → entra no bucket **Líderes + Gestores**".
+- Quando o total de respondentes não-self é exatamente 2 (não dá pra formar trecho ≥3), eles caem em **Geral**, com borda laranja e o aviso "se ficar <2, será omitido do relatório".
+- Categorias que terão ≥3 respondentes sozinhas ficam neutras (sem destaque) — viram bucket próprio.
+- O admin pode (a) ignorar e prosseguir, (b) adicionar mais respondentes pra cada categoria virar bucket próprio, (c) remover respondentes singulares e simplificar o ciclo.
 
 Isso transforma uma regra escondida no backend em decisão consciente do admin. Coerente com a filosofia do projeto: anonimato auditável é também *transparente sobre como funciona*. A simulação reproduz o algoritmo exato que o worker rodará (§3.5) — mesmo código compartilhado entre wizard e worker.
 
@@ -387,7 +385,7 @@ A submissão de respostas no Sonar foi projetada pra **eliminar todo estado inte
 
 Falha em qualquer etapa = nada persistido. Não existe estado meio-submetido entre `pending_submissions` e `is_completed`.
 
-**`pending_submissions` (schema completo):** `evaluatee_id` (FK), `cycle_id` (FK), `question_snapshot_id` (FK), `evaluator_role` (slug real — o worker reescreve pós-cascata ao mover pra `responses`), `score` (int 1–5), `comment` (text nullable, max 1000 chars). **Não tem** `evaluator_id`, `assignment_id`, `created_at` preciso, nem IP de origem. O único elo de "quem respondeu" é `cycle_assignments.is_completed = true` — e esse é um único bit, não diz **quais** respostas.
+**`pending_submissions` (schema completo):** `evaluatee_id` (FK), `cycle_id` (FK), `question_snapshot_id` (FK), `evaluator_role` (slug real — o worker reescreve pós-agrupamento ao mover pra `responses`), `score` (int 1–5), `comment` (text nullable, max 1000 chars). **Não tem** `evaluator_id`, `assignment_id`, `created_at` preciso, nem IP de origem. O único elo de "quem respondeu" é `cycle_assignments.is_completed = true` — e esse é um único bit, não diz **quais** respostas.
 
 **`cycle_assignments` (schema mínimo intencional):** `id`, `cycle_id`, `evaluator_id`, `evaluatee_id`, `evaluator_role`, `template_id`, `is_completed`. **Não tem** `questions_answered`, `last_question_index`, `created_at` de submissão, nem qualquer campo que registre progresso parcial. Cada campo de "progresso" seria uma correlação direta com `pending_submissions`/`responses`; eliminar esses campos elimina a correlação.
 
@@ -399,16 +397,16 @@ Falha em qualquer etapa = nada persistido. Não existe estado meio-submetido ent
 
 1. Lê todas as rows de `pending_submissions`.
 2. Embaralha em memória (Fisher-Yates).
-3. **Para cada `evaluatee` no batch**, lê `evaluator_role_categories` da empresa do evaluatee, conta respostas por `hierarchy_level`, e **aplica o algoritmo de cascata (§3.5)** — produz o `evaluator_role` final pra cada response (pode ser o original, pode ser o de outra categoria após cascata, pode ser `'general'`).
-4. INSERT em batch em `responses` com `inserted_at_day = NOW()::date` e `evaluator_role` pós-cascata. Idem `response_final_comments`.
+3. **Para cada `evaluatee` no batch**, lê `evaluator_role_categories` da empresa do evaluatee, conta respostas por `hierarchy_level`, e **aplica o algoritmo de agrupamento (§3.5)** — produz o `evaluator_role` final pra cada response (pode ser o original, pode ser o do receptor de outro trecho após agrupamento, pode ser `'general'`).
+4. INSERT em batch em `responses` com `inserted_at_day = NOW()::date` e `evaluator_role` pós-agrupamento. Idem `response_final_comments`.
 5. `DELETE FROM pending_submissions` (zera o buffer).
 6. Commit.
 
 Resultado: `responses` recebe N respostas embaralhadas e já agregadas conforme a regra de privacidade. **Zero timestamps em hora/minuto/segundo.** Ordem dentro do dia é perdida (embaralhada e gravada sem horário).
 
-**`responses` (schema final, permanente):** `id` (UUID v4), `cycle_id`, `evaluatee_id`, `question_snapshot_id`, `evaluator_role` (slug pós-cascata: `'self'` / categoria do snapshot / `'general'`), `score`, `comment`, `inserted_at_day` (`DATE`). **Não tem `evaluator_id`, `assignment_id`, timestamp preciso, IP, user-agent.** UUID v4 evita reconstrução por ordem de inserção (§3.2).
+**`responses` (schema final, permanente):** `id` (UUID v4), `cycle_id`, `evaluatee_id`, `question_snapshot_id`, `evaluator_role` (slug pós-agrupamento: `'self'` / categoria do snapshot / `'general'`), `score`, `comment`, `inserted_at_day` (`DATE`). **Não tem `evaluator_id`, `assignment_id`, timestamp preciso, IP, user-agent.** UUID v4 evita reconstrução por ordem de inserção (§3.2).
 
-**Trade-off explícito (worker mais complexo):** o worker precisa ler `evaluator_role_categories` por empresa e aplicar a cascata por evaluatee — mais código, mais testes — em troca de schema mais limpo (sem `effective_role_for_report` congelado em `cycle_assignments`). Single source of truth da regra: `responses.evaluator_role`, gravado pelo worker.
+**Trade-off explícito (worker mais complexo):** o worker precisa ler `evaluator_role_categories` por empresa e aplicar o agrupamento por evaluatee — mais código, mais testes — em troca de schema mais limpo (sem `effective_role_for_report` congelado em `cycle_assignments`). Single source of truth da regra: `responses.evaluator_role`, gravado pelo worker.
 
 ### 3.11 Mitigação de buffer attack
 
@@ -493,7 +491,7 @@ O código fonte completo do Sonar está em [GitHub - link a definir]. Você pode
 
 1. **Clonar o repositório** e ler o schema em `src/db/schema/` pra confirmar a separação descrita em §3.1 (`cycle_assignments`, `pending_submissions`, `responses`, `response_final_comments`, `cycle_snapshot_*`).
 2. **Ler os endpoints de submissão** em `src/app/api/responses/` (ou a server action equivalente) pra confirmar o logging mínimo descrito em §3.7 + o submit atômico descrito em §3.9.
-3. **Ler o worker de shuffle** em `src/lib/anonymity/shuffle-worker.ts` pra confirmar o embaralhamento + a aplicação da cascata descritos em §3.5 + §3.10.
+3. **Ler o worker de shuffle** em `src/lib/anonymity/shuffle.ts` (regra de agrupamento em `src/lib/anonymity/grouping.ts`) pra confirmar o embaralhamento + a aplicação do agrupamento descritos em §3.5 + §3.10.
 4. **Ler o trigger READ ONLY** das tabelas `cycle_snapshot_*` (migration de criação) pra confirmar a imutabilidade descrita em §3.12.
 5. **Comparar o hash do schema em produção** (`GET /audit/schema-hash`) com o do repositório.
 6. **Pedir os logs externos** (acessíveis em conta separada, ver §3.11) pra auditar acessos a `pending_submissions` e ações administrativas.
@@ -506,6 +504,8 @@ Se você encontrar uma falha que vaze anonimato, abra uma issue no GitHub — ou
 
 Cada mudança neste documento é registrada em commit no repositório público. Não há versão "interna" deste documento — o que está aqui é o que está no produto.
 
-**Última atualização** (2026-05-21): buffer migrado de Redis pra Neon `pending_submissions` (mesma DB, transação ACID atômica, RLS + logs externos pra auditoria). Modelo de avaliação 360 documentado em detalhe (templates por cargo do avaliado; snapshot imutável em tabelas separadas `cycle_snapshot_*` com trigger READ ONLY; hierarquia de categorias `evaluator_role_categories` com cascata híbrida ≥3). Submissão single-session no client com zero escrita pré-submit. Cron shuffle diário aplica cascata em tempo de gravação (`responses.evaluator_role` pós-cascata, sem `effective_role_for_report` congelado em assignments). Mitigação de buffer attack via logs externos + cláusula penal contratual + TTL natural curto.
+**Última atualização** (2026-06-05): regra de agrupamento de classes (§3.5) trocada de cascata gulosa por **partição contígua coerência-primeiro** — preserva categorias fortes autossuficientes em vez de dissolvê-las; validada modelo-a-modelo (0 violações de anonimato, 0 regressões, ~31% de melhora nas 512 configurações). Categoria de sistema **Liderados** (`subordinate`) adicionada ao seed 360 (M0024); os quatro níveis não-self re-escalados pra 10/20/30/40 (liderados / pares / líderes / gestores). A regra vive só em `src/lib/anonymity/grouping.ts` — single source of truth do worker e do preview do wizard.
+
+**2026-05-21**: buffer migrado de Redis pra Neon `pending_submissions` (mesma DB, transação ACID atômica, RLS + logs externos pra auditoria). Modelo de avaliação 360 documentado em detalhe (templates por cargo do avaliado; snapshot imutável em tabelas separadas `cycle_snapshot_*` com trigger READ ONLY; hierarquia de categorias `evaluator_role_categories` com cascata híbrida ≥3). Submissão single-session no client com zero escrita pré-submit. Cron shuffle diário aplica cascata em tempo de gravação (`responses.evaluator_role` pós-agrupamento, sem `effective_role_for_report` congelado em assignments). Mitigação de buffer attack via logs externos + cláusula penal contratual + TTL natural curto.
 
 **Anterior**: revisão de schema crítico (multi-tenancy, Redis buffer, regra de agrupamento detalhada, dois tipos de comentário, suspensão granular).

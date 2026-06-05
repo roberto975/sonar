@@ -1,53 +1,54 @@
 /**
- * Sonar — class-grouping cascade. PRIVACY-CRITICAL.
+ * Sonar — class-grouping rule. PRIVACY-CRITICAL.
  *
  * Implements the algorithm in `docs/ANONYMITY.md §3.5`, validated against
- * the canonical scenarios α–ζ in `src/lib/anonymity/grouping.test.ts`.
+ * the canonical scenarios in `src/lib/anonymity/grouping.test.ts`.
  *
  * SINGLE SOURCE OF TRUTH (decision 2026-06-02): this pure function is the
- * ONE implementation of the cascade. It runs in two places, both importing
+ * ONE implementation of the rule. It runs in two places, both importing
  * THIS code — no re-implementation:
  *   1. The cycle-creation wizard preview (Step 5 "Respondentes" + Step 6
  *      "Revisão") — shows the admin which bucket each respondent will fall
  *      into before activation (§3.6 transparency).
- *   2. The shuffle worker at submission time (Node, upcoming phase) — reads
+ *   2. The shuffle worker at submission time (Node) — reads
  *      `pending_submissions`, applies this exact rule, writes
- *      `responses.evaluator_role` post-cascade.
- * (The previous SQL re-implementation `compute_cascade_for_evaluatee`
- * diverged from this and from the spec; it is being retired so the preview,
- * the worker, and the report can never disagree again.)
+ *      `responses.evaluator_role` post-grouping (via `response-planning.ts`).
  *
  * Pure function: no I/O, no side effects. Caller passes counts + the
  * category metadata snapshot it already has. Unit-testable without a DB.
  *
- * The §3.5 rule, restated:
+ * THE RULE (rewritten 2026-06-05 — replaces the earlier greedy "cascade
+ * into the most populous neighbor"; see `docs/ANONYMITY.md §3.5` for the
+ * motivation and the model comparison that drove the switch):
  *   - `self` is structurally separate — its own bucket (count 1) when the
- *     cycle has self-assessment; never cascades, never a cascade target.
- *   - A non-self category with ≥3 respondents is its own bucket.
- *   - A category with 1–2 respondents (weak) cascades into its most
- *     populous ADJACENT hierarchy neighbor (closest level above / below /
- *     same; never a non-adjacent category). Weak categories are processed
- *     HIGHEST count first (tie → lowest hierarchy_level). The receiver may
- *     itself still be weak and cascade onward (chain) until it reaches ≥3,
- *     at which point it is final. A weak category with no adjacent neighbor
- *     falls into "Geral".
- *   - "Geral" renders only if its pooled total is ≥2; otherwise those
- *     answers are silently dropped (privacy > completeness).
+ *     cycle has self-assessment; never grouped, never a grouping target.
+ *   - Because answers can only be pooled with ADJACENT hierarchy neighbors,
+ *     every bucket is a CONTIGUOUS run of categories in hierarchy order. So
+ *     the rule is a partition problem: sort the non-self categories by
+ *     hierarchy_level and cut the line into contiguous runs where EVERY run
+ *     totals ≥3 respondents. Among all such partitions, pick the most
+ *     COHERENT one — the smallest possible widest run (least hierarchy span
+ *     inside a bucket) — then, as tie-breaks, the most resolved (most
+ *     buckets), then least total span, then leftmost cuts. A lone category
+ *     with ≥3 therefore stays its own bucket; weak (1–2) categories pool
+ *     with the nearest neighbors needed to clear ≥3, without dragging a
+ *     self-sufficient strong category into the blend.
+ *   - When the non-self total is exactly 2, no run can reach ≥3, so those
+ *     answers pool into "Geral" (renders because the absolute floor is ≥2).
  *   - The absolute floor to render ANY report is ≥2 non-self respondents
- *     total (`minimumMet`).
+ *     total (`minimumMet`); below that nothing is emitted.
  *
- * Why ≥3 (not ≥2), why cascade-into-neighbor, and why the combined label
- * lists absorbed categories: see `docs/ANONYMITY.md §3.5` (amended
- * 2026-05-28). The combined label ("Líderes + Gestores") reveals the
- * *composition* of a pooled score, not individual responses — honesty
- * about feedback origin, with per-response anonymity preserved by the
- * pooling itself.
+ * Why ≥3 (not ≥2), and why the combined label lists every pooled category:
+ * see `docs/ANONYMITY.md §3.5`. The combined label ("Líderes + Gestores")
+ * reveals the *composition* of a pooled score, not individual responses —
+ * honesty about feedback origin, with per-response anonymity preserved by
+ * the pooling (every category bucket holds ≥3 indistinguishable answers).
  */
 
 export type CategoryMeta = {
   /** UUID of evaluator_role_categories.id. */
   id: string;
-  /** Slug. 'self' is structurally separate and never cascades. */
+  /** Slug. 'self' is structurally separate and never grouped. */
   slug: string;
   /** Display label shown in the report and the wizard preview. */
   displayName: string;
@@ -60,7 +61,7 @@ export type GroupingInput = {
    *  the map are treated as zero. */
   countsByCategoryId: Record<string, number>;
   categories: CategoryMeta[];
-  /** When true, a `self` bucket is shown regardless of cascade decisions.
+  /** When true, a `self` bucket is shown regardless of grouping decisions.
    *  The bucket has count = 1 (auto-assignment). */
   hasSelfAssessment: boolean;
 };
@@ -71,14 +72,14 @@ export type GroupingBucket =
       kind: "category";
       /** Combined label: every pooled category's displayName joined by
        *  " + ", ordered by hierarchy_level ascending. Single category if
-       *  nothing was absorbed. */
+       *  nothing was pooled in. */
       label: string;
       count: number;
       /** The receiver's category id (most original respondents of the
-       *  merged group; ties → lower hierarchy_level). */
+       *  pooled group; ties → lower hierarchy_level). */
       receivingCategoryId: string;
-      /** Category ids that cascaded into the receiver. Empty when the
-       *  bucket is a lone category with no merges. */
+      /** Category ids that were pooled into the receiver. Empty when the
+       *  bucket is a lone category. */
       absorbedCategoryIds: string[];
     }
   | {
@@ -96,40 +97,29 @@ export type GroupingResult = {
   totalNonSelf: number;
   /** ≥2 non-self respondents total is the floor to release a report at
    *  all (§3.5). Below that the report is suppressed regardless of how the
-   *  cascade arranges things. */
+   *  grouping arranges things. */
   minimumMet: boolean;
 };
 
-/** A category merged into a pool, with its ORIGINAL respondent count
- *  (used to pick the receiver + render the combined label). */
-type Member = { id: string; count: number };
-
-/** A live pool during the cascade. `meta` is the current holder, whose
- *  hierarchy_level drives adjacency; `members` is everything pooled here. */
-type Node = {
-  meta: CategoryMeta;
-  count: number;
-  members: Member[];
-};
+/** A non-self category that has at least one respondent, with its ORIGINAL
+ *  respondent count. The unit the partition rule works with. */
+type ActiveCategory = { meta: CategoryMeta; count: number };
 
 /**
- * Apply the §3.5 cascade. See module header for the rationale; the inline
- * comments trace the algorithm against the canonical scenarios α–ζ.
+ * Apply the §3.5 grouping. See the module header for the rule and rationale.
  */
 export function simulateGrouping(input: GroupingInput): GroupingResult {
-  const metaById = new Map<string, CategoryMeta>();
-  for (const meta of input.categories) metaById.set(meta.id, meta);
+  // Non-self categories with ≥1 respondent, sorted by hierarchy_level so the
+  // line of categories is in adjacency order (buckets are contiguous runs).
+  const active: ActiveCategory[] = input.categories
+    .filter(
+      (meta) =>
+        meta.slug !== "self" && (input.countsByCategoryId[meta.id] ?? 0) > 0,
+    )
+    .map((meta) => ({ meta, count: input.countsByCategoryId[meta.id] ?? 0 }))
+    .sort((a, b) => a.meta.hierarchyLevel - b.meta.hierarchyLevel);
 
-  // Live pools, one per non-self category with at least one respondent.
-  let active: Node[] = [];
-  for (const meta of input.categories) {
-    const count = input.countsByCategoryId[meta.id] ?? 0;
-    if (count > 0 && meta.slug !== "self") {
-      active.push({ meta, count, members: [{ id: meta.id, count }] });
-    }
-  }
-
-  const totalNonSelf = active.reduce((sum, n) => sum + n.count, 0);
+  const totalNonSelf = active.reduce((sum, c) => sum + c.count, 0);
 
   const buckets: GroupingBucket[] = [];
 
@@ -139,125 +129,128 @@ export function simulateGrouping(input: GroupingInput): GroupingResult {
     buckets.push({ kind: "self", label: "Autoavaliação", count: 1 });
   }
 
-  // Pools whose responses end up in the synthetic "Geral" bucket.
-  const generalNodes: Node[] = [];
-
-  // Process weak pools (count < 3) one at a time, HIGHEST count first (tie →
-  // lowest hierarchy_level). Each iteration removes exactly one node from
-  // `active` (merged into a neighbor, or moved to Geral), so the loop
-  // terminates. What remains in `active` afterwards is all ≥3.
-  for (;;) {
-    const node = active
-      .filter((n) => n.count < 3)
-      .sort(
-        (a, b) =>
-          b.count - a.count || a.meta.hierarchyLevel - b.meta.hierarchyLevel,
-      )[0];
-    if (!node) break; // only strong (≥3) pools remain
-
-    const neighbors = adjacentOf(node, active);
-    if (neighbors.length === 0) {
-      // No adjacent neighbor to absorb into → Geral.
-      active = active.filter((n) => n !== node);
-      generalNodes.push(node);
-      continue;
+  if (totalNonSelf >= 3) {
+    // A ≥3-per-run partition always exists (the whole line totals ≥3), so
+    // every answer lands in a category bucket — Geral never triggers here.
+    for (const run of mostCoherentPartition(active)) {
+      buckets.push(categoryBucket(run));
     }
-
-    // Most populous adjacent neighbor (tie → lowest level) receives it. The
-    // receiver may still be weak and cascade onward next iteration (chain),
-    // or it may cross ≥3 and become final.
-    const target = neighbors.sort(
-      (a, b) =>
-        b.count - a.count || a.meta.hierarchyLevel - b.meta.hierarchyLevel,
-    )[0]!;
-    target.count += node.count;
-    target.members.push(...node.members);
-    active = active.filter((n) => n !== node);
-  }
-
-  // Surviving pools are all ≥3 → their own category buckets.
-  for (const node of active) {
-    buckets.push(categoryBucket(node, metaById));
-  }
-
-  // Geral only renders when its pooled total is ≥2 (else dropped).
-  const generalCount = generalNodes.reduce((sum, n) => sum + n.count, 0);
-  if (generalCount >= 2) {
-    buckets.push(generalBucket(generalNodes, metaById));
+  } else if (totalNonSelf === 2) {
+    // Two respondents clears the absolute floor but no run can reach ≥3, so
+    // the answers pool into Geral rather than name a category.
+    buckets.push(generalBucket(active));
   }
 
   return { buckets, totalNonSelf, minimumMet: totalNonSelf >= 2 };
 }
 
 /**
- * Immediate hierarchy neighbors of `node` among the still-active pools:
- * every same-level pool + the single closest level below + the single
- * closest level above. `self` is never in `active`, so it is excluded by
- * construction (exempt as a target, §3.5).
+ * Partition the hierarchy-sorted categories into contiguous runs where every
+ * run totals ≥3, choosing the most coherent partition: smallest widest run
+ * (least hierarchy span pooled together), then most runs (resolution), then
+ * least total span, then leftmost cuts (deterministic).
+ *
+ * `active` is small — it is the distinct evaluator-role categories with ≥1
+ * respondent for ONE evaluatee (a company's catalog), so brute-forcing the
+ * 2^(n-1) cut positions is cheap and keeps the rule auditable by reading.
+ * Caller guarantees the total is ≥3, so at least the single whole-line run
+ * is feasible and `best` is always set.
  */
-function adjacentOf(node: Node, active: Node[]): Node[] {
-  const others = active.filter((n) => n !== node);
-  const sameLevel = others.filter(
-    (n) => n.meta.hierarchyLevel === node.meta.hierarchyLevel,
+function mostCoherentPartition(active: ActiveCategory[]): ActiveCategory[][] {
+  const gaps = active.length - 1;
+  let best: { runs: ActiveCategory[][]; maxSpan: number; totalSpan: number } | null =
+    null;
+
+  for (let cuts = 0; cuts < 1 << gaps; cuts++) {
+    const runs = runsForCuts(active, cuts);
+    if (!runs.every((run) => runTotal(run) >= 3)) continue;
+
+    const spans = runs.map(runSpan);
+    const maxSpan = Math.max(...spans);
+    const totalSpan = spans.reduce((sum, s) => sum + s, 0);
+
+    // Coherence first: smallest widest run. Then more runs (resolution),
+    // then smaller total span. Lower `cuts` wins any remaining tie, so the
+    // result is deterministic.
+    if (
+      best === null ||
+      maxSpan < best.maxSpan ||
+      (maxSpan === best.maxSpan && runs.length > best.runs.length) ||
+      (maxSpan === best.maxSpan &&
+        runs.length === best.runs.length &&
+        totalSpan < best.totalSpan)
+    ) {
+      best = { runs, maxSpan, totalSpan };
+    }
+  }
+
+  return best!.runs;
+}
+
+/** Split the sorted categories into contiguous runs: bit i of `cuts` set
+ *  means "cut between category i and i+1". */
+function runsForCuts(
+  active: ActiveCategory[],
+  cuts: number,
+): ActiveCategory[][] {
+  const runs: ActiveCategory[][] = [];
+  let run: ActiveCategory[] = [];
+  active.forEach((category, i) => {
+    if (i > 0 && cuts & (1 << (i - 1))) {
+      runs.push(run);
+      run = [];
+    }
+    run.push(category);
+  });
+  runs.push(run);
+  return runs;
+}
+
+function runTotal(run: ActiveCategory[]): number {
+  return run.reduce((sum, c) => sum + c.count, 0);
+}
+
+/** Hierarchy span pooled inside a run: distance between its lowest and
+ *  highest level. `active` is sorted, so the run is too. */
+function runSpan(run: ActiveCategory[]): number {
+  return (
+    run[run.length - 1]!.meta.hierarchyLevel - run[0]!.meta.hierarchyLevel
   );
-  const below = others
-    .filter((n) => n.meta.hierarchyLevel < node.meta.hierarchyLevel)
-    .sort((a, b) => b.meta.hierarchyLevel - a.meta.hierarchyLevel)[0];
-  const above = others
-    .filter((n) => n.meta.hierarchyLevel > node.meta.hierarchyLevel)
-    .sort((a, b) => a.meta.hierarchyLevel - b.meta.hierarchyLevel)[0];
-  return [...sameLevel, below, above].filter((n): n is Node => Boolean(n));
 }
 
-/** Order a set of category ids by hierarchy_level ascending (the "most
- *  common" category first), deduplicated. */
-function orderedMetas(
-  ids: string[],
-  metaById: Map<string, CategoryMeta>,
-): CategoryMeta[] {
-  return [...new Set(ids)]
-    .map((id) => metaById.get(id))
-    .filter((m): m is CategoryMeta => Boolean(m))
-    .sort((a, b) => a.hierarchyLevel - b.hierarchyLevel);
-}
-
-function categoryBucket(
-  node: Node,
-  metaById: Map<string, CategoryMeta>,
-): GroupingBucket {
-  const ids = node.members.map((m) => m.id);
-  const label = orderedMetas(ids, metaById)
-    .map((m) => m.displayName)
-    .join(" + ");
-  // Receiver = member with the most ORIGINAL respondents (tie → lowest
-  // hierarchy_level). Drives `receivingCategoryId`; the label stays
-  // level-ordered regardless.
-  const receiver = [...node.members].sort(
-    (a, b) =>
-      b.count - a.count ||
-      (metaById.get(a.id)?.hierarchyLevel ?? 0) -
-        (metaById.get(b.id)?.hierarchyLevel ?? 0),
+/** Build a category bucket from a run. Label lists every pooled category by
+ *  hierarchy_level ascending; the receiver (whose slug the worker stamps on
+ *  the pooled answers) is the member with the most ORIGINAL respondents,
+ *  ties broken by lower hierarchy_level. */
+function categoryBucket(run: ActiveCategory[]): GroupingBucket {
+  const byLevel = [...run].sort(
+    (a, b) => a.meta.hierarchyLevel - b.meta.hierarchyLevel,
+  );
+  const receiver = [...run].sort(
+    (a, b) => b.count - a.count || a.meta.hierarchyLevel - b.meta.hierarchyLevel,
   )[0]!;
   return {
     kind: "category",
-    label,
-    count: node.count,
-    receivingCategoryId: receiver.id,
-    absorbedCategoryIds: ids.filter((id) => id !== receiver.id),
+    label: byLevel.map((c) => c.meta.displayName).join(" + "),
+    count: runTotal(run),
+    receivingCategoryId: receiver.meta.id,
+    absorbedCategoryIds: byLevel
+      .filter((c) => c.meta.id !== receiver.meta.id)
+      .map((c) => c.meta.id),
   };
 }
 
-function generalBucket(
-  generalNodes: Node[],
-  metaById: Map<string, CategoryMeta>,
-): GroupingBucket {
-  const ids = generalNodes.flatMap((n) => n.members.map((m) => m.id));
-  const orderedIds = orderedMetas(ids, metaById).map((m) => m.id);
-  const names = orderedMetas(ids, metaById).map((m) => m.displayName);
+/** Build the synthetic "Geral" bucket from the pooled categories (used only
+ *  when the non-self total is exactly 2 — above the floor, below ≥3). */
+function generalBucket(active: ActiveCategory[]): GroupingBucket {
+  const byLevel = [...active].sort(
+    (a, b) => a.meta.hierarchyLevel - b.meta.hierarchyLevel,
+  );
+  const names = byLevel.map((c) => c.meta.displayName);
   return {
     kind: "general",
     label: names.length ? `Geral (${names.join(" + ")})` : "Geral",
-    count: generalNodes.reduce((sum, n) => sum + n.count, 0),
-    composedFromCategoryIds: orderedIds,
+    count: runTotal(active),
+    composedFromCategoryIds: byLevel.map((c) => c.meta.id),
   };
 }

@@ -20,11 +20,11 @@
 - **Pergunta** (`questions`): questão de escala Likert 1-5, pertencente a uma **Seção** (ex.: "Liderança", "Competências Técnicas"). Editável no pool da empresa.
 - **Seção** (`sections`): agrupamento temático de perguntas (ex.: "Comportamental", "Engajamento"). Editável no pool. Perguntas e seções são por empresa — cada empresa tem as suas.
 - **Template de Avaliação** (`templates`): conjunto de seções/perguntas que define a pesquisa **aplicada a um avaliado específico**, com base no cargo do avaliado (não do avaliador — ver "Modelo de avaliação 360" abaixo). Editável no pool.
-- **Categoria de avaliador** (`evaluator_role_categories`, per-empresa): hierarquia dos papéis que um respondente pode ter. Cada categoria tem `slug`, `display_name`, `hierarchy_level` (int — defaults `self=0`, `peer=5`, `leader=10`, `manager=15`; gaps de 5 permitem inserção de customizadas) e `is_system` (true pros 4 defaults, false pras customizadas). Empresa pode adicionar customizadas (ex.: "Cliente interno", "Subordinado direto") via tela admin "Categorias de avaliadores" (Sprint 1 dia 4-5+); **não pode** deletar nem alterar `slug`/`hierarchy_level` das 4 system, mas pode renomear `display_name`. Categorias customizadas usam soft-delete (`is_deleted`); relatórios antigos preservam o `display_name`. Ver §3.6.
+- **Categoria de avaliador** (`evaluator_role_categories`, per-empresa): hierarquia dos papéis que um respondente pode ter. Cada categoria tem `slug`, `display_name`, `hierarchy_level` (int — defaults `self=0`, `subordinate=10`, `peer=20`, `leader=30`, `manager=40`; gaps de 10 permitem inserção de customizadas) e `is_system` (true pros 5 defaults, false pras customizadas). Empresa pode adicionar customizadas (ex.: "Cliente interno") via tela admin "Categorias de avaliadores" (Sprint 1 dia 4-5+); **não pode** deletar nem alterar `slug`/`hierarchy_level` das 5 system, mas pode renomear `display_name`. Categorias customizadas usam soft-delete (`is_deleted`); relatórios antigos preservam o `display_name`. Ver §3.6.
 - **Snapshot do ciclo** (`cycle_snapshot_sections` / `_questions` / `_templates` / `_template_sections` / `_section_questions`): cópia **imutável** das perguntas, seções e templates relevantes congelada no momento em que o ciclo vira `active`. Pool da empresa continua editável; pesquisas em andamento e finalizadas mantêm o texto exato. Imutabilidade explícita via trigger READ ONLY no banco. Ver `ANONYMITY.md` §3.12.
 - **Atribuição** (`cycle_assignments`): vínculo "X avalia Y neste ciclo, no papel R, usando o template T". Campos: `evaluator_id`, `evaluatee_id`, `evaluator_role` (papel **real** configurado pelo admin — sem "original/effective"; a regra de agrupamento §3.6 é aplicada **pelo worker em tempo de shuffle**, não congelada aqui), `template_id` (template congelado no snapshot, atribuído ao avaliado), `is_completed` (boolean, default false — único bit que indica "respondeu sim/não", **sem progresso parcial**; ver §3.11). Sem `created_at` de submissão (não existe submissão parcial — ver `ANONYMITY.md` §3.9).
-- **Buffer de submissão** (`pending_submissions`): tabela intermediária no mesmo banco (Neon) onde respostas ficam temporariamente entre o submit e o cron de shuffle (diário, meia-noite Brasil). Cron lê, embaralha, aplica cascata de agrupamento (§3.6), grava em `responses`, limpa. Acesso é auditado por logs externos (ver `ANONYMITY.md` §3.11). Campos: `evaluatee_id`, `cycle_id`, `question_snapshot_id`, `evaluator_role` (slug real), `score`, `comment` — **sem `evaluator_id`, sem `assignment_id`, sem timestamp preciso**.
-- **Resposta** (`responses`): registro permanente, **sem identificação do respondente**. Campos: `id` (UUID v4), `cycle_id`, `evaluatee_id`, `question_snapshot_id`, `evaluator_role` (slug **pós-cascata** gravado pelo worker — pode ser a categoria original ou `'general'` se cascateou pra Geral), `score`, `comment`, `inserted_at_day` (`DATE`, não timestamp — sem hora/minuto/segundo). Sem `evaluator_id`, sem `assignment_id`. Ver `ANONYMITY.md` §3.9–§3.10.
+- **Buffer de submissão** (`pending_submissions`): tabela intermediária no mesmo banco (Neon) onde respostas ficam temporariamente entre o submit e o cron de shuffle (diário, meia-noite Brasil). Cron lê, embaralha, aplica o agrupamento de classes (§3.6), grava em `responses`, limpa. Acesso é auditado por logs externos (ver `ANONYMITY.md` §3.11). Campos: `evaluatee_id`, `cycle_id`, `question_snapshot_id`, `evaluator_role` (slug real), `score`, `comment` — **sem `evaluator_id`, sem `assignment_id`, sem timestamp preciso**.
+- **Resposta** (`responses`): registro permanente, **sem identificação do respondente**. Campos: `id` (UUID v4), `cycle_id`, `evaluatee_id`, `question_snapshot_id`, `evaluator_role` (slug **pós-agrupamento** gravado pelo worker — pode ser a categoria original, a do receptor do trecho agrupado, ou `'general'`), `score`, `comment`, `inserted_at_day` (`DATE`, não timestamp — sem hora/minuto/segundo). Sem `evaluator_id`, sem `assignment_id`. Ver `ANONYMITY.md` §3.9–§3.10.
 - **Comentários** ficam em `responses.comment` — **um por pergunta**, somente nas perguntas com `questions.supports_comment = true`. **Não existe comentário final** nem tabela `response_final_comments`: o modelo C1 (ver §3.5) substituiu os 4 toggles + comentário final por algo mais simples.
 
 ### Modelo de cobrança
@@ -37,11 +37,12 @@ A empresa pode estar `is_active = true` (operando) ou `is_active = false` (pagam
 
 Categorias padrão (entidade `evaluator_role_categories`):
 - **Autoavaliação** (`self`, `hierarchy_level=0`): o próprio avaliado.
-- **Par** (`peer`, `hierarchy_level=5`): colega em nível hierárquico equivalente.
-- **Líder** (`leader`, `hierarchy_level=10`): chefe imediato ou liderança.
-- **Gestor** (`manager`, `hierarchy_level=15`): nível acima da liderança.
+- **Liderado** (`subordinate`, `hierarchy_level=10`): alguém que o avaliado lidera — perspectiva ascendente (subordinado avaliando o gestor).
+- **Par** (`peer`, `hierarchy_level=20`): colega em nível hierárquico equivalente.
+- **Líder** (`leader`, `hierarchy_level=30`): chefe imediato ou liderança.
+- **Gestor** (`manager`, `hierarchy_level=40`): nível acima da liderança.
 
-Estas 4 categorias são `is_system = true` e são seedadas em toda empresa nova. Empresa pode **adicionar customizadas** (ex.: "Cliente interno", "Subordinado direto") via tela admin "Categorias de avaliadores" (Sprint 1 dia 4-5+). Os gaps de 5 em 5 existem pra permitir inserção de customizadas em níveis intermediários (ex.: `level=3` entre `self` e `peer`). Empresa **não pode** deletar nem alterar `slug`/`hierarchy_level` das 4 system; pode renomear `display_name` (tradução, ajuste vocabular). Customizadas podem ser soft-deletadas (`is_deleted=true`); ciclos antigos preservam o `display_name` original via lookup tolerante a deletadas.
+Estas 5 categorias são `is_system = true` e são seedadas em toda empresa nova. Empresa pode **adicionar customizadas** (ex.: "Cliente interno") via tela admin "Categorias de avaliadores" (Sprint 1 dia 4-5+). Os gaps de 10 em 10 existem pra permitir inserção de customizadas em níveis intermediários (ex.: `level=15` entre `subordinate` e `peer`). Empresa **não pode** deletar nem alterar `slug`/`hierarchy_level` das 5 system; pode renomear `display_name` (tradução, ajuste vocabular). Customizadas podem ser soft-deletadas (`is_deleted=true`); ciclos antigos preservam o `display_name` original via lookup tolerante a deletadas.
 
 Um mesmo ciclo pode ter qualquer combinação dessas — alguns avaliados terão só par + líder + autoavaliação; outros terão peer + leader + manager + self + customizadas; etc. Quem define é o admin no wizard. A **regra de agrupamento de classes** (§3.6) usa `hierarchy_level` pra decidir como categorias com poucos respondentes são agregadas no relatório, preservando anonimato sem descartar respostas.
 
@@ -62,7 +63,7 @@ Isso permite que líderes sejam avaliados em perguntas específicas de lideranç
 
 **Snapshot imutável.** Quando um ciclo vira `active`, o sistema **congela** via snapshot todas as perguntas, seções e templates relevantes (`cycle_snapshot_*`). O pool da empresa continua editável (admin pode renomear "Comunica bem" pra "Comunica-se com eficácia"), mas pesquisas em andamento e finalizadas mantêm o texto exato de quando o ciclo começou. Razão: comparação temporal honesta — um dashboard de 2027 que diz "você melhorou em comunicação desde 2026" só faz sentido se a pergunta de 2026 for exatamente a mesma de 2026, não a versão atual editada. Detalhe técnico em `ANONYMITY.md` §3.12 (tabelas separadas + trigger READ ONLY).
 
-**Mínimo ≥3 por categoria + cascata híbrida.** Pra preservar anonimato, sistema só mostra uma categoria separada no relatório quando ela tem **≥3 respondentes**. Categorias com <3 são absorvidas via **cascata híbrida** numa categoria vizinha (na hierarquia) com mais respondentes (algoritmo em §3.6). Auto-avaliação (`self`) é exceção estrutural: sempre aparece separada, mesmo com 1 respondente, e nunca é destino nem origem de absorção.
+**Mínimo ≥3 por categoria + agrupamento por hierarquia.** Pra preservar anonimato, sistema só mostra uma categoria separada no relatório quando ela tem **≥3 respondentes**. Categorias com <3 são **agrupadas com vizinhas na hierarquia** até o bloco somar ≥3, pela regra de partição coerência-primeiro (algoritmo em §3.6 + `ANONYMITY.md` §3.5). Auto-avaliação (`self`) é exceção estrutural: sempre aparece separada, mesmo com 1 respondente, e nunca é destino nem origem de agrupamento.
 
 ---
 
@@ -132,7 +133,7 @@ Aparece apenas quando o ciclo terminou e há respondentes suficientes (ver `ANON
 - **Gráfico radar**: cada eixo é uma seção (Comportamental, Técnica, etc.), mostrando nota média geral.
 - **Por seção**: bloco expansível mostrando, dentro da seção:
   - Nota média geral
-  - Notas por categoria (par/líder/gestor + customizadas) **conforme regra de agrupamento** (§3.6 + `ANONYMITY.md` §3.5). Categorias com <3 respondentes são absorvidas via cascata híbrida em vizinhos populosos; bucket exibido com o `display_name` da categoria receptora, **sem revelar a composição** (privacidade de cardinalidade).
+  - Notas por categoria (liderado/par/líder/gestor + customizadas) **conforme regra de agrupamento** (§3.6 + `ANONYMITY.md` §3.5). Categorias com <3 respondentes são agrupadas com vizinhas na hierarquia; o bucket exibe a **composição completa** do pool (ex.: "Líderes + Gestores"), ordenada por `hierarchy_level`.
   - Autoavaliação (`self`) sempre destacada separadamente, mesmo com 1 respondente (exceção estrutural — o avaliado já sabe o que respondeu).
 - **Por pergunta**: detalhamento por pergunta individual com nota média e distribuição.
 - **Comentários por pergunta** (se o ciclo teve `enable_per_question_comments`): lista de comentários textuais embaralhados (ver `ANONYMITY.md` §3.4), exibidos dentro do bloco da pergunta correspondente. Agrupados pela mesma regra das notas.
@@ -155,7 +156,7 @@ Acesso via item de menu visível apenas pra usuários com papel `admin`.
 
 #### Categorias de avaliadores (`/admin/categorias`) — Sprint 1 dia 4-5+
 
-CRUD das `evaluator_role_categories` da empresa. As 4 system (`self`/`peer`/`leader`/`manager`) aparecem como read-only — admin pode renomear o `display_name` (tradução, ajuste vocabular), mas não pode deletar nem alterar `slug`/`hierarchy_level`. Admin pode criar categorias customizadas inserindo no espaço entre os defaults (level=3 entre self e peer, level=7 entre peer e leader, etc) ou acima do topo (level=20). Customizadas podem ser soft-deletadas (`is_deleted=true`); ciclos antigos preservam o `display_name`. UI: tabela ordenada por `hierarchy_level` com indicador visual do gap disponível pra inserção.
+CRUD das `evaluator_role_categories` da empresa. As 5 system (`self`/`subordinate`/`peer`/`leader`/`manager`) aparecem como read-only — admin pode renomear o `display_name` (tradução, ajuste vocabular), mas não pode deletar nem alterar `slug`/`hierarchy_level`. Admin pode criar categorias customizadas inserindo no espaço entre os defaults (level=15 entre subordinate e peer, level=25 entre peer e leader, etc) ou acima do topo (level=50). Customizadas podem ser soft-deletadas (`is_deleted=true`); ciclos antigos preservam o `display_name`. UI: tabela ordenada por `hierarchy_level` com indicador visual do gap disponível pra inserção.
 
 Tela é **deferida** — entra na Sprint 1 dia 4-5+; até lá, super_admin pode adicionar customizadas via SQL se um cliente precisar.
 
@@ -248,9 +249,9 @@ O e-mail de notificação de ciclo tem **conteúdo idêntico** pra novos e já c
 Não há "salvar rascunho" na V1. A pesquisa é respondida em **uma sessão** — estado em memória React, **zero escrita no banco antes do submit final**. Ao clicar "Enviar avaliação", todas as respostas vão de uma vez (transação atômica) pra `pending_submissions` + `cycle_assignments.is_completed = true`. Fechar o navegador antes do submit perde tudo. Razão arquitetural: máximo anonimato — sem `pending_session_id` ou progresso parcial correlacionável a `evaluator_id`. Detalhe completo em §3.11.
 
 ### 3.4 Mínimo de respondentes
-- **Pra liberar o relatório ao avaliado:** ≥2 respondentes não-self (peer/leader/manager + customizadas). Abaixo disso, sem relatório — tela exibe badge "Aguardando avaliações adicionais".
-- **Pra exibir uma categoria separada no relatório:** **≥3** respondentes nela. Categorias com <3 são absorvidas via **cascata híbrida** numa categoria vizinha populosa (§3.6) — a resposta é preservada no agregado, sem revelar cardinalidade de outlier.
-- **Autoavaliação (`self`) é exceção estrutural:** sempre aparece separada, mesmo com 1 respondente. O avaliado é o único respondente possível da autoavaliação, ele sabe o que respondeu, e é ele quem lê o relatório — sem vazamento de identidade. `self` **nunca** participa de cascata (nem como origem nem como destino).
+- **Pra liberar o relatório ao avaliado:** ≥2 respondentes não-self (subordinate/peer/leader/manager + customizadas). Abaixo disso, sem relatório — tela exibe badge "Aguardando avaliações adicionais".
+- **Pra exibir uma categoria separada no relatório:** **≥3** respondentes nela. Categorias com <3 são **agrupadas com vizinhas na hierarquia** (§3.6) — a resposta é preservada no agregado, sem revelar a cardinalidade do outlier.
+- **Autoavaliação (`self`) é exceção estrutural:** sempre aparece separada, mesmo com 1 respondente. O avaliado é o único respondente possível da autoavaliação, ele sabe o que respondeu, e é ele quem lê o relatório — sem vazamento de identidade. `self` **nunca** participa do agrupamento (nem como origem nem como destino).
 
 ### 3.5 Comentários (modelo C1)
 - **Um comentário por pergunta**, e somente nas perguntas marcadas com `questions.supports_comment = true` (decidido ao cadastrar a pergunta no pool, M0014). **Não há comentário final** na V1 — o modelo antigo de 4 toggles + tabela `response_final_comments` foi descartado em favor deste, mais simples (decisão C1).
@@ -262,73 +263,29 @@ Não há "salvar rascunho" na V1. A pesquisa é respondida em **uma sessão** �
 
 ### 3.6 Agrupamento de classes no relatório
 
-A regra é aplicada **pelo worker de shuffle** (cron diário, ver §3.10) ao processar `pending_submissions` antes de gravar em `responses` — **não** é congelada no "Iniciar ciclo". Single source of truth: `responses.evaluator_role`, gravado pelo worker já pós-cascata.
+A regra é aplicada **pelo worker de shuffle** (cron diário, ver §3.10) ao processar `pending_submissions` antes de gravar em `responses` — **não** é congelada no "Iniciar ciclo". Single source of truth: `responses.evaluator_role`, gravado pelo worker já pós-agrupamento.
 
-Razão arquitetural: snapshot imutável (`cycle_snapshot_*`) + cascata aplicada em tempo de shuffle tornam um `effective_role_for_report` em `cycle_assignments` redundante. A regra usa `hierarchy_level` da entidade `evaluator_role_categories` (per-empresa, ver §1 "Hierarquia de papéis") pra decidir vizinhos na hierarquia.
+Razão arquitetural: snapshot imutável (`cycle_snapshot_*`) + agrupamento aplicado em tempo de shuffle tornam um `effective_role_for_report` em `cycle_assignments` redundante. A regra usa `hierarchy_level` da entidade `evaluator_role_categories` (per-empresa, ver §1 "Hierarquia de papéis") pra decidir os trechos contíguos da partição.
 
-**Algoritmo (pseudo-código):**
+**Algoritmo (resumo):** como uma resposta só pode ser agrupada com vizinhos adjacentes na hierarquia, todo bucket é um **trecho contíguo** das categorias ordenadas por `hierarchy_level`. A regra parte a linha de categorias não-self em trechos contíguos onde **cada trecho soma ≥3 respondentes**, escolhendo a partição **mais coerente** (menor span de hierarquia dentro de um bucket), depois a mais resolvida (mais buckets), depois menor span total. `self` é exceção estrutural (bucket próprio, count 1, nunca agrupado). Total não-self == 2 cai em "Geral"; < 2 suprime o relatório.
 
-```
-Para cada avaliado, ao final da janela de resposta:
-  counts = contagem de respostas no buffer por evaluator_role
-  hierarchies = lookup de hierarchy_level via evaluator_role_categories
+> **Algoritmo exato, racional e modelo de ameaça: `docs/ANONYMITY.md §3.5` (source of truth).** O mesmo código puro (`src/lib/anonymity/grouping.ts`, `simulateGrouping`) roda no worker de shuffle e no preview do wizard — não há reimplementação aqui.
 
-  # Self é exceção estrutural
-  Se 'self' em counts:
-    bucket['self'] = counts['self']        # sempre separado, sem cascata
-
-  strong = { role : counts[role] | counts[role] >= 3, role != 'self' }
-  weak   = { role : counts[role] | 0 < counts[role] < 3, role != 'self' }
-
-  # Strongs já têm bucket próprio
-  Para cada role em strong:
-    bucket[role] = counts[role]
-
-  # Weaks cascateiam (iterativamente até convergir)
-  Enquanto existir role em weak não processado:
-    vizinhos = roles em (strong ∪ weak) adjacentes a role em hierarchy_level,
-               excluindo 'self', excluindo o próprio role, excluindo já-mesclados
-    Se vizinhos vazio:
-      # nenhum vizinho não-self → vai pra Geral
-      bucket['general'] += counts[role]
-    Senão:
-      # Escolhe o vizinho com MAIS respondentes;
-      # empate em count → menor hierarchy_level (mais "comum").
-      alvo = vizinhos ordenados desc por (count, -hierarchy_level)[0]
-      bucket[alvo] += counts[role]
-      # se alvo era weak e ainda <3, será processado na próxima iteração
-      # (a cadeia continua até bucket[alvo] >= 3 OU alvo absorver em outro)
-    Marca role como processado
-
-  # Nome do bucket combinado entre weaks-que-se-fundiram:
-  # role com MAIOR count; empate → menor hierarchy_level.
-  # Bucket com role 'strong' como alvo: nome do strong (o weak some pra dentro).
-
-  # Renderização final do relatório:
-  # - bucket['self'] sempre exibido.
-  # - bucket[role_não-self] exibido se count >= 3.
-  # - bucket['general'] exibido se count >= 2; senão omitido
-  #   (respostas silenciosamente descartadas — privacy > completude).
-```
-
-**Cenários ilustrativos:**
+**Cenários ilustrativos** (níveis liderados=10, pares=20, líderes=30, gestores=40):
 
 | Cenário | Composição | Resultado no relatório |
 |---|---|---|
-| **α** | 5 pares + 5 líderes + 1 gestor + self | 1 gestor cascateia em líderes (único vizinho com mais respondentes). → **Self / Pares (5) / Líderes (6)** |
-| **β** | 1 par + 5 líderes + 5 gestores + self | Par só tem líder como vizinho não-self (self é exempt). → **Self / Líderes (6) / Gestores (5)** |
-| **γ** | 2 pares + 1 líder + 5 gestores + self | Par(2) cascateia em líder(1) → 3 juntos; pares=2 vs líder=1, maior count = pares → **Self / Pares (3) / Gestores (5)** |
-| **δ** | 1 par + 1 líder + 1 gestor + self | Todos weak. Cadeia par→líder=2, segue líder→gestor=3. Tied counts (todos 1), menor `hierarchy_level` ganha o nome → **Self / Pares (3)** |
-| **ε** | 5 pares + 5 líderes + 5 gestores + self | Todos ≥3, sem cascata. → **Self / Pares (5) / Líderes (5) / Gestores (5)** |
-| **ζ** | 1 par + self apenas | Par(1) sem vizinhos não-self → Geral=1 (omitido, <2). Total não-self=1 — abaixo do mínimo. → **Relatório não gerado**, badge "Aguardando avaliações adicionais" (§3.4). |
+| **α** | 3 pares + 2 líderes + 1 gestor + self | Pares(3) fica puro; líderes(2)+gestor(1) fecham ≥3 juntos. → **Self / Pares (3) / Líderes + Gestores (3)** |
+| **β** | 2 liderados + 2 pares + 2 líderes + 2 gestores | Split contíguo mais apertado (abaixo × acima). → **Liderados + Pares (4) / Líderes + Gestores (4)** |
+| **γ** | 3 liderados + 3 pares + 3 líderes + 3 gestores | Todos ≥3 → quatro buckets separados. → **Liderados (3) / Pares (3) / Líderes (3) / Gestores (3)** |
+| **δ** | 3 liderados + 2 pares + 1 líder + 2 gestores | Coerência prefere o split apertado a isolar Liderados num blend largo. → **Liderados + Pares (5) / Líderes + Gestores (3)** |
+| **ε** | 1 de cada (liderado/par/líder/gestor) + self | Dados ralos: nenhum trecho contíguo soma ≥3 exceto a linha inteira. → **Self / Liderados + Pares + Líderes + Gestores (4)** |
+| **ζ** | 1 par + self apenas | Total não-self=1, abaixo do mínimo. → **Relatório não gerado**, badge "Aguardando avaliações adicionais" (§3.4). |
 
-**Edge cases adicionais:**
+**Edge cases:**
 
-- **Empate em `hierarchy_level`** (ex.: empresa cadastrou "Líder técnico" e "Líder de pessoas" ambos level=10): ambas ≥3 → ambas separadas; uma <3 + outra ≥3 → a fraca absorve na forte **antes** de cascatar pra outro nível; ambas <3 → somam entre si; se total ≥3, vira **um** bucket com o `display_name` da que tem mais respondentes (empate → menor `hierarchy_level`).
-- **Nome do bucket após cascata:** **sempre o `display_name` do receptor**, **nunca** uma composição tipo "Líderes + Gestores". Composição exata é deliberadamente omitida — listar quem foi absorvido vazaria cardinalidade do outlier.
+- **Nome do bucket combinado:** lista **todas** as categorias do pool (ex.: "Líderes + Gestores"), ordenadas por `hierarchy_level`. Revela a *composição* (metadado), não as *respostas* — honestidade sobre a origem do feedback, com a resposta individual protegida pelo piso ≥3. Detalhe, trade-off de cardinalidade e histórico da decisão (emenda 2026-05-28; troca pro modelo de partição 2026-06-05): `ANONYMITY.md §3.5`.
 - **"Geral" como bucket sintético:** valor literal `'general'` em `responses.evaluator_role`, sem row correspondente em `evaluator_role_categories`. UI hardcoda o `display_name` "Geral" pra esse slug.
-
-**Por que esta versão é justa:** cascata híbrida (escolhe a direção pelo vizinho com mais respondentes, não por convenção fixa) **minimiza descarte** de respostas (quase nada vai pra Geral) e **minimiza distorção semântica** (1 gestor entre 5 líderes é mais semanticamente próximo que 1 gestor entre 5 pares). O custo é uma regra mais elaborada — documentada aqui e em `ANONYMITY.md` §3.5.
 
 ### 3.7 Relatório só disponível após ciclo encerrado
 Mesmo que todas as respostas cheguem antes do prazo, o relatório só é gerado após a data fim do ciclo. Razão: garantir que o worker de shuffle tenha rodado pelo menos uma vez sobre o conjunto completo.
