@@ -78,6 +78,7 @@ export const Step1Schema = z
     responseWindowEnd: dateField,
     commentsRequired: boolField,
     hasSelfAssessment: boolField,
+    scaleId: z.uuid("Selecione uma escala válida."),
   })
   .superRefine((v, ctx) => {
     if (v.evaluationPeriodStart >= v.evaluationPeriodEnd) {

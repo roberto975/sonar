@@ -7,6 +7,7 @@ import { simulateGrouping } from "@/lib/anonymity/grouping";
 import { activateCycle } from "../actions";
 import type {
   AvailableCategoryRow,
+  AvailableScaleRow,
   AvailableTemplateRow,
   AvailableUserRow,
 } from "../queries";
@@ -37,6 +38,7 @@ export function Step6Review({
   availableUsers,
   availableCategories,
   availableTemplates,
+  availableScales,
   onBack,
   onEditStep,
 }: {
@@ -45,6 +47,7 @@ export function Step6Review({
   availableUsers: AvailableUserRow[];
   availableCategories: AvailableCategoryRow[];
   availableTemplates: AvailableTemplateRow[];
+  availableScales: AvailableScaleRow[];
   onBack: () => void;
   onEditStep: (step: number) => void;
 }) {
@@ -86,6 +89,11 @@ export function Step6Review({
         participatingCategoryIds.includes(c.id),
       ),
     [availableCategories, participatingCategoryIds],
+  );
+
+  const scaleName = useMemo(
+    () => availableScales.find((s) => s.id === cycle.scaleId)?.name ?? "—",
+    [availableScales, cycle.scaleId],
   );
 
   const warnings = useMemo(() => {
@@ -161,6 +169,7 @@ export function Step6Review({
           <Item label="Comentários obrigatórios">
             {cycle.commentsRequired ? "Sim" : "Não"}
           </Item>
+          <Item label="Escala de resposta">{scaleName}</Item>
         </dl>
       </Section>
 

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 
 import type {
   AvailableCategoryRow,
+  AvailableScaleRow,
   AvailableTemplateRow,
   AvailableUserRow,
 } from "../queries";
@@ -28,6 +29,7 @@ export type WizardCycle = {
   responseWindowEnd: string;
   commentsRequired: boolean;
   hasSelfAssessment: boolean;
+  scaleId: string | null;
 };
 
 const STEP_LABELS: { step: 1 | 2 | 3 | 4 | 5 | 6; label: string }[] = [
@@ -59,6 +61,7 @@ export function WizardShell({
   availableUsers,
   availableCategories,
   availableTemplates,
+  availableScales,
 }: {
   cycle: WizardCycle;
   draftState: DraftState;
@@ -67,6 +70,7 @@ export function WizardShell({
   availableUsers: AvailableUserRow[];
   availableCategories: AvailableCategoryRow[];
   availableTemplates: AvailableTemplateRow[];
+  availableScales: AvailableScaleRow[];
 }) {
   const router = useRouter();
   const [navigating, setNavigating] = useState(false);
@@ -123,6 +127,7 @@ export function WizardShell({
         {currentStep === 1 && (
           <Step1Basics
             cycle={cycle}
+            availableScales={availableScales}
             onAdvance={onAdvance}
           />
         )}
@@ -177,6 +182,7 @@ export function WizardShell({
             availableUsers={availableUsers}
             availableCategories={availableCategories}
             availableTemplates={availableTemplates}
+            availableScales={availableScales}
             onBack={() => goToStep(5)}
             onEditStep={goToStep}
           />

@@ -5,6 +5,7 @@ import { getCompanyContext } from "@/lib/auth/context";
 import {
   getCycleAnyCompany,
   listActiveTemplates,
+  listAvailableScales,
   listAvailableUsers,
   listParticipatingCategories,
 } from "../../queries";
@@ -61,12 +62,17 @@ export default async function CycleEditPage({
   const clamped = Math.max(1, Math.min(6, Math.min(requested, reached + 1)));
   const currentStep = clamped as 1 | 2 | 3 | 4 | 5 | 6;
 
-  const [availableUsers, availableCategories, availableTemplates] =
-    await Promise.all([
-      listAvailableUsers(ctx, cycle.companyId),
-      listParticipatingCategories(ctx, cycle.companyId),
-      listActiveTemplates(ctx, cycle.companyId),
-    ]);
+  const [
+    availableUsers,
+    availableCategories,
+    availableTemplates,
+    availableScales,
+  ] = await Promise.all([
+    listAvailableUsers(ctx, cycle.companyId),
+    listParticipatingCategories(ctx, cycle.companyId),
+    listActiveTemplates(ctx, cycle.companyId),
+    listAvailableScales(ctx, cycle.companyId),
+  ]);
 
   return (
     <div className="mx-auto max-w-5xl px-6 py-10">
@@ -81,6 +87,7 @@ export default async function CycleEditPage({
           responseWindowEnd: cycle.responseWindowEnd.toISOString(),
           commentsRequired: cycle.commentsRequired,
           hasSelfAssessment: cycle.hasSelfAssessment,
+          scaleId: cycle.scaleId,
         }}
         draftState={draftState}
         currentStep={currentStep}
@@ -88,6 +95,7 @@ export default async function CycleEditPage({
         availableUsers={availableUsers}
         availableCategories={availableCategories}
         availableTemplates={availableTemplates}
+        availableScales={availableScales}
       />
     </div>
   );

@@ -3,7 +3,10 @@
 import { useState, useTransition } from "react";
 import Link from "next/link";
 
+import { Likert } from "@/components/ui/Likert";
+
 import { updateCycleStep1 } from "../actions";
+import type { AvailableScaleRow } from "../queries";
 import { DatePicker } from "./DatePicker";
 import type { WizardCycle } from "./WizardShell";
 
@@ -31,9 +34,11 @@ function todayYMD(): string {
  */
 export function Step1Basics({
   cycle,
+  availableScales,
   onAdvance,
 }: {
   cycle: WizardCycle;
+  availableScales: AvailableScaleRow[];
   onAdvance: (nextStep: number) => void;
 }) {
   const [pending, startTransition] = useTransition();
@@ -42,6 +47,17 @@ export function Step1Basics({
   const [commentsRequired, setCommentsRequired] = useState(
     cycle.commentsRequired,
   );
+  // Draft-time scale pick. A brand-new draft has scale_id=null
+  // (createCycleDraft doesn't set it), so default to the company's system
+  // "Concordância" (the historical default), then any system scale, then the
+  // first available. The cycle freezes the chosen labels at activation.
+  const [scaleId, setScaleId] = useState(
+    cycle.scaleId ??
+      availableScales.find((s) => s.isSystem && s.name === "Concordância")?.id ??
+      availableScales[0]?.id ??
+      "",
+  );
+  const selectedScale = availableScales.find((s) => s.id === scaleId);
 
   function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -140,6 +156,40 @@ export function Step1Basics({
           />
         </Field>
       </fieldset>
+
+      <div className="flex flex-col gap-2">
+        <Field label="Escala de resposta" error={fieldErrors.scaleId}>
+          <select
+            name="scaleId"
+            value={scaleId}
+            onChange={(e) => setScaleId(e.target.value)}
+            className="w-full rounded-[var(--radius-md)] border border-border-default bg-surface-card text-sm text-text-primary"
+            style={{ padding: "var(--input-py) var(--input-px)" }}
+          >
+            {availableScales.map((scale) => (
+              <option key={scale.id} value={scale.id}>
+                {scale.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+
+        {selectedScale && (
+          <div className="flex flex-col gap-2 rounded-[var(--radius-md)] border border-border-subtle bg-surface-shallow px-4 py-3">
+            <p className="text-xs text-text-secondary">
+              Prévia — é assim que as opções aparecem em cada pergunta da
+              pesquisa:
+            </p>
+            <Likert
+              value={null}
+              labels={selectedScale.labels}
+              onChange={() => {}}
+              disabled
+              ariaLabel={`Prévia da escala ${selectedScale.name}`}
+            />
+          </div>
+        )}
+      </div>
 
       <div className="flex flex-col gap-3">
         <label className="flex items-start gap-3 text-sm">

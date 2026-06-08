@@ -9,6 +9,7 @@ import {
   cycles,
   evaluatorRoleCategories,
   questions,
+  scales,
   sections,
   templates,
   users,
@@ -246,6 +247,7 @@ export interface CycleDraftRow {
   responseWindowEnd: Date;
   hasSelfAssessment: boolean;
   commentsRequired: boolean;
+  scaleId: string | null;
   draftState: Record<string, unknown>;
 }
 
@@ -274,6 +276,7 @@ export async function getCycle(
         responseWindowEnd: cycles.responseWindowEnd,
         hasSelfAssessment: cycles.hasSelfAssessment,
         commentsRequired: cycles.commentsRequired,
+        scaleId: cycles.scaleId,
         draftState: cycles.draftState,
       })
       .from(cycles)
@@ -314,6 +317,7 @@ export async function getCycleAnyCompany(
         responseWindowEnd: cycles.responseWindowEnd,
         hasSelfAssessment: cycles.hasSelfAssessment,
         commentsRequired: cycles.commentsRequired,
+        scaleId: cycles.scaleId,
         draftState: cycles.draftState,
       })
       .from(cycles)
@@ -434,6 +438,39 @@ export async function listParticipatingCategories(
         asc(evaluatorRoleCategories.hierarchyLevel),
         asc(evaluatorRoleCategories.displayName),
       ),
+  );
+}
+
+export interface AvailableScaleRow {
+  id: string;
+  name: string;
+  labels: string[];
+  isSystem: boolean;
+}
+
+/**
+ * Active answer scales for the company — fed into the Tela 1 selector + its
+ * live preview. System scales (Concordância/Frequência/Satisfação) first,
+ * then customs, each alphabetical. This only drives the draft-time pick; the
+ * cycle freezes the chosen scale's labels at activation (M0026), so archiving
+ * a scale (is_active=false) drops it from new cycles without touching cycles
+ * that already froze it.
+ */
+export async function listAvailableScales(
+  ctx: CompanyContext,
+  companyId: string,
+): Promise<AvailableScaleRow[]> {
+  return withTenant(ctx, (tx) =>
+    tx
+      .select({
+        id: scales.id,
+        name: scales.name,
+        labels: scales.labels,
+        isSystem: scales.isSystem,
+      })
+      .from(scales)
+      .where(and(eq(scales.companyId, companyId), eq(scales.isActive, true)))
+      .orderBy(desc(scales.isSystem), asc(scales.name)),
   );
 }
 
