@@ -21,6 +21,7 @@
 - **Seção** (`sections`): agrupamento temático de perguntas (ex.: "Comportamental", "Engajamento"). Editável no pool. Perguntas e seções são por empresa — cada empresa tem as suas.
 - **Template de Avaliação** (`templates`): conjunto de seções/perguntas que define a pesquisa **aplicada a um avaliado específico**, com base no cargo do avaliado (não do avaliador — ver "Modelo de avaliação 360" abaixo). Editável no pool.
 - **Categoria de avaliador** (`evaluator_role_categories`, per-empresa): hierarquia dos papéis que um respondente pode ter. Cada categoria tem `slug`, `display_name`, `hierarchy_level` (int — defaults `self=0`, `subordinate=10`, `peer=20`, `leader=30`, `manager=40`; gaps de 10 permitem inserção de customizadas) e `is_system` (true pros 5 defaults, false pras customizadas). Empresa pode adicionar customizadas (ex.: "Cliente interno") via tela admin "Categorias de avaliadores" (Sprint 1 dia 4-5+); **não pode** deletar nem alterar `slug`/`hierarchy_level` das 5 system, mas pode renomear `display_name`. Categorias customizadas usam soft-delete (`is_deleted`); relatórios antigos preservam o `display_name`. Ver §3.6.
+- **Escala de resposta** (`scales`, per-empresa): conjunto de **5 rótulos ordenados** (1→5) que define como as opções aparecem no Likert da pesquisa. 3 system seedadas por empresa — "Concordância" (Discordo totalmente…Concordo totalmente), "Frequência" (Nunca…Sempre), "Satisfação" (Muito insatisfeito…Muito satisfeito) — **view-only**. Admin cria customizadas via tela "Escalas". Cada **ciclo** usa **uma** escala (escolhida na Tela 1 do wizard) e **congela** seus rótulos na ativação (`cycles.scale_id` → `scale_name`/`scale_labels`; ver `ANONYMITY.md` §3.12), então editar/arquivar uma escala não altera ciclos já iniciados. Soft-delete via `is_active`.
 - **Snapshot do ciclo** (`cycle_snapshot_sections` / `_questions` / `_templates` / `_template_sections` / `_section_questions`): cópia **imutável** das perguntas, seções e templates relevantes congelada no momento em que o ciclo vira `active`. Pool da empresa continua editável; pesquisas em andamento e finalizadas mantêm o texto exato. Imutabilidade explícita via trigger READ ONLY no banco. Ver `ANONYMITY.md` §3.12.
 - **Atribuição** (`cycle_assignments`): vínculo "X avalia Y neste ciclo, no papel R, usando o template T". Campos: `evaluator_id`, `evaluatee_id`, `evaluator_role` (papel **real** configurado pelo admin — sem "original/effective"; a regra de agrupamento §3.6 é aplicada **pelo worker em tempo de shuffle**, não congelada aqui), `template_id` (template congelado no snapshot, atribuído ao avaliado), `is_completed` (boolean, default false — único bit que indica "respondeu sim/não", **sem progresso parcial**; ver §3.11). Sem `created_at` de submissão (não existe submissão parcial — ver `ANONYMITY.md` §3.9).
 - **Buffer de submissão** (`pending_submissions`): tabela intermediária no mesmo banco (Neon) onde respostas ficam temporariamente entre o submit e o cron de shuffle (diário, meia-noite Brasil). Cron lê, embaralha, aplica o agrupamento de classes (§3.6), grava em `responses`, limpa. Acesso é auditado por logs externos (ver `ANONYMITY.md` §3.11). Campos: `evaluatee_id`, `cycle_id`, `question_snapshot_id`, `evaluator_role` (slug real), `score`, `comment` — **sem `evaluator_id`, sem `assignment_id`, sem timestamp preciso**.
@@ -160,6 +161,10 @@ CRUD das `evaluator_role_categories` da empresa. As 5 system (`self`/`subordinat
 
 Tela é **deferida** — entra na Sprint 1 dia 4-5+; até lá, super_admin pode adicionar customizadas via SQL se um cliente precisar.
 
+#### Escalas (`/admin/escalas`)
+
+CRUD das `scales` da empresa — os conjuntos de 5 rótulos usados no Likert das pesquisas. As 3 system ("Concordância", "Frequência", "Satisfação") aparecem **view-only** (não dá pra editar, arquivar nem deletar). Admin cria escalas customizadas (nome + 5 rótulos, do menor ao maior) e pode editá-las/arquivá-las (soft-delete via `is_active`); ciclos que já congelaram uma escala continuam funcionando mesmo se ela for arquivada. A tabela mostra, por escala, o nome + os 5 rótulos (como chips) + origem (Sistema/Manual) + status. Qual escala cada ciclo usa é escolhido na Tela 1 do wizard.
+
 #### Criar ciclo de avaliação (`/admin/ciclos/novo`)
 Wizard de 4 telas, navegação linear com indicador de progresso (stepper do design system).
 
@@ -167,6 +172,7 @@ Wizard de 4 telas, navegação linear com indicador de progresso (stepper do des
 - Nome do ciclo
 - Descrição
 - Período de avaliação (data início + data fim)
+- **Escala de resposta**: select com as escalas ativas da empresa (default: "Concordância"), com **prévia ao vivo** dos 5 rótulos como aparecerão em cada pergunta. A escala é congelada no ciclo ao iniciar (`cycles.scale_id` → `scale_name`/`scale_labels`; ver `ANONYMITY.md` §3.12).
 - **Configuração de comentários** (modelo C1):
   - Quais perguntas aceitam comentário é decidido **por pergunta** no pool (`questions.supports_comment`, M0014), não aqui.
   - Toggle único **"Comentários obrigatórios"** (`cycles.comments_required`, default: false): quando ligado, toda pergunta com `supports_comment = true` exige comentário; quando desligado, o comentário é opcional. Não há comentário final na V1.
