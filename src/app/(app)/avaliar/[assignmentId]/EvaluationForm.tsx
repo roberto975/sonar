@@ -298,6 +298,7 @@ export default function EvaluationForm({
               </p>
               <Likert
                 value={answer?.score ?? null}
+                labels={assignment.scaleLabels ?? undefined}
                 onChange={(score) =>
                   dispatch({ type: "score", questionId: question.id, score })
                 }
