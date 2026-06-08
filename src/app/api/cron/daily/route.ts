@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 
 import { withTenant } from "@/db";
 import { runDailyShuffle } from "@/lib/anonymity/shuffle";
+import { dispatchCycleReminders } from "@/lib/cycles/dispatch-reminders";
 import { type CompanyContext } from "@/lib/auth/context";
 
 /**
@@ -44,7 +45,21 @@ export async function GET(request: Request): Promise<Response> {
       return result;
     });
 
-    return Response.json({ ok: true, shuffle });
+    // Reminders run AFTER the shuffle/lifecycle transaction commits: they
+    // send e-mail (external IO must not hold a DB transaction open) and act on
+    // cycles the lifecycle step may have just activated. Internally robust
+    // (per-cycle try/catch + Promise.allSettled), and wrapped here so a
+    // reminder failure never masks a successful shuffle/lifecycle run. Logs
+    // counts only (§7).
+    let reminders;
+    try {
+      reminders = await dispatchCycleReminders(CRON_CONTEXT);
+    } catch (err) {
+      console.error("[cron] reminder dispatch failed:", err);
+      reminders = { cyclesReminded: 0, sent: 0, failed: 0 };
+    }
+
+    return Response.json({ ok: true, shuffle, reminders });
   } catch {
     // No detail leaked; the failure is observable via the 500 + platform logs.
     return new Response("cron run failed", { status: 500 });

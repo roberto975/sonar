@@ -8,3 +8,7 @@ export {
   buildCycleInvitation,
   type CycleInvitationParams,
 } from "./templates/cycle-invitation";
+export {
+  buildCycleReminder,
+  type CycleReminderParams,
+} from "./templates/cycle-reminder";
