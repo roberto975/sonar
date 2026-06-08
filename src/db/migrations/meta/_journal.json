@@ -183,6 +183,13 @@
       "when": 1780925795093,
       "tag": "0025_lethal_stick",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1780927820434,
+      "tag": "0026_youthful_red_skull",
+      "breakpoints": true
     }
   ]
 }

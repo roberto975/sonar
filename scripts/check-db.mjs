@@ -1193,6 +1193,183 @@ try {
     }
   }
 
+  // 3j. M0026 structural + behavioral — cycles.scale_id + frozen
+  //     scale_name/scale_labels, the BEFORE-UPDATE freeze trigger
+  //     (freeze_cycle_scale_on_activate), and the CHECK
+  //     cycles_scale_frozen_when_active. Behavioral (super_admin txn,
+  //     ROLLBACK): activating a draft WITH a scale freezes the labels;
+  //     activating WITHOUT a scale is rejected.
+  {
+    const client = await pool.connect();
+    try {
+      // ---------- 3 new columns, all nullable (null while draft) ----------
+      const cols = await client.query(
+        `SELECT column_name, data_type, is_nullable
+           FROM information_schema.columns
+          WHERE table_schema='public' AND table_name='cycles'
+            AND column_name IN ('scale_id','scale_name','scale_labels')`,
+      );
+      if (cols.rows.length !== 3) {
+        throw new Error(
+          `M0026: expected 3 new cycles columns, got ${cols.rows.length}: ${JSON.stringify(cols.rows.map((r) => r.column_name))}`,
+        );
+      }
+      const labelsCol = cols.rows.find((r) => r.column_name === "scale_labels");
+      if (labelsCol.data_type !== "ARRAY") {
+        throw new Error(
+          `M0026: cycles.scale_labels data_type=${labelsCol.data_type} (expected ARRAY)`,
+        );
+      }
+      for (const r of cols.rows) {
+        if (r.is_nullable !== "YES") {
+          throw new Error(
+            `M0026: cycles.${r.column_name} is_nullable=${r.is_nullable} (expected YES — frozen at activation, null while draft)`,
+          );
+        }
+      }
+
+      // ---------- FK + CHECK ----------
+      const fk = await client.query(
+        `SELECT 1 FROM information_schema.table_constraints
+          WHERE table_schema='public'
+            AND constraint_name='cycles_scale_id_scales_id_fk'`,
+      );
+      if (fk.rows.length !== 1) {
+        throw new Error("M0026: FK cycles_scale_id_scales_id_fk missing");
+      }
+      const chk = await client.query(
+        `SELECT 1 FROM information_schema.table_constraints
+          WHERE table_schema='public' AND constraint_type='CHECK'
+            AND constraint_name='cycles_scale_frozen_when_active'`,
+      );
+      if (chk.rows.length !== 1) {
+        throw new Error("M0026: CHECK cycles_scale_frozen_when_active missing");
+      }
+
+      // ---------- freeze function (INVOKER) + trigger ----------
+      const fn = await client.query(
+        `SELECT prosecdef FROM pg_proc p
+            JOIN pg_namespace n ON n.oid=p.pronamespace
+           WHERE n.nspname='public' AND proname='freeze_cycle_scale_on_activate'`,
+      );
+      if (fn.rows.length !== 1) {
+        throw new Error("M0026: function freeze_cycle_scale_on_activate missing");
+      }
+      if (fn.rows[0].prosecdef !== false) {
+        throw new Error(
+          `M0026: freeze_cycle_scale_on_activate prosecdef=${fn.rows[0].prosecdef} (expected false / INVOKER)`,
+        );
+      }
+      const trg = await client.query(
+        `SELECT 1 FROM information_schema.triggers
+          WHERE trigger_schema='public'
+            AND trigger_name='trg_cycles_02b_freeze_scale'`,
+      );
+      if (trg.rows.length < 1) {
+        throw new Error("M0026: trigger trg_cycles_02b_freeze_scale missing");
+      }
+
+      // ---------- "4 doors" invariant still intact ----------
+      const def = await client.query(
+        `SELECT count(*)::int AS n FROM pg_proc p
+            JOIN pg_namespace n ON n.oid=p.pronamespace
+           WHERE n.nspname='public' AND p.prosecdef=true`,
+      );
+      if (def.rows[0].n !== 4) {
+        throw new Error(
+          `M0026: SECURITY DEFINER count=${def.rows[0].n} (expected 4 — CLAUDE.md §7)`,
+        );
+      }
+
+      // ---------- behavioral (super_admin txn, ROLLBACK) ----------
+      await client.query("BEGIN");
+      try {
+        await client.query(
+          "SELECT set_config('app.current_user_role', 'super_admin', true)",
+        );
+        const co = await client.query(
+          `SELECT c.id AS company_id, s.id AS scale_id
+             FROM companies c
+             JOIN scales s ON s.company_id=c.id
+               AND s.name='Concordância' AND s.is_system=true
+            LIMIT 1`,
+        );
+        if (co.rows.length === 1) {
+          const { company_id, scale_id } = co.rows[0];
+
+          // Activate a draft WITH a scale → labels freeze on the cycle row.
+          const ins = await client.query(
+            `INSERT INTO cycles (company_id, name, status,
+                evaluation_period_start, evaluation_period_end,
+                response_window_start, response_window_end, scale_id)
+             VALUES ($1, 'M0026 freeze test', 'draft',
+                now() - interval '20 days', now() - interval '10 days',
+                now() - interval '5 days',  now() + interval '5 days', $2)
+             RETURNING id`,
+            [company_id, scale_id],
+          );
+          const cycleId = ins.rows[0].id;
+          await client.query(`UPDATE cycles SET status='active' WHERE id=$1`, [
+            cycleId,
+          ]);
+          const frozen = await client.query(
+            `SELECT scale_name, cardinality(scale_labels) AS n
+               FROM cycles WHERE id=$1`,
+            [cycleId],
+          );
+          if (
+            frozen.rows[0].scale_name !== "Concordância" ||
+            frozen.rows[0].n !== 5
+          ) {
+            throw new Error(
+              `M0026: freeze failed — scale_name=${frozen.rows[0].scale_name}, labels=${frozen.rows[0].n} (expected Concordância / 5)`,
+            );
+          }
+
+          // Activating a draft WITHOUT a scale is rejected by the trigger.
+          const ins2 = await client.query(
+            `INSERT INTO cycles (company_id, name, status,
+                evaluation_period_start, evaluation_period_end,
+                response_window_start, response_window_end)
+             VALUES ($1, 'M0026 no-scale test', 'draft',
+                now() - interval '20 days', now() - interval '10 days',
+                now() - interval '5 days',  now() + interval '5 days')
+             RETURNING id`,
+            [company_id],
+          );
+          await client.query("SAVEPOINT m26_noscale");
+          let noScaleRejected = false;
+          try {
+            await client.query(
+              `UPDATE cycles SET status='active' WHERE id=$1`,
+              [ins2.rows[0].id],
+            );
+          } catch {
+            noScaleRejected = true;
+            await client.query("ROLLBACK TO SAVEPOINT m26_noscale");
+          }
+          if (!noScaleRejected) {
+            throw new Error(
+              "M0026: activating a cycle with scale_id=NULL was NOT rejected",
+            );
+          }
+
+          console.log(
+            'M0026 structural OK: cycles.scale_id + frozen scale_name/scale_labels, FK + CHECK cycles_scale_frozen_when_active, freeze trigger (INVOKER); "4 doors" intact; behavioral: draft→active froze Concordância (5 labels), activation without a scale rejected',
+          );
+        } else {
+          console.log(
+            'M0026 structural OK: columns + FK + CHECK + freeze trigger present; "4 doors" intact (behavioral skipped — no company fixture)',
+          );
+        }
+      } finally {
+        await client.query("ROLLBACK");
+      }
+    } finally {
+      client.release();
+    }
+  }
+
   // 4. RLS isolation — seed + walkthrough across roles, ROLLBACK at end.
   //
   // The raw `client.query(...)` calls here are equivalent to what
@@ -2366,11 +2543,12 @@ try {
       // Direct test cycle — far future, will be activated/closed manually.
       await client.query(
         `INSERT INTO cycles (
-           id, company_id, name,
+           id, company_id, name, scale_id,
            evaluation_period_start, evaluation_period_end,
            response_window_start, response_window_end
          ) VALUES (
            $1, $2, 'M0015 direct',
+           (SELECT id FROM scales WHERE company_id = $2 AND name = 'Concordância' AND is_system = true),
            now() + interval '60 days', now() + interval '90 days',
            now() + interval '91 days', now() + interval '120 days'
          )`,
@@ -2381,11 +2559,12 @@ try {
       // cycle_run_daily picks it up.
       await client.query(
         `INSERT INTO cycles (
-           id, company_id, name,
+           id, company_id, name, scale_id,
            evaluation_period_start, evaluation_period_end,
            response_window_start, response_window_end
          ) VALUES (
            $1, $2, 'M0015 cron-activate',
+           (SELECT id FROM scales WHERE company_id = $2 AND name = 'Concordância' AND is_system = true),
            now() - interval '90 days', now() - interval '30 days',
            now() - interval '29 days', now() + interval '30 days'
          )`,
@@ -2398,10 +2577,14 @@ try {
       await client.query(
         `INSERT INTO cycles (
            id, company_id, name, status, activated_at,
+           scale_id, scale_name, scale_labels,
            evaluation_period_start, evaluation_period_end,
            response_window_start, response_window_end
          ) VALUES (
            $1, $2, 'M0015 cron-close', 'active', now() - interval '20 days',
+           (SELECT id FROM scales WHERE company_id = $2 AND name = 'Concordância' AND is_system = true),
+           'Concordância',
+           (SELECT labels FROM scales WHERE company_id = $2 AND name = 'Concordância' AND is_system = true),
            now() - interval '120 days', now() - interval '60 days',
            now() - interval '59 days', now() - interval '10 days'
          )`,
@@ -2412,11 +2595,12 @@ try {
       // then deleted by super_admin to test cascade with the bypass.
       await client.query(
         `INSERT INTO cycles (
-           id, company_id, name,
+           id, company_id, name, scale_id,
            evaluation_period_start, evaluation_period_end,
            response_window_start, response_window_end
          ) VALUES (
            $1, $2, 'M0015 cascade',
+           (SELECT id FROM scales WHERE company_id = $2 AND name = 'Concordância' AND is_system = true),
            now() + interval '60 days', now() + interval '90 days',
            now() + interval '91 days', now() + interval '120 days'
          )`,
@@ -2840,11 +3024,12 @@ try {
 
       await client.query(
         `INSERT INTO cycles (
-           id, company_id, name,
+           id, company_id, name, scale_id,
            evaluation_period_start, evaluation_period_end,
            response_window_start, response_window_end
          ) VALUES (
            $1, $2, 'M0016 draft',
+           (SELECT id FROM scales WHERE company_id = $2 AND name = 'Concordância' AND is_system = true),
            now() + interval '60 days', now() + interval '90 days',
            now() + interval '91 days', now() + interval '120 days'
          )`,
@@ -2854,11 +3039,12 @@ try {
       // has_self_assessment=false cycle (tests 6 + 18).
       await client.query(
         `INSERT INTO cycles (
-           id, company_id, name, has_self_assessment,
+           id, company_id, name, has_self_assessment, scale_id,
            evaluation_period_start, evaluation_period_end,
            response_window_start, response_window_end
          ) VALUES (
            $1, $2, 'M0016 no-self', false,
+           (SELECT id FROM scales WHERE company_id = $2 AND name = 'Concordância' AND is_system = true),
            now() + interval '60 days', now() + interval '90 days',
            now() + interval '91 days', now() + interval '120 days'
          )`,
@@ -2869,11 +3055,12 @@ try {
       // (tests 17, 19, 20).
       await client.query(
         `INSERT INTO cycles (
-           id, company_id, name,
+           id, company_id, name, scale_id,
            evaluation_period_start, evaluation_period_end,
            response_window_start, response_window_end
          ) VALUES (
            $1, $2, 'M0016 for-trigger',
+           (SELECT id FROM scales WHERE company_id = $2 AND name = 'Concordância' AND is_system = true),
            now() + interval '60 days', now() + interval '90 days',
            now() + interval '91 days', now() + interval '120 days'
          )`,
@@ -3458,11 +3645,12 @@ try {
       const M17_CYCLE_ACTIVE = "44444444-aaaa-4444-8444-000000000002";
       await client.query(
         `INSERT INTO cycles (
-           id, company_id, name,
+           id, company_id, name, scale_id,
            evaluation_period_start, evaluation_period_end,
            response_window_start, response_window_end
          ) VALUES (
            $1, $2, 'M0017 active',
+           (SELECT id FROM scales WHERE company_id = $2 AND name = 'Concordância' AND is_system = true),
            now() + interval '60 days', now() + interval '90 days',
            now() + interval '91 days', now() + interval '120 days'
          )`,
