@@ -190,6 +190,13 @@
       "when": 1780927820434,
       "tag": "0026_youthful_red_skull",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1780942401103,
+      "tag": "0027_nasty_ultron",
+      "breakpoints": true
     }
   ]
 }

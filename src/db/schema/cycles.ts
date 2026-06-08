@@ -163,6 +163,15 @@ export const cycles = pgTable(
     activatedAt: timestamp("activated_at", { withTimezone: true }),
     closedAt: timestamp("closed_at", { withTimezone: true }),
 
+    // Reminder throttle (M0027). NULL until the daily cron first emails this
+    // cycle's pending evaluators; then set to now() each time it reminds. The
+    // cron reminds when COALESCE(last_reminded_at, activated_at) is older than
+    // the cadence (3 days), so the first nudge lands ~3 days after activation
+    // without seeding this at activation time. Written by the super_admin cron
+    // only (src/lib/cycles/dispatch-reminders.ts) — a plain non-status UPDATE,
+    // so it fires no cycles status trigger.
+    lastRemindedAt: timestamp("last_reminded_at", { withTimezone: true }),
+
     // Wizard scratch space (M0020). While status='draft', the admin
     // wizard incrementally writes evaluatees / participating
     // categories / template-per-evaluatee / respondents-per-evaluatee

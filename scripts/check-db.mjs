@@ -1370,6 +1370,35 @@ try {
     }
   }
 
+  // 3k. M0027 structural — cycles.last_reminded_at (reminder cron throttle).
+  {
+    const client = await pool.connect();
+    try {
+      const col = await client.query(
+        `SELECT data_type, is_nullable
+           FROM information_schema.columns
+          WHERE table_schema='public' AND table_name='cycles'
+            AND column_name='last_reminded_at'`,
+      );
+      if (col.rows.length !== 1) {
+        throw new Error("M0027: cycles.last_reminded_at column missing");
+      }
+      if (
+        !/timestamp/.test(String(col.rows[0].data_type)) ||
+        col.rows[0].is_nullable !== "YES"
+      ) {
+        throw new Error(
+          `M0027: cycles.last_reminded_at shape wrong: ${JSON.stringify(col.rows[0])}`,
+        );
+      }
+      console.log(
+        "M0027 structural OK: cycles.last_reminded_at (timestamptz, nullable) — reminder cron throttle",
+      );
+    } finally {
+      client.release();
+    }
+  }
+
   // 4. RLS isolation — seed + walkthrough across roles, ROLLBACK at end.
   //
   // The raw `client.query(...)` calls here are equivalent to what
