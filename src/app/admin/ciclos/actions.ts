@@ -244,6 +244,27 @@ export async function createCycleDraft(): Promise<ActionResult> {
   }
 
   const dates = initialCycleDates();
+
+  // Seed the draft with the company's default scale (system "Concordância")
+  // so every cycle starts with one: the wizard Tela 1 pre-selects this same
+  // scale, and the activation freeze (M0026) + the daily cron never face a
+  // scale-less draft — which would abort the whole all-or-nothing cron run.
+  // The admin can switch it in Tela 1. (If the seed is somehow missing the
+  // lookup returns nothing and Tela 1 still sets a scale before activation.)
+  const defaultScale = await withTenant(ctx, (tx) =>
+    tx
+      .select({ id: scales.id })
+      .from(scales)
+      .where(
+        and(
+          eq(scales.companyId, companyId),
+          eq(scales.name, "Concordância"),
+          eq(scales.isSystem, true),
+        ),
+      )
+      .limit(1),
+  );
+
   let createdId: string | undefined;
   try {
     const inserted = await withTenant(ctx, (tx) =>
@@ -254,6 +275,7 @@ export async function createCycleDraft(): Promise<ActionResult> {
           name: "Novo ciclo",
           description: null,
           status: "draft",
+          scaleId: defaultScale[0]?.id ?? null,
           evaluationPeriodStart: dates.evaluationPeriodStart,
           evaluationPeriodEnd: dates.evaluationPeriodEnd,
           responseWindowStart: dates.responseWindowStart,
