@@ -235,6 +235,14 @@ export async function toggleScaleActive(formData: FormData): Promise<void> {
     redirect(`${LIST_PATH}?error=unknown`);
   }
 
+  // Invalidate the list's cached render BEFORE redirecting. The toggle only
+  // changes the query string (?deactivated ↔ ?reactivated), not the
+  // pathname, so without this the client Router Cache serves the stale
+  // pre-toggle table — the flash says "reativada" while the row still reads
+  // Arquivada until the cache happens to expire. create/update already
+  // revalidate; the toggle must too.
+  revalidatePath(LIST_PATH);
+
   const flag = isActive ? "deactivated" : "reactivated";
   redirect(`${LIST_PATH}?${flag}=true`);
 }
