@@ -396,14 +396,18 @@ export async function toggleMemberActive(
     }
   }
 
-  // Outside the try: redirect throws NEXT_REDIRECT and must not be
-  // caught. No revalidatePath — see createMember.
+  // Outside the try: redirect throws NEXT_REDIRECT and must not be caught.
   if (outcome === "max_users") {
     redirect(`/admin/colaboradores?error=max_users`);
   }
   if (outcome === "unknown") {
     redirect(`/admin/colaboradores?error=unknown`);
   }
+  // Invalidate the list's cached render before the success redirect: the
+  // toggle only changes the query string (?toggled=true), not the pathname,
+  // so without this the client Router Cache serves the stale pre-toggle row
+  // (the active/inactive state lags until the cache expires).
+  revalidatePath(LIST_PATH);
   redirect(`/admin/colaboradores?toggled=true`);
 }
 
