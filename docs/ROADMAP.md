@@ -11,10 +11,10 @@
 | Data | Marco | Status |
 |---|---|---|
 | 12/05/2026 | Início do desenvolvimento, documentação inicial completa | ✅ |
-| 18/05/2026 | Fim Sprint 0 — Fundação (Next.js + Auth + Schema) | ⬜ |
-| 25/05/2026 | Fim Sprint 1 — Cadastros e admin core | ⬜ |
-| 01/06/2026 | Fim Sprint 2 — Wizard de criação de ciclo | ⬜ |
-| 08/06/2026 | Fim Sprint 3 — Resposta anônima e submissão | ⬜ |
+| 18/05/2026 | Fim Sprint 0 — Fundação (Next.js + Auth + Schema) | ✅ |
+| 25/05/2026 | Fim Sprint 1 — Cadastros e admin core | ✅ |
+| 01/06/2026 | Fim Sprint 2 — Wizard de criação de ciclo | ✅ |
+| 08/06/2026 | Fim Sprint 3 — Resposta anônima e submissão | ✅ |
 | 14/06/2026 | Fim Sprint 4 — Relatórios e polimento | ⬜ |
 | **15/06/2026** | **Início dos testes internos com 5-10 pessoas** | 🎯 |
 | 22/06/2026 | Fim dos testes internos, ajustes finais | ⬜ |
@@ -104,29 +104,29 @@ Admin consegue criar um ciclo completo, atribuir avaliadores e disparar e-mails.
 **Coração do sistema.** Avaliador consegue responder pesquisa, submissão é tecnicamente anônima.
 
 ### Entregas
-- [ ] Dashboard do avaliador:
-  - [ ] Listagem de assignments pendentes
-  - [ ] Listagem de assignments concluídos
-  - [ ] Card de "Meu relatório" (placeholder por enquanto)
-- [ ] Tela `/avaliar/[assignment_id]`:
-  - [ ] Carrega perguntas do template correspondente
-  - [ ] Componente Likert 1-5 (do design system)
-  - [ ] Campo de comentário opcional/obrigatório conforme config do ciclo
-  - [ ] Ícone de orientação ao lado do campo de comentário com modal de boas práticas + botão "Copiar prompt de normalização"
-  - [ ] Quando comentários são obrigatórios: banner de alerta no topo linkando pra `docs/COMMENTS_RISK.md`
-- [ ] Endpoint de submissão (`POST /api/responses`):
-  - [ ] Validação de sessão **sem logar identidade**
-  - [ ] Inserção em `pending_submissions` (buffer)
-  - [ ] Marcar `assignment` como concluído
-  - [ ] **Logger filtrando dados sensíveis** (ver `CLAUDE.md` §7)
-- [ ] **Worker de shuffle**:
-  - [ ] Roda 1x/dia (Vercel Cron)
-  - [ ] Pega tudo de `pending_submissions`
-  - [ ] Embaralha aleatoriamente
-  - [ ] Grava em `responses` com UUID v4
-  - [ ] Limpa o buffer
-  - [ ] **Testes automatizados** verificando que o vínculo não pode ser reconstruído
-- [ ] Cron de lembretes (envia e-mail pra pendentes a cada X dias)
+- [x] Dashboard do avaliador:
+  - [x] Listagem de assignments pendentes
+  - [x] Listagem de assignments concluídos
+  - [x] Card de "Meu relatório" (placeholder por enquanto)
+- [x] Tela `/avaliar/[assignment_id]`:
+  - [x] Carrega perguntas do template correspondente
+  - [x] Componente Likert 1-5 (do design system) — rótulos vêm da escala do ciclo (M0025/M0026)
+  - [x] Campo de comentário opcional/obrigatório conforme config do ciclo
+  - [x] Ícone de orientação ao lado do campo de comentário com modal de boas práticas + botão "Copiar prompt de normalização"
+  - [x] Quando comentários são obrigatórios: banner de alerta no topo linkando pra `docs/COMMENTS_RISK.md`
+- [x] Endpoint de submissão (server action `submitResponses`, não `POST /api/responses`):
+  - [x] Validação de sessão **sem logar identidade**
+  - [x] Inserção em `pending_submissions` (buffer)
+  - [x] Marcar `assignment` como concluído
+  - [x] **Logger filtrando dados sensíveis** (ver `CLAUDE.md` §7)
+- [x] **Worker de shuffle**:
+  - [x] Roda 1x/dia (Vercel Cron)
+  - [x] Pega tudo de `pending_submissions`
+  - [x] Embaralha aleatoriamente
+  - [x] Grava em `responses` com UUID v4
+  - [x] Limpa o buffer
+  - [x] **Testes automatizados** verificando que o vínculo não pode ser reconstruído
+- [x] Cron de lembretes (envia e-mail pra pendentes a cada X dias) — cadência 3 dias (M0027)
 
 ### Riscos
 - **Esta é a sprint mais crítica.** Bugs aqui = vazamento de identidade. Vai ter testes extras.
