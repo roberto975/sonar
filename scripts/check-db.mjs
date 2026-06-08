@@ -917,6 +917,282 @@ try {
     }
   }
 
+  // 3i. M0025 structural — scales catalog: function-based 5-label CHECK,
+  //     view-only system locks, RLS forced with EXACTLY 2 policies (no
+  //     member policy, by design — members read the frozen cycles.scale_labels
+  //     from M0026, never this live table), seed trigger + backfill. A
+  //     behavioral mini-suite (super_admin txn, ROLLBACK) proves the CHECK
+  //     and the system locks are structural, not decorative.
+  {
+    const client = await pool.connect();
+    try {
+      // ---------- table + labels column is an array ----------
+      const labelsCol = await client.query(
+        `SELECT data_type FROM information_schema.columns
+          WHERE table_schema='public' AND table_name='scales'
+            AND column_name='labels'`,
+      );
+      if (labelsCol.rows.length !== 1 || labelsCol.rows[0].data_type !== "ARRAY") {
+        throw new Error(
+          `M0025: scales.labels missing or not ARRAY: ${JSON.stringify(labelsCol.rows)}`,
+        );
+      }
+
+      // ---------- constraints (incl. the function-based labels CHECK) ----------
+      const expectedConstraints = [
+        "scales_company_id_name_unique",
+        "scales_name_not_empty",
+        "scales_system_always_active",
+        "scales_labels_valid",
+      ];
+      const constraints = await client.query(
+        `SELECT constraint_name FROM information_schema.table_constraints
+          WHERE table_schema='public' AND constraint_name = ANY($1)`,
+        [expectedConstraints],
+      );
+      const foundConstraints = new Set(
+        constraints.rows.map((r) => r.constraint_name),
+      );
+      for (const c of expectedConstraints) {
+        if (!foundConstraints.has(c)) {
+          throw new Error(`M0025: constraint '${c}' missing`);
+        }
+      }
+
+      // ---------- index ----------
+      const idx = await client.query(
+        `SELECT 1 FROM pg_indexes
+          WHERE schemaname='public' AND indexname='scales_company_id_idx'`,
+      );
+      if (idx.rows.length !== 1) {
+        throw new Error("M0025: scales_company_id_idx index missing");
+      }
+
+      // ---------- triggers ----------
+      const expectedTriggers = [
+        "scales_set_updated_at",
+        "scales_prevent_system_delete",
+        "companies_seed_scales",
+      ];
+      const triggers = await client.query(
+        `SELECT DISTINCT trigger_name FROM information_schema.triggers
+          WHERE trigger_schema='public' AND trigger_name = ANY($1)`,
+        [expectedTriggers],
+      );
+      if (triggers.rows.length !== expectedTriggers.length) {
+        const found = new Set(triggers.rows.map((r) => r.trigger_name));
+        throw new Error(
+          `M0025: triggers missing: ${JSON.stringify(expectedTriggers.filter((t) => !found.has(t)))}`,
+        );
+      }
+
+      // ---------- 4 new functions, all SECURITY INVOKER ----------
+      const expectedFunctions = [
+        "scale_labels_valid",
+        "prevent_system_scale_delete",
+        "seed_default_scales",
+        "seed_scales_for_company",
+      ];
+      const functions = await client.query(
+        `SELECT proname, prosecdef FROM pg_proc p
+            JOIN pg_namespace n ON n.oid = p.pronamespace
+           WHERE n.nspname='public' AND proname = ANY($1)`,
+        [expectedFunctions],
+      );
+      if (functions.rows.length !== expectedFunctions.length) {
+        const found = new Set(functions.rows.map((r) => r.proname));
+        throw new Error(
+          `M0025: functions missing: ${JSON.stringify(expectedFunctions.filter((f) => !found.has(f)))}`,
+        );
+      }
+      for (const f of functions.rows) {
+        if (f.prosecdef !== false) {
+          throw new Error(
+            `M0025: function '${f.proname}' prosecdef=${f.prosecdef} (expected false / SECURITY INVOKER — CLAUDE.md §7 "4 doors")`,
+          );
+        }
+      }
+
+      // ---------- "4 doors" invariant still intact ----------
+      const def = await client.query(
+        `SELECT count(*)::int AS n FROM pg_proc p
+            JOIN pg_namespace n ON n.oid = p.pronamespace
+           WHERE n.nspname='public' AND p.prosecdef=true`,
+      );
+      if (def.rows[0].n !== 4) {
+        throw new Error(
+          `M0025: SECURITY DEFINER count=${def.rows[0].n} (expected 4 — CLAUDE.md §7)`,
+        );
+      }
+
+      // ---------- RLS enabled + forced ----------
+      const rls = await client.query(
+        `SELECT relrowsecurity, relforcerowsecurity FROM pg_class
+          WHERE relname='scales' AND relnamespace='public'::regnamespace`,
+      );
+      if (
+        rls.rows.length !== 1 ||
+        rls.rows[0].relrowsecurity !== true ||
+        rls.rows[0].relforcerowsecurity !== true
+      ) {
+        throw new Error("M0025: scales RLS not enabled+forced");
+      }
+
+      // ---------- exactly 2 policies (no member policy by design) ----------
+      const pols = await client.query(
+        `SELECT policyname FROM pg_policies
+          WHERE schemaname='public' AND tablename='scales'`,
+      );
+      if (pols.rows.length !== 2) {
+        throw new Error(
+          `M0025: expected 2 policies on scales (super_admin + admin, NO member), got ${pols.rows.length}: ${JSON.stringify(pols.rows.map((r) => r.policyname))}`,
+        );
+      }
+
+      // ---------- backfill + behavioral (super_admin txn, ROLLBACK) ----------
+      await client.query("BEGIN");
+      try {
+        await client.query(
+          "SELECT set_config('app.current_user_role', 'super_admin', true)",
+        );
+
+        // Backfill: every company has exactly 3 system scales, 5 labels each.
+        const backfill = await client.query(
+          `SELECT c.id::text AS company_id,
+                  COUNT(s.id) FILTER (WHERE s.is_system)::int AS sys,
+                  ARRAY_AGG(s.name ORDER BY s.name)
+                    FILTER (WHERE s.is_system) AS names,
+                  bool_and(cardinality(s.labels) = 5)
+                    FILTER (WHERE s.is_system) AS all_five
+             FROM companies c
+             LEFT JOIN scales s ON s.company_id = c.id
+            GROUP BY c.id`,
+        );
+        const EXPECTED_NAMES = ["Concordância", "Frequência", "Satisfação"];
+        for (const row of backfill.rows) {
+          if (row.sys !== 3) {
+            throw new Error(
+              `M0025 backfill: company ${row.company_id} has ${row.sys} system scales (expected 3)`,
+            );
+          }
+          const names = [...(row.names ?? [])];
+          if (
+            names.length !== 3 ||
+            !EXPECTED_NAMES.every((n) => names.includes(n))
+          ) {
+            throw new Error(
+              `M0025 backfill: company ${row.company_id} system scale names=${JSON.stringify(row.names)} (expected ${JSON.stringify(EXPECTED_NAMES)})`,
+            );
+          }
+          if (row.all_five !== true) {
+            throw new Error(
+              `M0025 backfill: company ${row.company_id} has a system scale without exactly 5 labels`,
+            );
+          }
+        }
+
+        // Behavioral: a real company exercises the CHECK + the system locks.
+        const anyCompany = await client.query(
+          "SELECT id FROM companies LIMIT 1",
+        );
+        if (anyCompany.rows.length === 1) {
+          const cid = anyCompany.rows[0].id;
+
+          // 5-label CHECK: a 4-label custom is rejected.
+          await client.query("SAVEPOINT m25_a");
+          let fourRejected = false;
+          try {
+            await client.query(
+              `INSERT INTO scales (company_id, name, labels)
+               VALUES ($1, 'Bad4', ARRAY['a','b','c','d'])`,
+              [cid],
+            );
+          } catch {
+            fourRejected = true;
+            await client.query("ROLLBACK TO SAVEPOINT m25_a");
+          }
+          if (!fourRejected) {
+            throw new Error(
+              "M0025: 4-label scale was NOT rejected by scales_labels_valid",
+            );
+          }
+
+          // blank-element CHECK: a 5-label with a blank element is rejected.
+          await client.query("SAVEPOINT m25_b");
+          let blankRejected = false;
+          try {
+            await client.query(
+              `INSERT INTO scales (company_id, name, labels)
+               VALUES ($1, 'Bad5', ARRAY['a','b','   ','d','e'])`,
+              [cid],
+            );
+          } catch {
+            blankRejected = true;
+            await client.query("ROLLBACK TO SAVEPOINT m25_b");
+          }
+          if (!blankRejected) {
+            throw new Error(
+              "M0025: 5-label scale with a blank element was NOT rejected",
+            );
+          }
+
+          // A valid 5-label custom is accepted.
+          await client.query(
+            `INSERT INTO scales (company_id, name, labels)
+             VALUES ($1, 'Custom5', ARRAY['a','b','c','d','e'])`,
+            [cid],
+          );
+
+          // System soft-delete lock: UPDATE is_active=false rejected.
+          await client.query("SAVEPOINT m25_c");
+          let softRejected = false;
+          try {
+            const r = await client.query(
+              `UPDATE scales SET is_active=false
+                WHERE company_id=$1 AND is_system=true`,
+              [cid],
+            );
+            if (r.rowCount === 0) softRejected = true;
+          } catch {
+            softRejected = true;
+            await client.query("ROLLBACK TO SAVEPOINT m25_c");
+          }
+          if (!softRejected) {
+            throw new Error(
+              "M0025: soft-deleting a system scale was NOT rejected (CHECK scales_system_always_active)",
+            );
+          }
+
+          // System hard-delete lock: DELETE rejected by trigger.
+          await client.query("SAVEPOINT m25_d");
+          let hardRejected = false;
+          try {
+            await client.query(
+              `DELETE FROM scales WHERE company_id=$1 AND is_system=true`,
+              [cid],
+            );
+          } catch {
+            hardRejected = true;
+            await client.query("ROLLBACK TO SAVEPOINT m25_d");
+          }
+          if (!hardRejected) {
+            throw new Error(
+              "M0025: hard-deleting a system scale was NOT rejected (BEFORE DELETE trigger)",
+            );
+          }
+        }
+
+        console.log(
+          `M0025 structural OK: scales catalog, ${expectedConstraints.length} constraints (incl. function-based scales_labels_valid), ${expectedTriggers.length} triggers, ${expectedFunctions.length} SECURITY INVOKER functions, RLS forced, 2 policies (no member by design); "4 doors" invariant intact; backfill = ${backfill.rows.length} companies × 3 system scales (5 labels each); CHECK + system locks behaviorally rejected`,
+        );
+      } finally {
+        await client.query("ROLLBACK");
+      }
+    } finally {
+      client.release();
+    }
+  }
+
   // 4. RLS isolation — seed + walkthrough across roles, ROLLBACK at end.
   //
   // The raw `client.query(...)` calls here are equivalent to what
@@ -3583,15 +3859,16 @@ try {
     //       cycle_assignments    → SELECT, INSERT, UPDATE, DELETE (4, M0016)
     //       pending_submissions  → SELECT, INSERT, UPDATE, DELETE (4, M0017)
     //       responses            → SELECT, INSERT, UPDATE, DELETE (4, M0017)
+    //       scales               → SELECT, INSERT, UPDATE, DELETE (4, M0025)
     //       (M0019 dropped template_questions + cycle_snapshot_template_questions → -8)
-    //                                                       total 75
+    //                                                       total 79
     const grants = await pool.query(
       `SELECT table_name, privilege_type
        FROM information_schema.table_privileges
        WHERE grantee = 'sonar_app' AND table_schema = 'public'
        ORDER BY table_name, privilege_type`,
     );
-    const EXPECTED_GRANT_COUNT = 75;
+    const EXPECTED_GRANT_COUNT = 79;
     if (grants.rows.length !== EXPECTED_GRANT_COUNT) {
       throw new Error(
         `expected ${EXPECTED_GRANT_COUNT} grants for sonar_app on public.*, got ${grants.rows.length}: ${JSON.stringify(grants.rows)}`,
@@ -3601,7 +3878,7 @@ try {
     console.log("post-migration role state OK:");
     console.log(`  - current_user: ${rolname}, rolbypassrls=${rolbypassrls}`);
     console.log(
-      `  - sonar_app grants on public: ${grants.rows.length} rows (4+4 base + 1+2 restrictive + 4×3 templates pool + 4×3 auth adapter + 4×2 M0014 + 4×5 M0015 + 4×1 M0016 + 4×2 M0017)`,
+      `  - sonar_app grants on public: ${grants.rows.length} rows (4+4 base + 1+2 restrictive + 4×3 templates pool + 4×3 auth adapter + 4×2 M0014 + 4×5 M0015 + 4×1 M0016 + 4×2 M0017 + 4×1 M0025)`,
     );
   }
 } catch (err) {

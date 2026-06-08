@@ -36,6 +36,7 @@ export * from "./users";
 export * from "./onboarding_tokens";
 export * from "./company_changes";
 export * from "./evaluator_role_categories";
+export * from "./scales";
 export * from "./sections";
 export * from "./questions";
 export * from "./templates";
