@@ -9,6 +9,7 @@ import {
   cycleAssignments,
   cycles,
   evaluatorRoleCategories,
+  scales,
   sections,
   templates,
   users,
@@ -323,6 +324,7 @@ export async function updateCycleStep1(
     responseWindowEnd: formData.get("responseWindowEnd"),
     commentsRequired: formData.get("commentsRequired"),
     hasSelfAssessment: formData.get("hasSelfAssessment"),
+    scaleId: formData.get("scaleId"),
   });
   if (!parsed.success) {
     return {
@@ -334,6 +336,31 @@ export async function updateCycleStep1(
 
   const loaded = await loadDraftForWrite(ctx, cycleId);
   if (!loaded) return { ok: false, error: "Rascunho não encontrado." };
+
+  // Re-validate the scale belongs to the cycle's company and is active. The
+  // form only offers in-tenant active scales, but the action is the source of
+  // truth (same referential re-check as Tela 2/4). RLS already hides
+  // cross-tenant scales, so an empty result means invalid.
+  const scaleOk = await withTenant(ctx, (tx) =>
+    tx
+      .select({ id: scales.id })
+      .from(scales)
+      .where(
+        and(
+          eq(scales.id, parsed.data.scaleId),
+          eq(scales.companyId, loaded.companyId),
+          eq(scales.isActive, true),
+        ),
+      )
+      .limit(1),
+  );
+  if (scaleOk.length === 0) {
+    return {
+      ok: false,
+      error: "Escala inválida.",
+      fieldErrors: { scaleId: "Selecione uma escala da empresa." },
+    };
+  }
 
   try {
     await withTenant(ctx, (tx) =>
@@ -348,6 +375,7 @@ export async function updateCycleStep1(
           responseWindowEnd: parsed.data.responseWindowEnd,
           commentsRequired: parsed.data.commentsRequired,
           hasSelfAssessment: parsed.data.hasSelfAssessment,
+          scaleId: parsed.data.scaleId,
           draftState: sql`jsonb_set(${cycles.draftState}, '{step}', '1'::jsonb, true)`,
           updatedAt: new Date(),
         })

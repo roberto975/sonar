@@ -917,6 +917,459 @@ try {
     }
   }
 
+  // 3i. M0025 structural — scales catalog: function-based 5-label CHECK,
+  //     view-only system locks, RLS forced with EXACTLY 2 policies (no
+  //     member policy, by design — members read the frozen cycles.scale_labels
+  //     from M0026, never this live table), seed trigger + backfill. A
+  //     behavioral mini-suite (super_admin txn, ROLLBACK) proves the CHECK
+  //     and the system locks are structural, not decorative.
+  {
+    const client = await pool.connect();
+    try {
+      // ---------- table + labels column is an array ----------
+      const labelsCol = await client.query(
+        `SELECT data_type FROM information_schema.columns
+          WHERE table_schema='public' AND table_name='scales'
+            AND column_name='labels'`,
+      );
+      if (labelsCol.rows.length !== 1 || labelsCol.rows[0].data_type !== "ARRAY") {
+        throw new Error(
+          `M0025: scales.labels missing or not ARRAY: ${JSON.stringify(labelsCol.rows)}`,
+        );
+      }
+
+      // ---------- constraints (incl. the function-based labels CHECK) ----------
+      const expectedConstraints = [
+        "scales_company_id_name_unique",
+        "scales_name_not_empty",
+        "scales_system_always_active",
+        "scales_labels_valid",
+      ];
+      const constraints = await client.query(
+        `SELECT constraint_name FROM information_schema.table_constraints
+          WHERE table_schema='public' AND constraint_name = ANY($1)`,
+        [expectedConstraints],
+      );
+      const foundConstraints = new Set(
+        constraints.rows.map((r) => r.constraint_name),
+      );
+      for (const c of expectedConstraints) {
+        if (!foundConstraints.has(c)) {
+          throw new Error(`M0025: constraint '${c}' missing`);
+        }
+      }
+
+      // ---------- index ----------
+      const idx = await client.query(
+        `SELECT 1 FROM pg_indexes
+          WHERE schemaname='public' AND indexname='scales_company_id_idx'`,
+      );
+      if (idx.rows.length !== 1) {
+        throw new Error("M0025: scales_company_id_idx index missing");
+      }
+
+      // ---------- triggers ----------
+      const expectedTriggers = [
+        "scales_set_updated_at",
+        "scales_prevent_system_delete",
+        "companies_seed_scales",
+      ];
+      const triggers = await client.query(
+        `SELECT DISTINCT trigger_name FROM information_schema.triggers
+          WHERE trigger_schema='public' AND trigger_name = ANY($1)`,
+        [expectedTriggers],
+      );
+      if (triggers.rows.length !== expectedTriggers.length) {
+        const found = new Set(triggers.rows.map((r) => r.trigger_name));
+        throw new Error(
+          `M0025: triggers missing: ${JSON.stringify(expectedTriggers.filter((t) => !found.has(t)))}`,
+        );
+      }
+
+      // ---------- 4 new functions, all SECURITY INVOKER ----------
+      const expectedFunctions = [
+        "scale_labels_valid",
+        "prevent_system_scale_delete",
+        "seed_default_scales",
+        "seed_scales_for_company",
+      ];
+      const functions = await client.query(
+        `SELECT proname, prosecdef FROM pg_proc p
+            JOIN pg_namespace n ON n.oid = p.pronamespace
+           WHERE n.nspname='public' AND proname = ANY($1)`,
+        [expectedFunctions],
+      );
+      if (functions.rows.length !== expectedFunctions.length) {
+        const found = new Set(functions.rows.map((r) => r.proname));
+        throw new Error(
+          `M0025: functions missing: ${JSON.stringify(expectedFunctions.filter((f) => !found.has(f)))}`,
+        );
+      }
+      for (const f of functions.rows) {
+        if (f.prosecdef !== false) {
+          throw new Error(
+            `M0025: function '${f.proname}' prosecdef=${f.prosecdef} (expected false / SECURITY INVOKER — CLAUDE.md §7 "4 doors")`,
+          );
+        }
+      }
+
+      // ---------- "4 doors" invariant still intact ----------
+      const def = await client.query(
+        `SELECT count(*)::int AS n FROM pg_proc p
+            JOIN pg_namespace n ON n.oid = p.pronamespace
+           WHERE n.nspname='public' AND p.prosecdef=true`,
+      );
+      if (def.rows[0].n !== 4) {
+        throw new Error(
+          `M0025: SECURITY DEFINER count=${def.rows[0].n} (expected 4 — CLAUDE.md §7)`,
+        );
+      }
+
+      // ---------- RLS enabled + forced ----------
+      const rls = await client.query(
+        `SELECT relrowsecurity, relforcerowsecurity FROM pg_class
+          WHERE relname='scales' AND relnamespace='public'::regnamespace`,
+      );
+      if (
+        rls.rows.length !== 1 ||
+        rls.rows[0].relrowsecurity !== true ||
+        rls.rows[0].relforcerowsecurity !== true
+      ) {
+        throw new Error("M0025: scales RLS not enabled+forced");
+      }
+
+      // ---------- exactly 2 policies (no member policy by design) ----------
+      const pols = await client.query(
+        `SELECT policyname FROM pg_policies
+          WHERE schemaname='public' AND tablename='scales'`,
+      );
+      if (pols.rows.length !== 2) {
+        throw new Error(
+          `M0025: expected 2 policies on scales (super_admin + admin, NO member), got ${pols.rows.length}: ${JSON.stringify(pols.rows.map((r) => r.policyname))}`,
+        );
+      }
+
+      // ---------- backfill + behavioral (super_admin txn, ROLLBACK) ----------
+      await client.query("BEGIN");
+      try {
+        await client.query(
+          "SELECT set_config('app.current_user_role', 'super_admin', true)",
+        );
+
+        // Backfill: every company has exactly 3 system scales, 5 labels each.
+        const backfill = await client.query(
+          `SELECT c.id::text AS company_id,
+                  COUNT(s.id) FILTER (WHERE s.is_system)::int AS sys,
+                  ARRAY_AGG(s.name ORDER BY s.name)
+                    FILTER (WHERE s.is_system) AS names,
+                  bool_and(cardinality(s.labels) = 5)
+                    FILTER (WHERE s.is_system) AS all_five
+             FROM companies c
+             LEFT JOIN scales s ON s.company_id = c.id
+            GROUP BY c.id`,
+        );
+        const EXPECTED_NAMES = ["Concordância", "Frequência", "Satisfação"];
+        for (const row of backfill.rows) {
+          if (row.sys !== 3) {
+            throw new Error(
+              `M0025 backfill: company ${row.company_id} has ${row.sys} system scales (expected 3)`,
+            );
+          }
+          const names = [...(row.names ?? [])];
+          if (
+            names.length !== 3 ||
+            !EXPECTED_NAMES.every((n) => names.includes(n))
+          ) {
+            throw new Error(
+              `M0025 backfill: company ${row.company_id} system scale names=${JSON.stringify(row.names)} (expected ${JSON.stringify(EXPECTED_NAMES)})`,
+            );
+          }
+          if (row.all_five !== true) {
+            throw new Error(
+              `M0025 backfill: company ${row.company_id} has a system scale without exactly 5 labels`,
+            );
+          }
+        }
+
+        // Behavioral: a real company exercises the CHECK + the system locks.
+        const anyCompany = await client.query(
+          "SELECT id FROM companies LIMIT 1",
+        );
+        if (anyCompany.rows.length === 1) {
+          const cid = anyCompany.rows[0].id;
+
+          // 5-label CHECK: a 4-label custom is rejected.
+          await client.query("SAVEPOINT m25_a");
+          let fourRejected = false;
+          try {
+            await client.query(
+              `INSERT INTO scales (company_id, name, labels)
+               VALUES ($1, 'Bad4', ARRAY['a','b','c','d'])`,
+              [cid],
+            );
+          } catch {
+            fourRejected = true;
+            await client.query("ROLLBACK TO SAVEPOINT m25_a");
+          }
+          if (!fourRejected) {
+            throw new Error(
+              "M0025: 4-label scale was NOT rejected by scales_labels_valid",
+            );
+          }
+
+          // blank-element CHECK: a 5-label with a blank element is rejected.
+          await client.query("SAVEPOINT m25_b");
+          let blankRejected = false;
+          try {
+            await client.query(
+              `INSERT INTO scales (company_id, name, labels)
+               VALUES ($1, 'Bad5', ARRAY['a','b','   ','d','e'])`,
+              [cid],
+            );
+          } catch {
+            blankRejected = true;
+            await client.query("ROLLBACK TO SAVEPOINT m25_b");
+          }
+          if (!blankRejected) {
+            throw new Error(
+              "M0025: 5-label scale with a blank element was NOT rejected",
+            );
+          }
+
+          // A valid 5-label custom is accepted.
+          await client.query(
+            `INSERT INTO scales (company_id, name, labels)
+             VALUES ($1, 'Custom5', ARRAY['a','b','c','d','e'])`,
+            [cid],
+          );
+
+          // System soft-delete lock: UPDATE is_active=false rejected.
+          await client.query("SAVEPOINT m25_c");
+          let softRejected = false;
+          try {
+            const r = await client.query(
+              `UPDATE scales SET is_active=false
+                WHERE company_id=$1 AND is_system=true`,
+              [cid],
+            );
+            if (r.rowCount === 0) softRejected = true;
+          } catch {
+            softRejected = true;
+            await client.query("ROLLBACK TO SAVEPOINT m25_c");
+          }
+          if (!softRejected) {
+            throw new Error(
+              "M0025: soft-deleting a system scale was NOT rejected (CHECK scales_system_always_active)",
+            );
+          }
+
+          // System hard-delete lock: DELETE rejected by trigger.
+          await client.query("SAVEPOINT m25_d");
+          let hardRejected = false;
+          try {
+            await client.query(
+              `DELETE FROM scales WHERE company_id=$1 AND is_system=true`,
+              [cid],
+            );
+          } catch {
+            hardRejected = true;
+            await client.query("ROLLBACK TO SAVEPOINT m25_d");
+          }
+          if (!hardRejected) {
+            throw new Error(
+              "M0025: hard-deleting a system scale was NOT rejected (BEFORE DELETE trigger)",
+            );
+          }
+        }
+
+        console.log(
+          `M0025 structural OK: scales catalog, ${expectedConstraints.length} constraints (incl. function-based scales_labels_valid), ${expectedTriggers.length} triggers, ${expectedFunctions.length} SECURITY INVOKER functions, RLS forced, 2 policies (no member by design); "4 doors" invariant intact; backfill = ${backfill.rows.length} companies × 3 system scales (5 labels each); CHECK + system locks behaviorally rejected`,
+        );
+      } finally {
+        await client.query("ROLLBACK");
+      }
+    } finally {
+      client.release();
+    }
+  }
+
+  // 3j. M0026 structural + behavioral — cycles.scale_id + frozen
+  //     scale_name/scale_labels, the BEFORE-UPDATE freeze trigger
+  //     (freeze_cycle_scale_on_activate), and the CHECK
+  //     cycles_scale_frozen_when_active. Behavioral (super_admin txn,
+  //     ROLLBACK): activating a draft WITH a scale freezes the labels;
+  //     activating WITHOUT a scale is rejected.
+  {
+    const client = await pool.connect();
+    try {
+      // ---------- 3 new columns, all nullable (null while draft) ----------
+      const cols = await client.query(
+        `SELECT column_name, data_type, is_nullable
+           FROM information_schema.columns
+          WHERE table_schema='public' AND table_name='cycles'
+            AND column_name IN ('scale_id','scale_name','scale_labels')`,
+      );
+      if (cols.rows.length !== 3) {
+        throw new Error(
+          `M0026: expected 3 new cycles columns, got ${cols.rows.length}: ${JSON.stringify(cols.rows.map((r) => r.column_name))}`,
+        );
+      }
+      const labelsCol = cols.rows.find((r) => r.column_name === "scale_labels");
+      if (labelsCol.data_type !== "ARRAY") {
+        throw new Error(
+          `M0026: cycles.scale_labels data_type=${labelsCol.data_type} (expected ARRAY)`,
+        );
+      }
+      for (const r of cols.rows) {
+        if (r.is_nullable !== "YES") {
+          throw new Error(
+            `M0026: cycles.${r.column_name} is_nullable=${r.is_nullable} (expected YES — frozen at activation, null while draft)`,
+          );
+        }
+      }
+
+      // ---------- FK + CHECK ----------
+      const fk = await client.query(
+        `SELECT 1 FROM information_schema.table_constraints
+          WHERE table_schema='public'
+            AND constraint_name='cycles_scale_id_scales_id_fk'`,
+      );
+      if (fk.rows.length !== 1) {
+        throw new Error("M0026: FK cycles_scale_id_scales_id_fk missing");
+      }
+      const chk = await client.query(
+        `SELECT 1 FROM information_schema.table_constraints
+          WHERE table_schema='public' AND constraint_type='CHECK'
+            AND constraint_name='cycles_scale_frozen_when_active'`,
+      );
+      if (chk.rows.length !== 1) {
+        throw new Error("M0026: CHECK cycles_scale_frozen_when_active missing");
+      }
+
+      // ---------- freeze function (INVOKER) + trigger ----------
+      const fn = await client.query(
+        `SELECT prosecdef FROM pg_proc p
+            JOIN pg_namespace n ON n.oid=p.pronamespace
+           WHERE n.nspname='public' AND proname='freeze_cycle_scale_on_activate'`,
+      );
+      if (fn.rows.length !== 1) {
+        throw new Error("M0026: function freeze_cycle_scale_on_activate missing");
+      }
+      if (fn.rows[0].prosecdef !== false) {
+        throw new Error(
+          `M0026: freeze_cycle_scale_on_activate prosecdef=${fn.rows[0].prosecdef} (expected false / INVOKER)`,
+        );
+      }
+      const trg = await client.query(
+        `SELECT 1 FROM information_schema.triggers
+          WHERE trigger_schema='public'
+            AND trigger_name='trg_cycles_02b_freeze_scale'`,
+      );
+      if (trg.rows.length < 1) {
+        throw new Error("M0026: trigger trg_cycles_02b_freeze_scale missing");
+      }
+
+      // ---------- "4 doors" invariant still intact ----------
+      const def = await client.query(
+        `SELECT count(*)::int AS n FROM pg_proc p
+            JOIN pg_namespace n ON n.oid=p.pronamespace
+           WHERE n.nspname='public' AND p.prosecdef=true`,
+      );
+      if (def.rows[0].n !== 4) {
+        throw new Error(
+          `M0026: SECURITY DEFINER count=${def.rows[0].n} (expected 4 — CLAUDE.md §7)`,
+        );
+      }
+
+      // ---------- behavioral (super_admin txn, ROLLBACK) ----------
+      await client.query("BEGIN");
+      try {
+        await client.query(
+          "SELECT set_config('app.current_user_role', 'super_admin', true)",
+        );
+        const co = await client.query(
+          `SELECT c.id AS company_id, s.id AS scale_id
+             FROM companies c
+             JOIN scales s ON s.company_id=c.id
+               AND s.name='Concordância' AND s.is_system=true
+            LIMIT 1`,
+        );
+        if (co.rows.length === 1) {
+          const { company_id, scale_id } = co.rows[0];
+
+          // Activate a draft WITH a scale → labels freeze on the cycle row.
+          const ins = await client.query(
+            `INSERT INTO cycles (company_id, name, status,
+                evaluation_period_start, evaluation_period_end,
+                response_window_start, response_window_end, scale_id)
+             VALUES ($1, 'M0026 freeze test', 'draft',
+                now() - interval '20 days', now() - interval '10 days',
+                now() - interval '5 days',  now() + interval '5 days', $2)
+             RETURNING id`,
+            [company_id, scale_id],
+          );
+          const cycleId = ins.rows[0].id;
+          await client.query(`UPDATE cycles SET status='active' WHERE id=$1`, [
+            cycleId,
+          ]);
+          const frozen = await client.query(
+            `SELECT scale_name, cardinality(scale_labels) AS n
+               FROM cycles WHERE id=$1`,
+            [cycleId],
+          );
+          if (
+            frozen.rows[0].scale_name !== "Concordância" ||
+            frozen.rows[0].n !== 5
+          ) {
+            throw new Error(
+              `M0026: freeze failed — scale_name=${frozen.rows[0].scale_name}, labels=${frozen.rows[0].n} (expected Concordância / 5)`,
+            );
+          }
+
+          // Activating a draft WITHOUT a scale is rejected by the trigger.
+          const ins2 = await client.query(
+            `INSERT INTO cycles (company_id, name, status,
+                evaluation_period_start, evaluation_period_end,
+                response_window_start, response_window_end)
+             VALUES ($1, 'M0026 no-scale test', 'draft',
+                now() - interval '20 days', now() - interval '10 days',
+                now() - interval '5 days',  now() + interval '5 days')
+             RETURNING id`,
+            [company_id],
+          );
+          await client.query("SAVEPOINT m26_noscale");
+          let noScaleRejected = false;
+          try {
+            await client.query(
+              `UPDATE cycles SET status='active' WHERE id=$1`,
+              [ins2.rows[0].id],
+            );
+          } catch {
+            noScaleRejected = true;
+            await client.query("ROLLBACK TO SAVEPOINT m26_noscale");
+          }
+          if (!noScaleRejected) {
+            throw new Error(
+              "M0026: activating a cycle with scale_id=NULL was NOT rejected",
+            );
+          }
+
+          console.log(
+            'M0026 structural OK: cycles.scale_id + frozen scale_name/scale_labels, FK + CHECK cycles_scale_frozen_when_active, freeze trigger (INVOKER); "4 doors" intact; behavioral: draft→active froze Concordância (5 labels), activation without a scale rejected',
+          );
+        } else {
+          console.log(
+            'M0026 structural OK: columns + FK + CHECK + freeze trigger present; "4 doors" intact (behavioral skipped — no company fixture)',
+          );
+        }
+      } finally {
+        await client.query("ROLLBACK");
+      }
+    } finally {
+      client.release();
+    }
+  }
+
   // 4. RLS isolation — seed + walkthrough across roles, ROLLBACK at end.
   //
   // The raw `client.query(...)` calls here are equivalent to what
@@ -2090,11 +2543,12 @@ try {
       // Direct test cycle — far future, will be activated/closed manually.
       await client.query(
         `INSERT INTO cycles (
-           id, company_id, name,
+           id, company_id, name, scale_id,
            evaluation_period_start, evaluation_period_end,
            response_window_start, response_window_end
          ) VALUES (
            $1, $2, 'M0015 direct',
+           (SELECT id FROM scales WHERE company_id = $2 AND name = 'Concordância' AND is_system = true),
            now() + interval '60 days', now() + interval '90 days',
            now() + interval '91 days', now() + interval '120 days'
          )`,
@@ -2105,11 +2559,12 @@ try {
       // cycle_run_daily picks it up.
       await client.query(
         `INSERT INTO cycles (
-           id, company_id, name,
+           id, company_id, name, scale_id,
            evaluation_period_start, evaluation_period_end,
            response_window_start, response_window_end
          ) VALUES (
            $1, $2, 'M0015 cron-activate',
+           (SELECT id FROM scales WHERE company_id = $2 AND name = 'Concordância' AND is_system = true),
            now() - interval '90 days', now() - interval '30 days',
            now() - interval '29 days', now() + interval '30 days'
          )`,
@@ -2122,10 +2577,14 @@ try {
       await client.query(
         `INSERT INTO cycles (
            id, company_id, name, status, activated_at,
+           scale_id, scale_name, scale_labels,
            evaluation_period_start, evaluation_period_end,
            response_window_start, response_window_end
          ) VALUES (
            $1, $2, 'M0015 cron-close', 'active', now() - interval '20 days',
+           (SELECT id FROM scales WHERE company_id = $2 AND name = 'Concordância' AND is_system = true),
+           'Concordância',
+           (SELECT labels FROM scales WHERE company_id = $2 AND name = 'Concordância' AND is_system = true),
            now() - interval '120 days', now() - interval '60 days',
            now() - interval '59 days', now() - interval '10 days'
          )`,
@@ -2136,11 +2595,12 @@ try {
       // then deleted by super_admin to test cascade with the bypass.
       await client.query(
         `INSERT INTO cycles (
-           id, company_id, name,
+           id, company_id, name, scale_id,
            evaluation_period_start, evaluation_period_end,
            response_window_start, response_window_end
          ) VALUES (
            $1, $2, 'M0015 cascade',
+           (SELECT id FROM scales WHERE company_id = $2 AND name = 'Concordância' AND is_system = true),
            now() + interval '60 days', now() + interval '90 days',
            now() + interval '91 days', now() + interval '120 days'
          )`,
@@ -2564,11 +3024,12 @@ try {
 
       await client.query(
         `INSERT INTO cycles (
-           id, company_id, name,
+           id, company_id, name, scale_id,
            evaluation_period_start, evaluation_period_end,
            response_window_start, response_window_end
          ) VALUES (
            $1, $2, 'M0016 draft',
+           (SELECT id FROM scales WHERE company_id = $2 AND name = 'Concordância' AND is_system = true),
            now() + interval '60 days', now() + interval '90 days',
            now() + interval '91 days', now() + interval '120 days'
          )`,
@@ -2578,11 +3039,12 @@ try {
       // has_self_assessment=false cycle (tests 6 + 18).
       await client.query(
         `INSERT INTO cycles (
-           id, company_id, name, has_self_assessment,
+           id, company_id, name, has_self_assessment, scale_id,
            evaluation_period_start, evaluation_period_end,
            response_window_start, response_window_end
          ) VALUES (
            $1, $2, 'M0016 no-self', false,
+           (SELECT id FROM scales WHERE company_id = $2 AND name = 'Concordância' AND is_system = true),
            now() + interval '60 days', now() + interval '90 days',
            now() + interval '91 days', now() + interval '120 days'
          )`,
@@ -2593,11 +3055,12 @@ try {
       // (tests 17, 19, 20).
       await client.query(
         `INSERT INTO cycles (
-           id, company_id, name,
+           id, company_id, name, scale_id,
            evaluation_period_start, evaluation_period_end,
            response_window_start, response_window_end
          ) VALUES (
            $1, $2, 'M0016 for-trigger',
+           (SELECT id FROM scales WHERE company_id = $2 AND name = 'Concordância' AND is_system = true),
            now() + interval '60 days', now() + interval '90 days',
            now() + interval '91 days', now() + interval '120 days'
          )`,
@@ -3182,11 +3645,12 @@ try {
       const M17_CYCLE_ACTIVE = "44444444-aaaa-4444-8444-000000000002";
       await client.query(
         `INSERT INTO cycles (
-           id, company_id, name,
+           id, company_id, name, scale_id,
            evaluation_period_start, evaluation_period_end,
            response_window_start, response_window_end
          ) VALUES (
            $1, $2, 'M0017 active',
+           (SELECT id FROM scales WHERE company_id = $2 AND name = 'Concordância' AND is_system = true),
            now() + interval '60 days', now() + interval '90 days',
            now() + interval '91 days', now() + interval '120 days'
          )`,
@@ -3583,15 +4047,16 @@ try {
     //       cycle_assignments    → SELECT, INSERT, UPDATE, DELETE (4, M0016)
     //       pending_submissions  → SELECT, INSERT, UPDATE, DELETE (4, M0017)
     //       responses            → SELECT, INSERT, UPDATE, DELETE (4, M0017)
+    //       scales               → SELECT, INSERT, UPDATE, DELETE (4, M0025)
     //       (M0019 dropped template_questions + cycle_snapshot_template_questions → -8)
-    //                                                       total 75
+    //                                                       total 79
     const grants = await pool.query(
       `SELECT table_name, privilege_type
        FROM information_schema.table_privileges
        WHERE grantee = 'sonar_app' AND table_schema = 'public'
        ORDER BY table_name, privilege_type`,
     );
-    const EXPECTED_GRANT_COUNT = 75;
+    const EXPECTED_GRANT_COUNT = 79;
     if (grants.rows.length !== EXPECTED_GRANT_COUNT) {
       throw new Error(
         `expected ${EXPECTED_GRANT_COUNT} grants for sonar_app on public.*, got ${grants.rows.length}: ${JSON.stringify(grants.rows)}`,
@@ -3601,7 +4066,7 @@ try {
     console.log("post-migration role state OK:");
     console.log(`  - current_user: ${rolname}, rolbypassrls=${rolbypassrls}`);
     console.log(
-      `  - sonar_app grants on public: ${grants.rows.length} rows (4+4 base + 1+2 restrictive + 4×3 templates pool + 4×3 auth adapter + 4×2 M0014 + 4×5 M0015 + 4×1 M0016 + 4×2 M0017)`,
+      `  - sonar_app grants on public: ${grants.rows.length} rows (4+4 base + 1+2 restrictive + 4×3 templates pool + 4×3 auth adapter + 4×2 M0014 + 4×5 M0015 + 4×1 M0016 + 4×2 M0017 + 4×1 M0025)`,
     );
   }
 } catch (err) {

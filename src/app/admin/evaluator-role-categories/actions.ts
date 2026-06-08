@@ -278,6 +278,13 @@ export async function toggleCategoryActive(formData: FormData): Promise<void> {
     redirect(`${LIST_PATH}?error=unknown`);
   }
 
+  // Invalidate the list's cached render before redirecting: the toggle only
+  // changes the query string (?deactivated ↔ ?reactivated), not the pathname,
+  // so without this the client Router Cache serves the stale pre-toggle table
+  // (flash says "reativada" while the row still reads Desativada). create/
+  // update already revalidate; the toggle must too.
+  revalidatePath(LIST_PATH);
+
   const flag = isActive ? "deactivated" : "reactivated";
   redirect(`${LIST_PATH}?${flag}=true`);
 }

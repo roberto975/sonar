@@ -49,6 +49,11 @@ export interface AssignmentForResponse {
   roleName: string;
   isSelf: boolean;
   commentsRequired: boolean;
+  // Frozen Likert labels from the cycle's scale (M0026). The loader returns
+  // only active cycles, whose CHECK cycles_scale_frozen_when_active guarantees
+  // 5 non-null labels — the null arm is purely defensive (the Likert then
+  // falls back to its built-in default agreement scale).
+  scaleLabels: string[] | null;
   sections: ResponseSection[];
 }
 
@@ -84,6 +89,7 @@ export async function loadAssignmentForResponse(
         cycleName: cycles.name,
         cycleStatus: cycles.status,
         commentsRequired: cycles.commentsRequired,
+        scaleLabels: cycles.scaleLabels,
         responseWindowStart: cycles.responseWindowStart,
         responseWindowEnd: cycles.responseWindowEnd,
         evaluateeName: users.name,
@@ -179,6 +185,7 @@ export async function loadAssignmentForResponse(
         roleName: row.roleName,
         isSelf: row.evaluatorId === row.evaluateeId,
         commentsRequired: row.commentsRequired,
+        scaleLabels: row.scaleLabels,
         sections,
       },
     };

@@ -52,6 +52,20 @@
  * by the validate_cycle_assignment trigger. The decision is
  * cycle-scoped (some campaigns drop self; others keep it).
  *
+ * Answer scale (M0026): `scale_id` is the admin's DRAFT-time selection — a
+ * live FK into the per-company `scales` catalog (M0025), ON DELETE RESTRICT.
+ * At activation the BEFORE-UPDATE trigger `freeze_cycle_scale_on_activate`
+ * copies the chosen scale's `name` + 5 `labels` into the frozen columns
+ * `scale_name` / `scale_labels`, so editing or archiving the catalog scale
+ * afterwards never retro-changes this cycle (same freeze rationale as the
+ * cycle_snapshot_* tables — the response screen and reports read the FROZEN
+ * columns, never the live catalog). The freeze runs in a BEFORE trigger (not
+ * create_cycle_snapshot, which is AFTER) because the CHECK
+ * `cycles_scale_frozen_when_active` is evaluated before AFTER-triggers fire;
+ * the trigger also requires the scale's company_id to match the cycle's, so
+ * the super_admin cron can never freeze another tenant's scale. Both frozen
+ * columns are NULL while draft and NOT NULL once active/closed.
+ *
  * Lifecycle is driven by `cycle_run_daily()` (M0015), the unified
  * cron orchestrator: it activates drafts whose response_window_start
  * has arrived, calls the shuffle worker (STUB in M0015; real in
@@ -85,6 +99,7 @@ import {
 } from "drizzle-orm/pg-core";
 
 import { companies } from "./companies";
+import { scales } from "./scales";
 
 export const cycles = pgTable(
   "cycles",
@@ -127,6 +142,19 @@ export const cycles = pgTable(
     // Cycle-level toggle for auto-generation of self-evaluation
     // assignments at activation (M0016). See header.
     hasSelfAssessment: boolean("has_self_assessment").notNull().default(true),
+
+    // Answer scale (M0026). See header. `scale_id` is the draft-time
+    // selection (live FK into scales). `scale_name` / `scale_labels` are
+    // frozen from the chosen scale at activation by the BEFORE-UPDATE
+    // trigger freeze_cycle_scale_on_activate — NULL while draft, NOT NULL
+    // once active/closed (made structural by the manual CHECK
+    // cycles_scale_frozen_when_active, which is function-based and so lives
+    // in the M0026 migration SQL rather than here).
+    scaleId: uuid("scale_id").references(() => scales.id, {
+      onDelete: "restrict",
+    }),
+    scaleName: text("scale_name"),
+    scaleLabels: text("scale_labels").array(),
 
     // Transition timestamps. NULL while in the predecessor state;
     // auto-filled by the BEFORE UPDATE trigger when status moves
