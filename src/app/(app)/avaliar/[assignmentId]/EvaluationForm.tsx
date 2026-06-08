@@ -8,6 +8,7 @@ import { Likert } from "@/components/ui/Likert";
 
 import { submitResponses } from "../actions";
 import type { AssignmentForResponse } from "../queries";
+import { CommentGuidance } from "./CommentGuidance";
 
 /**
  * Sonar — evaluation response form (Sprint 3 F4).
@@ -311,16 +312,19 @@ export default function EvaluationForm({
               )}
               {question.supportsComment && (
                 <div className="flex flex-col gap-1">
-                  <label className="text-sm text-text-secondary">
-                    Comentário{" "}
-                    {commentRequired(question.supportsComment) ? (
-                      <span className="text-[var(--color-danger)]">
-                        (obrigatório)
-                      </span>
-                    ) : (
-                      <span className="text-text-tertiary">(opcional)</span>
-                    )}
-                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <label className="text-sm text-text-secondary">
+                      Comentário{" "}
+                      {commentRequired(question.supportsComment) ? (
+                        <span className="text-[var(--color-danger)]">
+                          (obrigatório)
+                        </span>
+                      ) : (
+                        <span className="text-text-tertiary">(opcional)</span>
+                      )}
+                    </label>
+                    <CommentGuidance />
+                  </div>
                   <textarea
                     value={answer?.comment ?? ""}
                     onChange={(event) =>
