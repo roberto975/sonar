@@ -13,8 +13,10 @@
 --   2. empty draft_state (a freshly-created draft) → activates into an `active`
 --      cycle with NO assignments (the wizard inserts them) — a broken, empty
 --      cycle, silently.
--- The scheduled-activation vision in PRODUCT §3.10 was never implemented; STEP 1
--- was its residue. Activation stays wizard-only; the cron only closes.
+-- STEP 1 dates back to when a cycle's response window could start on a FUTURE
+-- date — the cron activated the cycle when that date arrived. Locking the
+-- response_window_start to now() at activation removed future-start, which
+-- orphaned STEP 1. Activation stays wizard-only; the cron only closes.
 
 CREATE OR REPLACE FUNCTION cycle_run_daily()
 RETURNS json
