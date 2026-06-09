@@ -43,6 +43,7 @@ Estes existem antes de qualquer código. Toda decisão técnica precisa respeit�
 - Nunca prometer "100% anônimo". Sempre comunicar como "anonimato auditável" com escopo claro.
 - Existe um arquivo `ANONYMITY.md` no repositório explicando em linguagem clara o modelo de ameaça, o que é mitigado e o que não é.
 - O contrato Serraggio × cliente é parte do mecanismo. O produto sozinho não é suficiente; é produto + contrato + auditabilidade.
+- `docs/LIMITS.md` registra os limites que a arquitetura não resolve sozinha, pra usuário e auditor. Dois hoje: (1) **uso administrativo** dos resultados (promoção/remuneração/desligamento) envieza as respostas — o Sonar não consegue impedir tecnicamente, então desencoraja por transparência (aviso no wizard + página `/docs/uso-administrativo`) + contrato; (2) o piso de 2 respondentes não-self é gate de **anonimato**, não de **confiabilidade** — relatório com <4 não-self ganha ressalva explícita de baixa confiabilidade (`isLowReliability` em `src/lib/reports/status.ts`; ver `ANONYMITY.md` §3.5). Decisões embasadas na pesquisa de 2026-06-09 (padrões de 360).
 
 ### 2.3 Auditabilidade é feature
 - Logs de acesso ao banco (especialmente toda query em `pending_submissions`) são enviados pra serviço externo (Better Stack, Axiom, ou similar) numa conta separada da conta principal. Nem eu posso editar os logs depois.

@@ -80,6 +80,18 @@ export function Step1Basics({
     <form onSubmit={onSubmit} className="flex flex-col gap-5">
       <h2 className="text-lg font-semibold text-text-primary">Dados básicos</h2>
 
+      <div className="rounded-[var(--radius-md)] border border-border-subtle bg-surface-shallow px-4 py-3 text-xs text-text-secondary">
+        O Sonar é desenhado para promover o desenvolvimento pessoal. O uso
+        administrativo (promoção, remuneração, desligamento) degrada os dados.{" "}
+        <Link
+          href="/docs/uso-administrativo"
+          className="font-medium text-sonar-700 underline underline-offset-2"
+        >
+          Saiba mais
+        </Link>
+        .
+      </div>
+
       <Field label="Nome do ciclo" error={fieldErrors.name}>
         <input
           name="name"
