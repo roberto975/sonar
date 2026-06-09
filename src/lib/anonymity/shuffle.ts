@@ -1,21 +1,41 @@
 /**
- * Sonar — daily shuffle worker. PRIVACY-CRITICAL (docs/ANONYMITY.md §3.3,
- * §3.5, §3.9).
+ * Sonar — closing shuffle worker. PRIVACY-CRITICAL (docs/ANONYMITY.md §3.3,
+ * §3.5, §3.9, §3.10).
  *
- * Drains `pending_submissions` into the immutable `responses` table. Per
- * evaluatee it applies the §3.5 cascade (via `planEvaluateeResponses`,
- * which calls the single source of truth `simulateGrouping`), shuffles ALL
- * rows globally so insertion order carries no who-submitted-what signal,
- * batch-inserts, and clears the processed buffer rows. `responses` store NO
- * evaluator_id — only the pooled role + a DATE (no time). This is the step
- * that makes the anonymity real.
+ * Drains `pending_submissions` into the immutable `responses` table — but ONLY
+ * for cycles that have already CLOSED. This is the heart of decision
+ * 2026-06-09 (Option 3): grouping (§3.5) is applied EXACTLY ONCE per
+ * evaluatee, over the FINAL set of respondents, never incrementally as answers
+ * trickle in. That makes the stored grouping a clean function of "who actually
+ * responded by the deadline" — no answer stamped on partial counts, no
+ * early-then-superseded slug, and crucially no read-time bucket can fall below
+ * the §3.5 anonymity floor of ≥3 (the failure the incremental design allowed:
+ * a category crossing 2→3 mid-window left an immutable count-1 bucket).
  *
- * Counts feeding the cascade come from `cycle_assignments` (is_completed) —
+ * The cost is deliberate: while a cycle is active its answers sit untouched in
+ * `pending_submissions` and there is NO report — neither on screen nor PDF —
+ * until the cycle closes (getReportStatus only releases on `closed`). The old
+ * "partial report during the window" idea is dropped: a partial view could
+ * only ever show provisional grouping, which is exactly what we are
+ * eliminating.
+ *
+ * Per (closed) evaluatee it applies the §3.5 grouping (via
+ * `planEvaluateeResponses` → the single source of truth `simulateGrouping`),
+ * shuffles ALL rows globally so insertion order carries no who-submitted-what
+ * signal, batch-inserts, and clears the processed buffer rows. `responses`
+ * store NO evaluator_id — only the pooled role + a DATE (no time).
+ *
+ * Counts feeding the grouping come from `cycle_assignments` (is_completed) —
  * one row per respondent — NOT from `pending_submissions` (which has no
- * evaluator_id and N rows per respondent). The two never join.
+ * evaluator_id and N rows per respondent). The two never join. Because the
+ * cycle is closed, is_completed is final, so these counts no longer move.
  *
  * Runs inside a system super_admin transaction (the only role that may read
- * `pending_submissions`); the caller is src/app/api/cron/daily/route.ts.
+ * `pending_submissions`); the caller is src/app/api/cron/daily/route.ts, which
+ * closes due cycles (cycle_run_daily) BEFORE calling this so a cycle that
+ * closes today is finalized in the same run. A cycle closed manually by an
+ * admin is finalized by the next cron run (or directly, when the close action
+ * calls this worker — Sprint 4 deliverable #8).
  */
 
 import { and, eq, inArray, sql } from "drizzle-orm";
@@ -57,23 +77,29 @@ export interface ShuffleResult {
 
 /**
  * Drain `pending_submissions` → `responses` for every buffered (cycle,
- * evaluatee). Reads the buffer once (capturing ids for a race-safe delete),
- * plans each evaluatee's rows, shuffles GLOBALLY, batch-inserts, then deletes
- * exactly the rows it read (a submission arriving mid-run is left for the
- * next run). The caller provides a super_admin transaction.
+ * evaluatee) whose cycle has CLOSED. Reads the buffer once (capturing ids for
+ * a race-safe delete), plans each evaluatee's rows over the final respondent
+ * counts, shuffles GLOBALLY, batch-inserts, then deletes exactly the rows it
+ * read. The caller provides a super_admin transaction and has already closed
+ * due cycles. Active cycles' buffers are left entirely untouched.
  */
-export async function runDailyShuffle(tx: Tx): Promise<ShuffleResult> {
+export async function runClosingShuffle(tx: Tx): Promise<ShuffleResult> {
+  // Only closed cycles. The join also carries company_id so we don't re-query
+  // cycles per group below. Active-cycle answers stay in the buffer.
   const buffered = await tx
     .select({
       id: pendingSubmissions.id,
       cycleId: pendingSubmissions.cycleId,
+      companyId: cycles.companyId,
       evaluateeId: pendingSubmissions.evaluateeId,
       snapshotQuestionId: pendingSubmissions.snapshotQuestionId,
       evaluatorRoleSlug: pendingSubmissions.evaluatorRoleSlug,
       score: pendingSubmissions.score,
       comment: pendingSubmissions.comment,
     })
-    .from(pendingSubmissions);
+    .from(pendingSubmissions)
+    .innerJoin(cycles, eq(cycles.id, pendingSubmissions.cycleId))
+    .where(eq(cycles.status, "closed"));
 
   if (buffered.length === 0) {
     return { shuffled: 0, omitted: 0, evaluatees: 0 };
@@ -89,27 +115,14 @@ export async function runDailyShuffle(tx: Tx): Promise<ShuffleResult> {
     else groups.set(key, [row]);
   }
 
-  // Per-run caches (cycles in one run usually share a handful of companies).
-  const companyByCycle = new Map<string, string>();
+  // Per-run cache (cycles in one run usually share a handful of companies).
   const categoriesByCompany = new Map<string, CategoryMeta[]>();
 
   const allRows: PlannedResponse[] = [];
   let totalOmitted = 0;
 
   for (const group of groups.values()) {
-    const { cycleId, evaluateeId } = group[0]!;
-
-    let companyId = companyByCycle.get(cycleId);
-    if (!companyId) {
-      const [cycle] = await tx
-        .select({ companyId: cycles.companyId })
-        .from(cycles)
-        .where(eq(cycles.id, cycleId))
-        .limit(1);
-      if (!cycle) continue; // cycle vanished mid-run; leave its buffer
-      companyId = cycle.companyId;
-      companyByCycle.set(cycleId, companyId);
-    }
+    const { cycleId, evaluateeId, companyId } = group[0]!;
 
     let categories = categoriesByCompany.get(companyId);
     if (!categories) {
@@ -128,7 +141,7 @@ export async function runDailyShuffle(tx: Tx): Promise<ShuffleResult> {
     }
 
     // Respondent counts = completed assignments per category (one row per
-    // respondent), NOT pending rows.
+    // respondent), NOT pending rows. Final, because the cycle is closed.
     const countRows = await tx
       .select({
         categoryId: cycleAssignments.evaluatorRoleCategoryId,
