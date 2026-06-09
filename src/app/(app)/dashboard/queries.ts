@@ -211,11 +211,7 @@ export async function listEvaluateeReports(
         cycleId: row.cycleId,
         cycleName: row.cycleName,
         cycleStatus: status,
-        status: getReportStatus(
-          status,
-          Number(row.completedCount),
-          Number(row.totalCount),
-        ),
+        status: getReportStatus(status, Number(row.completedCount)),
       };
     });
   });

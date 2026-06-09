@@ -12,8 +12,8 @@ import ReportStatusBadge from "./ReportStatusBadge";
  * pre-derived enum (see getReportStatus) — this component never sees raw
  * response counts. Shows the first card by default and reveals the rest
  * behind "Mostrar mais" (the list grows as the user is evaluated in more
- * cycles). "Abrir relatório" links to /relatorio/[cycleId] (Sprint 3)
- * only when the status is partial/available.
+ * cycles). "Abrir relatório" links to /relatorio/[cycleId] only when the
+ * status is available (cycle closed with quorum).
  */
 export default function MyReports({ items }: { items: MyReport[] }) {
   const [showAll, setShowAll] = useState(false);
@@ -32,8 +32,7 @@ export default function MyReports({ items }: { items: MyReport[] }) {
     <div className="flex flex-col gap-4">
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         {visible.map((item) => {
-          const canOpen =
-            item.status === "partial" || item.status === "available";
+          const canOpen = item.status === "available";
           return (
             <div
               key={item.cycleId}

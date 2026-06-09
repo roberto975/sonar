@@ -153,7 +153,6 @@ export async function listCompanyCyclesOverview(
         status: getReportStatus(
           cycle.status as "draft" | "active" | "closed",
           completed,
-          total,
         ),
         evaluators:
           rosterByCycleEvaluatee.get(row.cycleId)?.get(row.evaluateeId) ?? [],
