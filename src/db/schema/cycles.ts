@@ -66,11 +66,16 @@
  * the super_admin cron can never freeze another tenant's scale. Both frozen
  * columns are NULL while draft and NOT NULL once active/closed.
  *
- * Lifecycle is driven by `cycle_run_daily()` (M0015), the unified
- * cron orchestrator: it activates drafts whose response_window_start
- * has arrived, calls the shuffle worker (STUB in M0015; real in
- * M0017), and closes actives whose response_window_end has passed —
- * all in a single ACID transaction.
+ * Lifecycle: ACTIVATION is the wizard's "Iniciar ciclo" (activateCycle)
+ * only — NOT the cron. M0029 removed draft auto-activation from
+ * `cycle_run_daily()` because a `draft` is always wizard-incomplete
+ * (auto-activating it crashed on cycles_draft_state_empty_when_active or
+ * produced an assignment-less active cycle). STEP 1 dated to when a cycle's
+ * response window could start on a FUTURE date (the cron activated it then);
+ * locking response_window_start to now() at activation orphaned it. The daily
+ * cron now only CLOSES actives past response_window_end; the Node closing
+ * shuffle (src/lib/anonymity/shuffle.ts) then drains the buffer — one cron
+ * transaction.
  *
  * RLS triplet (super_admin/admin/member) with FORCE. Member SELECT
  * is additionally filtered to `status IN ('active', 'closed')` —
