@@ -1,15 +1,15 @@
 import { type ReportStatus } from "@/lib/reports/status";
 
 /**
- * Sonar — report-status pill (4 states).
+ * Sonar — report-status pill (3 states).
  *
  * Same `color-mix(in oklab, ${token} 12%, transparent)` background
  * pattern as the admin StatusBadge (Colaboradores). Tokens chosen so
- * the spectrum reads as "ainda nada → quase lá → pronto → estrutural-
- * mente impossível":
+ * the spectrum reads as "ainda em andamento → pronto → estruturalmente
+ * impossível":
  *
- *   collecting  → text-tertiary  (neutral grey, no signal yet)
- *   partial     → color-info     (info blue, viewable but not final)
+ *   collecting  → text-tertiary  (neutral grey, cycle still open — the
+ *                                  report is released only at close)
  *   available   → color-success  (green, PDF unlocked)
  *   unavailable → color-warning  (amber, NOT danger — the quorum
  *                                  failure isn't an error, it's a
@@ -24,16 +24,10 @@ const STYLES: Record<
   { label: string; token: string; title: string }
 > = {
   collecting: {
-    label: "Em coleta",
+    label: "Em andamento",
     token: "var(--text-tertiary)",
     title:
-      "Aguardando respondentes suficientes para liberar o relatório (mínimo 3).",
-  },
-  partial: {
-    label: "Resultado parcial disponível",
-    token: "var(--color-info)",
-    title:
-      "Já é possível visualizar o relatório parcial. PDF fica disponível quando o ciclo encerrar.",
+      "O relatório fica disponível quando o ciclo for encerrado.",
   },
   available: {
     label: "Relatório disponível",

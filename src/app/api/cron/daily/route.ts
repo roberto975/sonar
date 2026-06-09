@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 
 import { withTenant } from "@/db";
-import { runDailyShuffle } from "@/lib/anonymity/shuffle";
+import { runClosingShuffle } from "@/lib/anonymity/shuffle";
 import { dispatchCycleReminders } from "@/lib/cycles/dispatch-reminders";
 import { type CompanyContext } from "@/lib/auth/context";
 
@@ -36,13 +36,15 @@ export async function GET(request: Request): Promise<Response> {
 
   try {
     const shuffle = await withTenant(CRON_CONTEXT, async (tx) => {
-      // Shuffle first: a cycle activated later in this same run has no buffer
-      // yet, so the order has no effect on correctness.
-      const result = await runDailyShuffle(tx);
-      // Cycle lifecycle (activate due drafts, close due cycles). As of M0023
-      // cycle_run_daily no longer shuffles — that is the Node worker above.
+      // Lifecycle FIRST (activate due drafts, close due cycles), so a cycle
+      // whose response window ended today is already 'closed' before the
+      // shuffle runs — the closing shuffle then finalizes its buffer in this
+      // same transaction. As of M0023 cycle_run_daily no longer shuffles.
       await tx.execute(sql`SELECT cycle_run_daily()`);
-      return result;
+      // Drain pending → responses for CLOSED cycles only: grouping is applied
+      // once over the final respondent set (see runClosingShuffle). Active
+      // cycles' buffers are left untouched until they close.
+      return await runClosingShuffle(tx);
     });
 
     // Reminders run AFTER the shuffle/lifecycle transaction commits: they

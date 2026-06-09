@@ -1,75 +1,66 @@
 /**
  * Sonar — report-status derivation.
  *
- * Anonymity-critical decision (docs/ANONYMITY.md §3.5 + dashboard plan
- * 2026-05-29): the evaluatee dashboard MUST NOT show absolute counts of
- * who-has-responded. We collapse the (cycleStatus, completedCount) pair
- * into a four-state qualitative enum at the server, and only the enum
- * crosses into the rendered JSX. completedCount staying out of the
- * client bundle is what prevents a curious evaluatee from inferring,
- * day-by-day, who responded today.
+ * A report exists ONLY after the cycle closes (decision 2026-06-09, Option 3:
+ * the shuffle/grouping is finalized at close — see src/lib/anonymity/shuffle.ts
+ * and docs/ANONYMITY.md §3.9-§3.10). While a cycle is active its answers sit
+ * in `pending_submissions` and `responses` is empty for it, so there is
+ * deliberately NO on-screen report and NO PDF during the response window. This
+ * replaced the earlier "partial during active" state, which could only ever
+ * show provisional grouping.
  *
- * Quorum thresholds are higher than the §3.5 cascade requires (which
- * needs ≥2 per class after grouping). The 3-during-active / 2-after-
- * close margin is deliberate slack so partial views and final reports
- * still survive one or two cascaded merges.
+ * Anonymity-critical (docs/ANONYMITY.md §3.5): the evaluatee dashboard MUST
+ * NOT show absolute counts of who-has-responded. We collapse the
+ * (cycleStatus, completedCount) pair into a three-state qualitative enum at
+ * the server, and only the enum crosses into the rendered JSX —
+ * `completedCount` never reaches the client bundle.
  *
- *   active  + completedCount < 3 → "collecting"  (no signal yet)
- *   active  + completedCount ≥ 3 → "partial"     (view-only, no PDF)
- *   closed  + completedCount ≥ 2 → "available"   (PDF unlocked)
- *   closed  + completedCount < 2 → "unavailable" (quorum failed)
+ *   not closed (draft/active) → "collecting"   (no report until the cycle ends)
+ *   closed + completedCount ≥ 2 → "available"   (report + PDF)
+ *   closed + completedCount < 2 → "unavailable" (quorum failed, by design)
  *
- * `totalCount` is unused today but stays in the signature: a future
- * tweak ("partial only when ≥60% of expected respondents are in")
- * would need it, and threading the value through the queries means
- * we won't have to refactor every call site to add it later.
+ * `completedCount` is the NON-self respondent count (the §3.5 floor counts
+ * non-self only; self is always its own structural bucket).
  */
 
 export type CycleStatusForReport = "draft" | "active" | "closed";
 
-export type ReportStatus =
-  | "collecting"
-  | "partial"
-  | "available"
-  | "unavailable";
+export type ReportStatus = "collecting" | "available" | "unavailable";
 
-const PARTIAL_THRESHOLD = 3;
+/** Absolute floor to release a report at all (§3.5): ≥2 non-self respondents.
+ *  This is an ANONYMITY gate, not a reliability guarantee — see
+ *  RELIABILITY_THRESHOLD and docs/LIMITS.md §2. */
 const FINAL_QUORUM = 2;
 
 /**
  * Below this many non-self respondents, an available report carries an
  * explicit low-reliability caveat (research-backed, decision 2026-06-09 —
  * docs/ANONYMITY.md §3.5 + docs/LIMITS.md). This is NOT the release floor:
- * FINAL_QUORUM (2) decides whether the report exists at all, an ANONYMITY
- * gate. RELIABILITY_THRESHOLD is orthogonal — the report still renders and
- * exports, but the UI flags it as indicative, not statistically reliable,
- * because individual-score reliability needs far more raters (~8 peers for
- * r=.70; Greguras & Robie 1998) and n≤2-3 is a "microsample" (Bracken &
- * Rose 2011). 4 is the agreed line: a report built on 2-3 non-self answers
- * is honest-but-weak; ≥4 stops nagging.
+ * FINAL_QUORUM (2) decides whether the report exists at all. RELIABILITY_-
+ * THRESHOLD is orthogonal — the report still renders and exports, but the UI
+ * flags it as indicative, not statistically reliable, because individual-score
+ * reliability needs far more raters (~8 peers for r=.70; Greguras & Robie
+ * 1998) and n≤2-3 is a "microsample" (Bracken & Rose 2011). 4 is the agreed
+ * line: a report built on 2-3 non-self answers is honest-but-weak; ≥4 stops
+ * nagging.
  */
 const RELIABILITY_THRESHOLD = 4;
 
 export function getReportStatus(
   cycleStatus: CycleStatusForReport,
   completedCount: number,
-  _totalCount: number,
 ): ReportStatus {
-  if (cycleStatus === "closed") {
-    return completedCount >= FINAL_QUORUM ? "available" : "unavailable";
-  }
-  // active or draft — drafts shouldn't reach here in practice (they
-  // have no assignments visible to a member), but treating draft as
-  // "collecting" is the conservative fallback if one does slip in.
-  return completedCount >= PARTIAL_THRESHOLD ? "partial" : "collecting";
+  // No report until the cycle closes: during draft/active, `responses` holds
+  // nothing for this cycle (the shuffle runs at close), so there is nothing to
+  // show and nothing to export.
+  if (cycleStatus !== "closed") return "collecting";
+  return completedCount >= FINAL_QUORUM ? "available" : "unavailable";
 }
 
 /**
- * Whether the evaluatee can export the report to PDF. The rule (per
- * product 2026-05-29): export is gated to closed cycles with quorum,
- * never during the response window — partial views are screen-only so
- * the artifact a respondent could see today can't be printed and
- * circulated before the cycle officially closes.
+ * Whether the evaluatee can export the report to PDF. Gated to the same
+ * closed-with-quorum state the report itself needs — there is no other state
+ * in which a report exists to export.
  */
 export function canExportPdf(status: ReportStatus): boolean {
   return status === "available";

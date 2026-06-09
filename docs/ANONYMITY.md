@@ -55,7 +55,7 @@ Quando um avaliador submete suas respostas, elas **não vão direto pra `respons
 
 1. As respostas (notas + comentários por pergunta + comentário final) vão pra `pending_submissions` no Postgres (Neon, mesmo banco das tabelas de avaliação). O schema dessa tabela **não carrega `evaluator_id` nem `assignment_id` nem timestamp preciso** (ver §3.1).
 2. O `cycle_assignment` correspondente é marcado como concluído imediatamente — `is_completed = true`, único bit (sem progresso parcial). Atualiza o dashboard do avaliador.
-3. **Uma vez por dia, à meia-noite Brasil** (03:00 UTC), um worker pega tudo de `pending_submissions`, **embaralha aleatoriamente** a ordem (Fisher-Yates), **aplica a regra de agrupamento** (§3.5) gravando `evaluator_role` pós-agrupamento, grava em batch em `responses` (com `inserted_at_day = NOW()::date`) + `response_final_comments`, e **limpa** `pending_submissions` (DELETE all) — tudo em **uma única transação ACID**.
+3. **Quando o ciclo encerra**, o cron diário (§3.10 — checa transições 1×/dia, 03:00 UTC) pega as respostas de `pending_submissions` **daquele ciclo já fechado**, **embaralha** a ordem (Fisher-Yates), **aplica a regra de agrupamento** (§3.5) **sobre o conjunto final de respondentes** gravando `evaluator_role` pós-agrupamento, grava em batch em `responses` (com `inserted_at_day = NOW()::date`), e **remove as rows processadas** — tudo em **uma única transação ACID**. Enquanto o ciclo está **ativo**, as respostas ficam intactas no buffer (sem agrupamento, sem `responses`, **sem relatório**): o agrupamento roda **uma única vez, no fechamento** (decisão 2026-06-09), pra ser função limpa de quem efetivamente respondeu — nunca incremental.
 
 Resultado: mesmo que alguém tente correlacionar timestamps em `responses`, **não há correlação a explorar** — várias submissões entram juntas, fora da ordem original, sem qualquer hora/minuto/segundo (`inserted_at_day` é `DATE`, não `timestamp`).
 
@@ -87,7 +87,7 @@ O Sonar suporta dois tipos de comentário (por pergunta e final — ver `PRODUCT
 
 **Pra mostrar uma categoria separada no relatório**: **≥3 respondentes nela**. Categorias com <3 são **agrupadas com vizinhas na hierarquia** de `evaluator_role_categories` (ver `PRODUCT.md` §1 "Hierarquia de papéis") até o bloco somar ≥3, preservando a resposta sem revelar a cardinalidade do outlier.
 
-A regra é aplicada **pelo worker em tempo de shuffle** (cron diário, §3.10), gravando `evaluator_role` pós-agrupamento direto em `responses.evaluator_role`. Não há campo "effective" congelado em `cycle_assignments` — single source of truth é o conteúdo de `responses`.
+A regra é aplicada **pelo worker no fechamento do ciclo** (§3.10), uma única vez sobre o conjunto final de respondentes, gravando `evaluator_role` pós-agrupamento direto em `responses.evaluator_role`. Não há campo "effective" congelado em `cycle_assignments` — single source of truth é o conteúdo de `responses`.
 
 **Por que ≥3 (e não ≥2 como o design anterior)**: ≥2 era proteção fraca — em "5 pares + 5 líderes + 2 gestores", os 2 gestores apareciam separados, e basta o avaliado saber que existem só ~2 pessoas no papel de gestor pra inferir as identidades. ≥3 fecha esse vão. O custo é maior pressão pra empresa garantir massa em cada categoria; pra mitigar, agrupamos categorias vizinhas em vez de descartar respostas.
 
@@ -391,24 +391,27 @@ Falha em qualquer etapa = nada persistido. Não existe estado meio-submetido ent
 
 **`cycle_assignments` (schema mínimo intencional):** `id`, `cycle_id`, `evaluator_id`, `evaluatee_id`, `evaluator_role`, `template_id`, `is_completed`. **Não tem** `questions_answered`, `last_question_index`, `created_at` de submissão, nem qualquer campo que registre progresso parcial. Cada campo de "progresso" seria uma correlação direta com `pending_submissions`/`responses`; eliminar esses campos elimina a correlação.
 
-### 3.10 Cron shuffle diário
+### 3.10 Shuffle de fechamento (cron diário)
 
-**Frequência: 1×/dia, meia-noite Brasil (UTC-3 → 03:00 UTC).** Madrugada local = mínimo de respondentes ativos = menos chance de race condition entre submit em curso e shuffle. Frequência baixa também é **deliberada**: cron horário rodaria com 1-2 respostas no buffer e não embaralharia nada útil. Cron diário acumula 40-60+ respostas em pesquisa ativa, o shuffle é estatisticamente forte.
+**Quando roda (1×/dia, meia-noite Brasil → 03:00 UTC):** o cron faz duas coisas, nesta ordem, numa única transação — (1) `cycle_run_daily()` ativa drafts vencidos e **fecha** ciclos cujo `response_window_end` passou; (2) o worker `runClosingShuffle` drena `pending_submissions` **apenas dos ciclos já `closed`** pra `responses`. Um ciclo que fecha hoje é finalizado no mesmo run. Madrugada local = menos submissões em curso = menos race entre submit e shuffle.
+
+**Por que só no fechamento (decisão 2026-06-09):** o agrupamento (§3.5) tem que ser função do conjunto **final** de respondentes. O design anterior drenava o buffer todo dia e gravava `evaluator_role` pós-agrupamento de forma **imutável** sobre contagens parciais; como `is_completed` só cresce, uma categoria que cruzava 2→3 no meio da janela deixava no `responses` final um bucket de **contagem 1** — furando o piso ≥3 (§3.5) na leitura. Finalizar **uma única vez, no fechamento**, elimina isso: nenhuma resposta é carimbada sobre contagem parcial e o resultado é estável. Custo deliberado: enquanto ativo, **não há relatório** (tela nem PDF) — uma vista parcial só mostraria agrupamento provisório, exatamente o que se elimina.
 
 **Processo (uma única transação):**
 
-1. Lê todas as rows de `pending_submissions`.
-2. Embaralha em memória (Fisher-Yates).
-3. **Para cada `evaluatee` no batch**, lê `evaluator_role_categories` da empresa do evaluatee, conta respostas por `hierarchy_level`, e **aplica o algoritmo de agrupamento (§3.5)** — produz o `evaluator_role` final pra cada response (pode ser o original, pode ser o do receptor de outro trecho após agrupamento, pode ser `'general'`).
-4. INSERT em batch em `responses` com `inserted_at_day = NOW()::date` e `evaluator_role` pós-agrupamento. Idem `response_final_comments`.
-5. `DELETE FROM pending_submissions` (zera o buffer).
-6. Commit.
+1. `cycle_run_daily()`: ativa drafts vencidos, **fecha** actives vencidos.
+2. Lê as rows de `pending_submissions` cujos ciclos estão `closed` (join em `cycles.status`).
+3. Embaralha em memória (Fisher-Yates, global).
+4. **Para cada `evaluatee`**, conta respondentes por categoria via `cycle_assignments.is_completed` (contagens **finais** — o ciclo já fechou) e **aplica o algoritmo de agrupamento (§3.5)** — produz o `evaluator_role` final por response (original / receptor do trecho agrupado / `'general'`). Respostas de categorias abaixo do piso são omitidas (§3.5).
+5. INSERT em batch em `responses` (`inserted_at_day = NOW()::date`, `evaluator_role` pós-agrupamento).
+6. Remove **exatamente as rows lidas** de `pending_submissions` (delete por id, race-safe — submissão que chegou no meio do run sobra pro próximo).
+7. Commit.
 
-Resultado: `responses` recebe N respostas embaralhadas e já agregadas conforme a regra de privacidade. **Zero timestamps em hora/minuto/segundo.** Ordem dentro do dia é perdida (embaralhada e gravada sem horário).
+Resultado: `responses` recebe as respostas do ciclo embaralhadas e agregadas conforme a regra de privacidade, **de uma vez**. **Zero timestamps em hora/minuto/segundo**; ordem dentro do batch perdida.
 
 **`responses` (schema final, permanente):** `id` (UUID v4), `cycle_id`, `evaluatee_id`, `question_snapshot_id`, `evaluator_role` (slug pós-agrupamento: `'self'` / categoria do snapshot / `'general'`), `score`, `comment`, `inserted_at_day` (`DATE`). **Não tem `evaluator_id`, `assignment_id`, timestamp preciso, IP, user-agent.** UUID v4 evita reconstrução por ordem de inserção (§3.2).
 
-**Trade-off explícito (worker mais complexo):** o worker precisa ler `evaluator_role_categories` por empresa e aplicar o agrupamento por evaluatee — mais código, mais testes — em troca de schema mais limpo (sem `effective_role_for_report` congelado em `cycle_assignments`). Single source of truth da regra: `responses.evaluator_role`, gravado pelo worker.
+**Trade-off explícito:** o worker é mais complexo (lê `evaluator_role_categories` por empresa, agrupa por evaluatee) e o **relatório só existe pós-fechamento** — em troca de agrupamento **consistente** (zero risco de bucket sub-≥3), schema limpo (sem `effective_role_for_report` congelado em `cycle_assignments`) e single source of truth `responses.evaluator_role`, gravado pelo worker.
 
 ### 3.11 Mitigação de buffer attack
 
