@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { getCompanyContext } from "@/lib/auth/context";
 
 import { getCycleAnyCompany, getCycleSummary } from "../queries";
+import { CloseCycleButton } from "./CloseCycleButton";
 
 /**
  * Read-only details for an active or closed cycle. Drafts redirect
@@ -46,7 +47,12 @@ export default async function CycleDetailsPage(props: {
         >
           ← Voltar para ciclos
         </Link>
-        <StatusPill status={summary.cycle.status} label={statusLabel} />
+        <div className="flex items-center gap-3">
+          {summary.cycle.status === "active" && (
+            <CloseCycleButton cycleId={id} />
+          )}
+          <StatusPill status={summary.cycle.status} label={statusLabel} />
+        </div>
       </div>
 
       <header className="flex flex-col gap-2">

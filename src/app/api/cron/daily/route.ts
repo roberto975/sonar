@@ -3,7 +3,7 @@ import { sql } from "drizzle-orm";
 import { withTenant } from "@/db";
 import { runClosingShuffle } from "@/lib/anonymity/shuffle";
 import { dispatchCycleReminders } from "@/lib/cycles/dispatch-reminders";
-import { type CompanyContext } from "@/lib/auth/context";
+import { SYSTEM_CONTEXT } from "@/lib/auth/system-context";
 
 /**
  * Sonar — daily cron (Vercel Scheduled Function). PRIVACY-CRITICAL path.
@@ -19,15 +19,6 @@ import { type CompanyContext } from "@/lib/auth/context";
  * Logs counts only — never evaluator identity or answer content (§7).
  */
 
-// System context for the cron — there is no logged-in user. withTenant
-// validates userId is a UUID v4; super_admin RLS gates on the role only, so
-// this sentinel never identifies anyone and sets no company scope.
-const CRON_CONTEXT: CompanyContext = {
-  role: "super_admin",
-  userId: "00000000-0000-4000-8000-000000000000",
-  companyId: null,
-};
-
 export async function GET(request: Request): Promise<Response> {
   const secret = process.env.CRON_SECRET;
   const authorization = request.headers.get("authorization");
@@ -36,7 +27,7 @@ export async function GET(request: Request): Promise<Response> {
   }
 
   try {
-    const shuffle = await withTenant(CRON_CONTEXT, async (tx) => {
+    const shuffle = await withTenant(SYSTEM_CONTEXT, async (tx) => {
       // Close due cycles FIRST (cycle_run_daily — M0029: it no longer
       // activates drafts, only closes), so a cycle whose response window ended
       // today is already 'closed' before the shuffle runs — the closing
@@ -56,7 +47,7 @@ export async function GET(request: Request): Promise<Response> {
     // counts only (§7).
     let reminders;
     try {
-      reminders = await dispatchCycleReminders(CRON_CONTEXT);
+      reminders = await dispatchCycleReminders(SYSTEM_CONTEXT);
     } catch (err) {
       console.error("[cron] reminder dispatch failed:", err);
       reminders = { cyclesReminded: 0, sent: 0, failed: 0 };

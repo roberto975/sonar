@@ -14,11 +14,13 @@ import {
   templates,
   users,
 } from "@/db/schema";
+import { runClosingShuffle } from "@/lib/anonymity/shuffle";
 import {
   readAdminCompanyCookie,
   resolveAdminCompany,
 } from "@/lib/auth/admin-company";
 import { getCompanyContext, type CompanyContext } from "@/lib/auth/context";
+import { SYSTEM_CONTEXT } from "@/lib/auth/system-context";
 import { dispatchCycleInvitations } from "@/lib/cycles/dispatch-invitations";
 
 import {
@@ -1085,6 +1087,58 @@ export async function activateCycle(
     ok: true,
     redirectTo: `${LIST_PATH}?flash=activated`,
   };
+}
+
+/**
+ * Close an active cycle NOW (active → closed) and finalize it immediately, so
+ * the report is available at once instead of at the next daily cron.
+ *
+ * Two steps, deliberately in separate transactions: (1) the admin closes their
+ * OWN cycle (their right — the status-transition trigger validates
+ * active→closed and stamps closed_at); (2) the SYSTEM context runs the closing
+ * shuffle (drain pending → responses + write cycle_report_meta) — the SAME
+ * finalization the daily cron does, under super_admin because
+ * pending_submissions is super_admin-only. The admin triggers it but never sees
+ * buffer data. If step 2 throws, the cycle is already closed and the next cron
+ * finalizes it, so the close itself never fails on a finalize error.
+ */
+export async function closeCycle(formData: FormData): Promise<ActionResult> {
+  const ctx = await requireManager();
+  const cycleId = formData.get("cycleId");
+  if (typeof cycleId !== "string" || cycleId.length === 0) {
+    return { ok: false, error: "Ciclo inválido." };
+  }
+
+  let closed = false;
+  try {
+    const rows = await withTenant(ctx, (tx) =>
+      tx
+        .update(cycles)
+        .set({ status: "closed", updatedAt: new Date() })
+        .where(and(eq(cycles.id, cycleId), eq(cycles.status, "active")))
+        .returning({ id: cycles.id }),
+    );
+    closed = rows.length > 0;
+  } catch (err) {
+    return { ok: false, error: mapDbError(err) };
+  }
+  if (!closed) {
+    return {
+      ok: false,
+      error: "Ciclo não está ativo (já encerrado ou ainda em rascunho).",
+    };
+  }
+
+  // Finalize now (see header). Never fails the close — the cron is the backstop.
+  try {
+    await withTenant(SYSTEM_CONTEXT, (tx) => runClosingShuffle(tx));
+  } catch (err) {
+    console.error(`[closeCycle] finalize threw for cycle ${cycleId}:`, err);
+  }
+
+  revalidatePath(LIST_PATH);
+  revalidatePath(`${LIST_PATH}/${cycleId}`);
+  return { ok: true };
 }
 
 /**
