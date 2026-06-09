@@ -4,6 +4,8 @@ import { redirect } from "next/navigation";
 import { getCompanyContext } from "@/lib/auth/context";
 import { getEvaluateeReport, type ReportView } from "@/lib/reports/query";
 
+import { Radar } from "./Radar";
+
 /**
  * Sonar — "Meu relatório" (`/relatorio/[cycleId]`). PRIVACY-CRITICAL
  * (docs/ANONYMITY.md §3.5).
@@ -106,6 +108,15 @@ function ReportBody({ view }: { view: ReportView }) {
           não como uma medida precisa — com poucos respondentes, uma única
           opinião pesa muito na média.
         </Notice>
+      )}
+
+      {data.radar.length >= 3 && (
+        <section className="flex flex-col gap-3">
+          <h2 className="text-sm font-semibold text-text-primary">
+            Médias por seção
+          </h2>
+          <Radar axes={data.radar} />
+        </section>
       )}
 
       <section className="flex flex-col gap-3">
