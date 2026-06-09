@@ -3,55 +3,42 @@
  *
  * The bridge between the DB and the pure aggregation (`aggregateReport`): for
  * one (cycle, evaluatee) it assembles the `AggregationInput` and returns the
- * rendered `ReportData` plus the cycle header + availability status. Runs
- * entirely under the caller's tenant context — every table it reads is
+ * rendered `ReportData` + cycle header + availability status + final score.
+ * Runs entirely under the caller's tenant context — every table it reads is
  * member-readable by RLS (the evaluatee reads their OWN report):
  *   - `cycles` (member: active/closed in company),
- *   - `cycle_assignments` (member: own-evaluatee rows — for the respondent
- *      counts that drive the §3.5 quorum + the grouping reconstruction),
- *   - `evaluator_role_categories` (reports read display_name live),
+ *   - `cycle_report_meta` (member: own-evaluatee row) — the non-self respondent
+ *      count + the weighted final score, computed by the worker at close
+ *      because the member CANNOT read them from `cycle_assignments` (member RLS
+ *      there is evaluator-scoped),
  *   - `responses` (member: rows where they are the evaluatee),
  *   - `cycle_snapshot_sections` / `_questions` (member: active/closed cycle).
- * No privilege escalation, no SECURITY DEFINER.
+ * No `cycle_assignments` read, no privilege escalation, no SECURITY DEFINER.
  *
- * Two things worth calling out:
- *
- *   1. NON-SELF QUORUM. The §3.5 floor counts NON-self respondents only, so
- *      `getReportStatus` is fed `nonSelfRespondentCount` (self excluded), not
- *      the raw completed-assignment count. A report is released only when the
- *      cycle is closed AND ≥2 non-self responded.
- *
- *   2. LABEL RECONSTRUCTION. `responses.evaluator_role` stores the post-
- *      grouping RECEIVER slug, never the composition label ("Líderes +
- *      Gestores"). We rebuild the labels by re-running `simulateGrouping` over
- *      the SAME final respondent counts the closing shuffle used (decision
- *      2026-06-09: grouping is finalized once at close, so this recomputation
- *      is guaranteed to match the stored slugs). See ./buckets.
+ * Section/question means come straight from `responses` (which the member can
+ * read), grouped by the post-grouping slug — no per-category label
+ * reconstruction here (the detail view shows section + self, not per-category
+ * buckets), so the §3.5 grouping isn't recomputed at read time.
  */
 
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 
 import { withTenant } from "@/db";
 import {
-  cycleAssignments,
+  cycleReportMeta,
   cycleSnapshotQuestions,
   cycleSnapshotSections,
   cycles,
-  evaluatorRoleCategories,
   responses,
 } from "@/db/schema";
 import { type CompanyContext } from "@/lib/auth/context";
-import { simulateGrouping, type CategoryMeta } from "@/lib/anonymity/grouping";
 
 import { aggregateReport, type ReportData } from "./aggregate";
-import { bucketMetasFromGrouping } from "./buckets";
 import {
   getReportStatus,
   type CycleStatusForReport,
   type ReportStatus,
 } from "./status";
-
-const SELF_SLUG = "self";
 
 export interface ReportCycleMeta {
   id: string;
@@ -65,12 +52,25 @@ export interface ReportCycleMeta {
   scaleLabels: string[] | null;
 }
 
+export interface ReportFinalScore {
+  /** Weighted final score over non-self raters, 0–100 (null if no data). */
+  evaluators: number | null;
+  /** Same formula over the self-assessment — the contrast. */
+  self: number | null;
+}
+
 export interface ReportView {
   cycle: ReportCycleMeta;
   status: ReportStatus;
-  /** Aggregated report. Null when the cycle isn't closed yet (no responses
-   *  exist) or quorum failed — the page renders the status message instead. */
+  /** Aggregated report. Null unless the cycle is closed with quorum. */
   data: ReportData | null;
+  /** Headline final score (from cycle_report_meta). Null unless available. */
+  finalScore: ReportFinalScore | null;
+}
+
+/** numeric column → number, preserving null. Drizzle returns numeric as string. */
+function toScore(value: string | null): number | null {
+  return value === null ? null : Number(value);
 }
 
 /**
@@ -88,7 +88,6 @@ export async function getEvaluateeReport(
     const [cycleRow] = await tx
       .select({
         id: cycles.id,
-        companyId: cycles.companyId,
         name: cycles.name,
         description: cycles.description,
         status: cycles.status,
@@ -112,64 +111,33 @@ export async function getEvaluateeReport(
       scaleLabels: cycleRow.scaleLabels,
     };
 
-    // Company categories (for self-detection, the §3.5 grouping, and labels).
-    const categories: CategoryMeta[] = await tx
+    // The aggregates the worker persisted at close. No row → not finalized
+    // (nobody responded, or a manual close hasn't been drained yet) → count 0.
+    const [meta] = await tx
       .select({
-        id: evaluatorRoleCategories.id,
-        slug: evaluatorRoleCategories.slug,
-        displayName: evaluatorRoleCategories.displayName,
-        hierarchyLevel: evaluatorRoleCategories.hierarchyLevel,
+        nonSelfRespondentCount: cycleReportMeta.nonSelfRespondentCount,
+        finalScore: cycleReportMeta.finalScore,
+        finalScoreSelf: cycleReportMeta.finalScoreSelf,
       })
-      .from(evaluatorRoleCategories)
-      .where(eq(evaluatorRoleCategories.companyId, cycleRow.companyId));
-
-    // Completed respondents per category for this evaluatee — the same basis
-    // the closing shuffle used. One row per respondent (not per answer).
-    const countRows = await tx
-      .select({
-        categoryId: cycleAssignments.evaluatorRoleCategoryId,
-        n: sql<number>`count(*)::int`,
-      })
-      .from(cycleAssignments)
+      .from(cycleReportMeta)
       .where(
         and(
-          eq(cycleAssignments.cycleId, cycleId),
-          eq(cycleAssignments.evaluateeId, evaluateeId),
-          eq(cycleAssignments.isCompleted, true),
+          eq(cycleReportMeta.cycleId, cycleId),
+          eq(cycleReportMeta.evaluateeId, evaluateeId),
         ),
       )
-      .groupBy(cycleAssignments.evaluatorRoleCategoryId);
+      .limit(1);
 
-    const completedCountsByCategoryId: Record<string, number> = {};
-    for (const row of countRows) {
-      completedCountsByCategoryId[row.categoryId] = Number(row.n);
+    const nonSelfRespondentCount = meta?.nonSelfRespondentCount ?? 0;
+    const status = getReportStatus(cycle.status, nonSelfRespondentCount);
+    if (status !== "available") {
+      return { cycle, status, data: null, finalScore: null };
     }
 
-    const selfCategoryId = categories.find((c) => c.slug === SELF_SLUG)?.id;
-    const hasSelfAssessment = selfCategoryId
-      ? (completedCountsByCategoryId[selfCategoryId] ?? 0) > 0
-      : false;
-    // §3.5 quorum is NON-self: self never substitutes for a real respondent.
-    const nonSelfRespondentCount = categories
-      .filter((c) => c.slug !== SELF_SLUG)
-      .reduce((sum, c) => sum + (completedCountsByCategoryId[c.id] ?? 0), 0);
-
-    const status = getReportStatus(cycle.status, nonSelfRespondentCount);
-    if (status !== "available") return { cycle, status, data: null };
-
-    // Rebuild the bucket labels from the SAME counts the worker grouped on.
-    const grouping = simulateGrouping({
-      countsByCategoryId: completedCountsByCategoryId,
-      categories,
-      hasSelfAssessment,
-    });
-    const categoriesById = new Map(
-      categories.map((c) => [
-        c.id,
-        { slug: c.slug, hierarchyLevel: c.hierarchyLevel },
-      ]),
-    );
-    const buckets = bucketMetasFromGrouping(grouping, categoriesById);
+    const finalScore: ReportFinalScore = {
+      evaluators: toScore(meta?.finalScore ?? null),
+      self: toScore(meta?.finalScoreSelf ?? null),
+    };
 
     const responseRows = await tx
       .select({
@@ -186,9 +154,9 @@ export async function getEvaluateeReport(
         ),
       );
 
-    // Sections/questions are scoped to what this evaluatee was actually asked,
+    // Sections/questions scoped to what this evaluatee was actually asked,
     // derived from the answered snapshot questions (their template). Guards the
-    // closed-but-not-yet-shuffled window: no responses → empty report data, and
+    // closed-but-not-yet-shuffled window: no responses → empty report data and
     // the page falls back to the unavailability message via hasAnyNonSelf.
     const questionIds = [
       ...new Set(responseRows.map((r) => r.snapshotQuestionId)),
@@ -232,10 +200,12 @@ export async function getEvaluateeReport(
         position: q.displayOrder,
       })),
       responses: responseRows,
-      buckets,
+      // The detail view doesn't show per-category buckets, so no labels are
+      // reconstructed — aggregate groups by the stored slug directly.
+      buckets: [],
       nonSelfRespondentCount,
     });
 
-    return { cycle, status, data };
+    return { cycle, status, data, finalScore };
   });
 }

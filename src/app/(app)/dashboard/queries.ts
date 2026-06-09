@@ -1,8 +1,9 @@
-import { and, count, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 
 import { withTenant } from "@/db";
 import {
   cycleAssignments,
+  cycleReportMeta,
   cycles,
   users,
 } from "@/db/schema";
@@ -187,20 +188,22 @@ export async function listEvaluateeReports(
   userId: string,
 ): Promise<MyReport[]> {
   return withTenant(ctx, async (tx) => {
+    // Reads cycle_report_meta (member reads own evaluatee rows), NOT
+    // cycle_assignments — member RLS there is evaluator-scoped, so a member
+    // can't read the rows where they are the evaluatee (the count would read
+    // as 0). Meta exists only for CLOSED cycles (the worker writes it at
+    // close), so this lists exactly the cycles that actually have a report —
+    // an active cycle has no report to show yet.
     const rows = await tx
       .select({
         cycleId: cycles.id,
         cycleName: cycles.name,
         cycleStatus: cycles.status,
-        completedCount: count(
-          sql`CASE WHEN ${cycleAssignments.isCompleted} THEN 1 END`,
-        ),
-        totalCount: count(cycleAssignments.id),
+        nonSelfRespondentCount: cycleReportMeta.nonSelfRespondentCount,
       })
-      .from(cycleAssignments)
-      .innerJoin(cycles, eq(cycles.id, cycleAssignments.cycleId))
-      .where(eq(cycleAssignments.evaluateeId, userId))
-      .groupBy(cycles.id, cycles.name, cycles.status, cycles.activatedAt, cycles.createdAt)
+      .from(cycleReportMeta)
+      .innerJoin(cycles, eq(cycles.id, cycleReportMeta.cycleId))
+      .where(eq(cycleReportMeta.evaluateeId, userId))
       .orderBy(
         sql`${cycles.activatedAt} DESC NULLS LAST`,
         desc(cycles.createdAt),
@@ -211,7 +214,7 @@ export async function listEvaluateeReports(
         cycleId: row.cycleId,
         cycleName: row.cycleName,
         cycleStatus: status,
-        status: getReportStatus(status, Number(row.completedCount)),
+        status: getReportStatus(status, row.nonSelfRespondentCount),
       };
     });
   });
