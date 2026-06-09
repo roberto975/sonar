@@ -19,6 +19,7 @@
  */
 
 import {
+  type QuestionComment,
   type QuestionReport,
   type SectionReport,
 } from "@/lib/reports/aggregate";
@@ -131,6 +132,33 @@ function ScoreRow({
   );
 }
 
+/**
+ * Anonymous, shuffled comments for a question. Order is already randomized at
+ * write time (the closing shuffle global Fisher-Yates), and NO attribution is
+ * shown — only the comment text crosses to the reader (docs/ANONYMITY.md §3.4;
+ * the respondent owns stylometric risk, see docs/COMMENTS_RISK.md). Per-category
+ * attribution is a later slice (it needs the §3.5 label reconstruction).
+ */
+function CommentList({ comments }: { comments: QuestionComment[] }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-xs font-medium text-text-tertiary">
+        Comentários ({comments.length})
+      </span>
+      <ul className="flex flex-col gap-1.5">
+        {comments.map((comment, i) => (
+          <li
+            key={i}
+            className="border-l-2 border-border-default pl-3 text-sm text-text-secondary"
+          >
+            {comment.text}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export function SectionGauges({
   sections,
   questions,
@@ -171,12 +199,16 @@ export function SectionGauges({
             {sectionQuestions.length > 0 && (
               <div className="mt-3 flex flex-col gap-2.5 border-t border-border-subtle pl-5 pt-3">
                 {sectionQuestions.map((q) => (
-                  <ScoreRow
-                    key={q.questionId}
-                    label={q.text}
-                    overall={q.overall?.mean ?? null}
-                    self={q.self}
-                  />
+                  <div key={q.questionId} className="flex flex-col gap-2">
+                    <ScoreRow
+                      label={q.text}
+                      overall={q.overall?.mean ?? null}
+                      self={q.self}
+                    />
+                    {q.comments.length > 0 && (
+                      <CommentList comments={q.comments} />
+                    )}
+                  </div>
                 ))}
               </div>
             )}
