@@ -831,13 +831,26 @@ try {
         }
       }
 
+      // M0030 added pending_submissions_admin_insert (admins are cycle
+      // participants too), so the count is 3: super_admin ALL + member INSERT +
+      // admin INSERT. Verify the admin policy by name too — a bare count would
+      // pass if the admin policy were dropped and some other policy added.
       const pPending = await client.query(
-        `SELECT count(*)::int AS n FROM pg_policies
+        `SELECT policyname FROM pg_policies
           WHERE schemaname='public' AND tablename='pending_submissions'`,
       );
-      if (pPending.rows[0].n !== 2) {
+      if (pPending.rows.length !== 3) {
         throw new Error(
-          `M0017: expected 2 policies on pending_submissions, got ${pPending.rows[0].n}`,
+          `M0017+M0030: expected 3 policies on pending_submissions, got ${pPending.rows.length}`,
+        );
+      }
+      if (
+        !pPending.rows.some(
+          (r) => r.policyname === "pending_submissions_admin_insert",
+        )
+      ) {
+        throw new Error(
+          "M0030: pending_submissions_admin_insert policy missing",
         );
       }
       const pResponses = await client.query(
@@ -851,7 +864,7 @@ try {
       }
 
       console.log(
-        `M0017 structural OK: 2 new tables, 1 INVOKER function, 2 triggers, RLS forced, 2+3 policies; M0023 retired the SQL cascade/shuffle (now TS + worker); "4 doors" invariant intact`,
+        `M0017 structural OK: 2 new tables, 1 INVOKER function, 2 triggers, RLS forced, 3+3 policies (pending +M0030 admin INSERT); M0023 retired the SQL cascade/shuffle (now TS + worker); "4 doors" invariant intact`,
       );
     } finally {
       client.release();

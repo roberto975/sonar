@@ -211,6 +211,13 @@
       "when": 1781026086245,
       "tag": "0029_cron_only_closes",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1781032137247,
+      "tag": "0030_avaliar_admin_participant",
+      "breakpoints": true
     }
   ]
 }
