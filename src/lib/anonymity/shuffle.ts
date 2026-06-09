@@ -19,41 +19,53 @@
  * only ever show provisional grouping, which is exactly what we are
  * eliminating.
  *
- * Per (closed) evaluatee it applies the §3.5 grouping (via
- * `planEvaluateeResponses` → the single source of truth `simulateGrouping`),
- * shuffles ALL rows globally so insertion order carries no who-submitted-what
- * signal, batch-inserts, and clears the processed buffer rows. `responses`
- * store NO evaluator_id — only the pooled role + a DATE (no time).
+ * Per (closed) evaluatee it (1) applies the §3.5 grouping (via
+ * `planEvaluateeResponses` → the single source of truth `simulateGrouping`)
+ * and batch-inserts shuffled `responses` (NO evaluator_id, DATE only), and
+ * (2) writes a `cycle_report_meta` row: the non-self respondent count and the
+ * weighted final score (computeFinalScores). Step 2 exists because a member
+ * CANNOT read those at report time — member RLS on `cycle_assignments` is
+ * evaluator-scoped, and the section weights live on the assignment-side
+ * snapshot template. The privileged worker computes them once, here, and
+ * persists ONLY the aggregates (no per-evaluator data, nothing about who
+ * responded). See docs/ANONYMITY.md §3.5 + cycle_report_meta.ts.
  *
- * Counts feeding the grouping come from `cycle_assignments` (is_completed) —
- * one row per respondent — NOT from `pending_submissions` (which has no
- * evaluator_id and N rows per respondent). The two never join. Because the
- * cycle is closed, is_completed is final, so these counts no longer move.
+ * Counts feeding the grouping + the meta come from `cycle_assignments`
+ * (is_completed) — one row per respondent — NOT from `pending_submissions`
+ * (which has no evaluator_id and N rows per respondent). The two never join.
+ * Because the cycle is closed, is_completed is final, so these counts no longer
+ * move.
  *
  * Runs inside a system super_admin transaction (the only role that may read
- * `pending_submissions`); the caller is src/app/api/cron/daily/route.ts, which
- * closes due cycles (cycle_run_daily) BEFORE calling this so a cycle that
- * closes today is finalized in the same run. A cycle closed manually by an
- * admin is finalized by the next cron run (or directly, when the close action
- * calls this worker — Sprint 4 deliverable #8).
+ * `pending_submissions` and write `cycle_report_meta`); the caller is
+ * src/app/api/cron/daily/route.ts, which closes due cycles (cycle_run_daily)
+ * BEFORE calling this so a cycle that closes today is finalized in the same
+ * run. A cycle closed manually by an admin is finalized by the next cron run
+ * (or directly, when the close action calls this worker — Sprint 4 #8).
  */
 
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 
 import { type Tx } from "@/db";
 import {
   cycleAssignments,
+  cycleReportMeta,
+  cycleSnapshotQuestions,
+  cycleSnapshotTemplateSections,
   cycles,
   evaluatorRoleCategories,
   pendingSubmissions,
   responses,
 } from "@/db/schema";
+import { computeFinalScores } from "@/lib/reports/final-score";
 
 import { type CategoryMeta } from "./grouping";
 import {
   planEvaluateeResponses,
   type PlannedResponse,
 } from "./response-planning";
+
+const SELF_SLUG = "self";
 
 /**
  * Fisher-Yates in place. Math.random is intentional here — this is a server
@@ -73,15 +85,30 @@ export interface ShuffleResult {
   shuffled: number;
   omitted: number;
   evaluatees: number;
+  metaWritten: number;
+}
+
+type MetaRow = {
+  cycleId: string;
+  evaluateeId: string;
+  nonSelfRespondentCount: number;
+  finalScore: string | null;
+  finalScoreSelf: string | null;
+};
+
+/** numeric → 2-decimal string for the DB, or null. */
+function toNumericString(value: number | null): string | null {
+  return value === null ? null : value.toFixed(2);
 }
 
 /**
  * Drain `pending_submissions` → `responses` for every buffered (cycle,
- * evaluatee) whose cycle has CLOSED. Reads the buffer once (capturing ids for
- * a race-safe delete), plans each evaluatee's rows over the final respondent
- * counts, shuffles GLOBALLY, batch-inserts, then deletes exactly the rows it
- * read. The caller provides a super_admin transaction and has already closed
- * due cycles. Active cycles' buffers are left entirely untouched.
+ * evaluatee) whose cycle has CLOSED, and write each one's `cycle_report_meta`.
+ * Reads the buffer once (capturing ids for a race-safe delete), plans each
+ * evaluatee's rows over the final respondent counts, shuffles GLOBALLY,
+ * batch-inserts, upserts the per-evaluatee meta, then deletes exactly the rows
+ * it read. The caller provides a super_admin transaction and has already
+ * closed due cycles. Active cycles' buffers are left entirely untouched.
  */
 export async function runClosingShuffle(tx: Tx): Promise<ShuffleResult> {
   // Only closed cycles. The join also carries company_id so we don't re-query
@@ -102,7 +129,7 @@ export async function runClosingShuffle(tx: Tx): Promise<ShuffleResult> {
     .where(eq(cycles.status, "closed"));
 
   if (buffered.length === 0) {
-    return { shuffled: 0, omitted: 0, evaluatees: 0 };
+    return { shuffled: 0, omitted: 0, evaluatees: 0, metaWritten: 0 };
   }
 
   // Group buffered answers by (cycle, evaluatee). Both ids are fixed-length
@@ -115,10 +142,14 @@ export async function runClosingShuffle(tx: Tx): Promise<ShuffleResult> {
     else groups.set(key, [row]);
   }
 
-  // Per-run cache (cycles in one run usually share a handful of companies).
+  // Per-run caches. Cycles in one run usually share a handful of companies; an
+  // evaluatee's section weights are keyed by their snapshot template.
   const categoriesByCompany = new Map<string, CategoryMeta[]>();
+  const questionSectionByCycle = new Map<string, Map<string, string>>();
+  const weightsByTemplate = new Map<string, Map<string, number>>();
 
   const allRows: PlannedResponse[] = [];
+  const metaRows: MetaRow[] = [];
   let totalOmitted = 0;
 
   for (const group of groups.values()) {
@@ -162,7 +193,7 @@ export async function runClosingShuffle(tx: Tx): Promise<ShuffleResult> {
       completedCountsByCategoryId[row.categoryId] = Number(row.n);
     }
 
-    const selfCategory = categories.find((c) => c.slug === "self");
+    const selfCategory = categories.find((c) => c.slug === SELF_SLUG);
     const hasSelfAssessment = selfCategory
       ? (completedCountsByCategoryId[selfCategory.id] ?? 0) > 0
       : false;
@@ -182,6 +213,79 @@ export async function runClosingShuffle(tx: Tx): Promise<ShuffleResult> {
     });
     allRows.push(...rows);
     totalOmitted += omitted;
+
+    // --- cycle_report_meta: the aggregates the member can't derive (RLS) ---
+
+    // §3.5 quorum/reliability basis: NON-self respondents (self never counts).
+    const nonSelfRespondentCount = categories
+      .filter((c) => c.slug !== SELF_SLUG)
+      .reduce((sum, c) => sum + (completedCountsByCategoryId[c.id] ?? 0), 0);
+
+    // question → section (per cycle) and section → weight (per the evaluatee's
+    // frozen snapshot template) feed the weighted final score.
+    let questionToSection = questionSectionByCycle.get(cycleId);
+    if (!questionToSection) {
+      const qRows = await tx
+        .select({
+          id: cycleSnapshotQuestions.id,
+          sectionId: cycleSnapshotQuestions.snapshotSectionId,
+        })
+        .from(cycleSnapshotQuestions)
+        .where(eq(cycleSnapshotQuestions.cycleId, cycleId));
+      questionToSection = new Map(qRows.map((r) => [r.id, r.sectionId]));
+      questionSectionByCycle.set(cycleId, questionToSection);
+    }
+
+    const [templateRow] = await tx
+      .select({ snapshotTemplateId: cycleAssignments.snapshotTemplateId })
+      .from(cycleAssignments)
+      .where(
+        and(
+          eq(cycleAssignments.cycleId, cycleId),
+          eq(cycleAssignments.evaluateeId, evaluateeId),
+          isNotNull(cycleAssignments.snapshotTemplateId),
+        ),
+      )
+      .limit(1);
+    const snapshotTemplateId = templateRow?.snapshotTemplateId ?? null;
+
+    let weightBySectionId = new Map<string, number>();
+    if (snapshotTemplateId) {
+      let cached = weightsByTemplate.get(snapshotTemplateId);
+      if (!cached) {
+        const wRows = await tx
+          .select({
+            sectionId: cycleSnapshotTemplateSections.snapshotSectionId,
+            weight: cycleSnapshotTemplateSections.weight,
+          })
+          .from(cycleSnapshotTemplateSections)
+          .where(
+            eq(
+              cycleSnapshotTemplateSections.snapshotTemplateId,
+              snapshotTemplateId,
+            ),
+          );
+        cached = new Map(wRows.map((r) => [r.sectionId, r.weight]));
+        weightsByTemplate.set(snapshotTemplateId, cached);
+      }
+      weightBySectionId = cached;
+    }
+
+    // Compute over the PLANNED rows (post-grouping, post-drop) so the headline
+    // score matches the per-section/question means the report renders.
+    const finalScores = computeFinalScores({
+      rows,
+      sectionByQuestionId: questionToSection,
+      weightBySectionId,
+    });
+
+    metaRows.push({
+      cycleId,
+      evaluateeId,
+      nonSelfRespondentCount,
+      finalScore: toNumericString(finalScores.evaluators),
+      finalScoreSelf: toNumericString(finalScores.self),
+    });
   }
 
   // Global shuffle across ALL evaluatees/respondents — breaks any
@@ -190,6 +294,22 @@ export async function runClosingShuffle(tx: Tx): Promise<ShuffleResult> {
 
   if (allRows.length > 0) {
     await tx.insert(responses).values(allRows);
+  }
+
+  // Upsert the per-evaluatee meta (regenerable; re-runs overwrite).
+  if (metaRows.length > 0) {
+    await tx
+      .insert(cycleReportMeta)
+      .values(metaRows)
+      .onConflictDoUpdate({
+        target: [cycleReportMeta.cycleId, cycleReportMeta.evaluateeId],
+        set: {
+          nonSelfRespondentCount: sql`excluded.non_self_respondent_count`,
+          finalScore: sql`excluded.final_score`,
+          finalScoreSelf: sql`excluded.final_score_self`,
+          computedAt: sql`now()`,
+        },
+      });
   }
 
   // Race-safe: delete exactly the rows we read (not a blanket DELETE), so a
@@ -205,5 +325,6 @@ export async function runClosingShuffle(tx: Tx): Promise<ShuffleResult> {
     shuffled: allRows.length,
     omitted: totalOmitted,
     evaluatees: groups.size,
+    metaWritten: metaRows.length,
   };
 }
