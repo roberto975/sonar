@@ -22,8 +22,12 @@
  * RLS (ENABLE + FORCE):
  *   - super_admin: FOR ALL — the worker writes as super_admin; transversal.
  *   - member: FOR SELECT where evaluatee_id = current_user_id — own report.
- *   - admin: NO policy. `final_score` is report CONTENT, and admin V1 sees
- *     completion status only, never content (PRODUCT §2). Fail-closed.
+ *   - admin: FOR SELECT where evaluatee_id = current_user_id (M0030) — an
+ *     admin-evaluatee reads their OWN report, since admins are cycle
+ *     participants too (PRODUCT eligibility). NOT company-wide: every other
+ *     report stays closed to admin — admin V1 sees the completion status of
+ *     reports it doesn't own, never their content (PRODUCT §2). Fail-closed
+ *     for everyone else.
  * Regenerable (the worker upserts on re-run) — no immutability trigger, unlike
  * `responses`.
  *

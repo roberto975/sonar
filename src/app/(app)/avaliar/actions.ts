@@ -18,14 +18,14 @@ import { getCompanyContext } from "@/lib/auth/context";
 /**
  * Sonar — submit an evaluation (Sprint 3 F5). PRIVACY-CRITICAL.
  *
- * Writes the member's answers to `pending_submissions` (which stores NO
+ * Writes the participant's answers to `pending_submissions` (which stores NO
  * evaluator identity — docs/ANONYMITY.md §3.9) and flips the assignment's
  * `is_completed`, in ONE transaction, race-safe against double-submit
  * (multiple browser tabs):
  *
  *   - `SELECT ... FOR UPDATE` locks the assignment row, serializing
  *     concurrent submits of the same assignment.
- *   - The INSERT runs while `is_completed` is still false (the member
+ *   - The INSERT runs while `is_completed` is still false (the member/admin
  *     INSERT policy on pending_submissions requires that); we flip
  *     `is_completed` LAST. A second tab, on acquiring the lock after the
  *     first transaction commits, re-reads `is_completed = true` and aborts
@@ -58,8 +58,13 @@ export async function submitResponses(
   payload: unknown,
 ): Promise<SubmitResponsesResult> {
   const ctx = await getCompanyContext();
-  if (ctx.role !== "member") {
-    return { ok: false, error: "Apenas membros respondem avaliações." };
+  // Members AND admins respond to evaluations: PRODUCT eligibility includes
+  // both (the cycle wizard offers admins as evaluatees/evaluators). super_admin
+  // is the transversal Serraggio operator — never a participant — so it stays
+  // out. The per-role write path is enforced below by RLS (pending_submissions
+  // member/admin INSERT) + the cycle_assignments triggers (M0030).
+  if (ctx.role !== "member" && ctx.role !== "admin") {
+    return { ok: false, error: "Apenas participantes respondem avaliações." };
   }
 
   const parsed = SubmitResponsesSchema.safeParse(payload);
@@ -78,8 +83,10 @@ export async function submitResponses(
     return await withTenant(
       ctx,
       async (tx): Promise<SubmitResponsesResult> => {
-        // 1. Lock the assignment (RLS scopes to evaluator_id = me). The
-        //    FOR UPDATE is the serialization point for concurrent tabs.
+        // 1. Lock the assignment — the WHERE clause + RLS scope it to the
+        //    caller's OWN assignment (member: evaluator-scoped policy; admin:
+        //    company policy + the evaluatorId filter). The FOR UPDATE is the
+        //    serialization point for concurrent tabs.
         const [assignment] = await tx
           .select({
             isCompleted: cycleAssignments.isCompleted,
@@ -200,7 +207,7 @@ export async function submitResponses(
         }
 
         // 5. Insert one row per answer. `is_completed` is still false here,
-        //    so the member INSERT policy admits these rows.
+        //    so the member/admin INSERT policy admits these rows.
         await tx.insert(pendingSubmissions).values(
           questionRows.map((question) => {
             const answer = answerByQuestion.get(question.id)!;
