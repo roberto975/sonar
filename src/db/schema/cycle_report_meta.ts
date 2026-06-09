@@ -1,0 +1,92 @@
+/**
+ * Sonar — cycle_report_meta (per-evaluatee report aggregates). PRIVACY-CRITICAL
+ * (docs/ANONYMITY.md §3.5; decision 2026-06-09, Option A).
+ *
+ * One row per (cycle, evaluatee), written by the closing shuffle worker
+ * (super_admin) at cycle close. Holds ONLY the safe aggregates the evaluatee's
+ * own report needs but cannot derive under member RLS.
+ *
+ * Why this table exists: a member CAN read `responses` about themselves (so the
+ * report's per-section/per-question means come straight from there), but the
+ * member RLS on `cycle_assignments` is EVALUATOR-scoped — a member cannot read
+ * the rows where they are the evaluatee. So the two things the report needs
+ * from the assignment side — the non-self RESPONDENT count (quorum + the
+ * low-reliability caveat) and the weighted FINAL SCORE (which needs the
+ * template's frozen section weights) — are computed once, at close, by the
+ * privileged worker, and persisted here for the member to read.
+ *
+ * Deliberately NO per-evaluator data: no evaluator_id, no per-rater
+ * is_completed — nothing that reveals WHO responded (which the report path
+ * takes pains to hide; see src/lib/reports/status.ts). Only counts + scores.
+ *
+ * RLS (ENABLE + FORCE):
+ *   - super_admin: FOR ALL — the worker writes as super_admin; transversal.
+ *   - member: FOR SELECT where evaluatee_id = current_user_id — own report.
+ *   - admin: NO policy. `final_score` is report CONTENT, and admin V1 sees
+ *     completion status only, never content (PRODUCT §2). Fail-closed.
+ * Regenerable (the worker upserts on re-run) — no immutability trigger, unlike
+ * `responses`.
+ *
+ * Added by migration M0028. RLS/policies/GRANT live in that migration SQL
+ * (Drizzle-invisible), same pattern as every other tenant table.
+ */
+
+import { sql } from "drizzle-orm";
+import {
+  check,
+  integer,
+  numeric,
+  pgTable,
+  timestamp,
+  unique,
+  uuid,
+} from "drizzle-orm/pg-core";
+
+import { cycles } from "./cycles";
+import { users } from "./users";
+
+export const cycleReportMeta = pgTable(
+  "cycle_report_meta",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    cycleId: uuid("cycle_id")
+      .notNull()
+      .references(() => cycles.id, { onDelete: "cascade" }),
+    // RESTRICT mirrors `responses` — a user with report history isn't
+    // hard-deleted (soft-delete via is_active); cleanup goes via the cycle
+    // (CASCADE above).
+    evaluateeId: uuid("evaluatee_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    // Distinct completed NON-self respondents. Drives quorum (≥2) and the
+    // low-reliability caveat (<4). 0 is valid (nobody non-self responded).
+    nonSelfRespondentCount: integer("non_self_respondent_count").notNull(),
+    // Weighted final score 0–100 (per-question, section-weight multiplier —
+    // template_sections.ts formula). NULL when there's no releasable non-self
+    // data. numeric → string in Drizzle; the worker writes/reads convert.
+    finalScore: numeric("final_score", { precision: 5, scale: 2 }),
+    // Same formula over the self-assessment — the self×others contrast.
+    finalScoreSelf: numeric("final_score_self", { precision: 5, scale: 2 }),
+    computedAt: timestamp("computed_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    unique("cycle_report_meta_cycle_evaluatee_unique").on(
+      table.cycleId,
+      table.evaluateeId,
+    ),
+    check(
+      "cycle_report_meta_non_self_count_non_negative",
+      sql`${table.nonSelfRespondentCount} >= 0`,
+    ),
+    check(
+      "cycle_report_meta_final_score_range",
+      sql`(${table.finalScore} IS NULL OR (${table.finalScore} >= 0 AND ${table.finalScore} <= 100))
+          AND (${table.finalScoreSelf} IS NULL OR (${table.finalScoreSelf} >= 0 AND ${table.finalScoreSelf} <= 100))`,
+    ),
+  ],
+);
+
+export type CycleReportMeta = typeof cycleReportMeta.$inferSelect;
+export type NewCycleReportMeta = typeof cycleReportMeta.$inferInsert;
