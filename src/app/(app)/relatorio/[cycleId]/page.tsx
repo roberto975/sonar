@@ -6,6 +6,7 @@ import { getEvaluateeReport, type ReportView } from "@/lib/reports/query";
 
 import { Radar } from "./Radar";
 import { SectionBars } from "./SectionBars";
+import { SectionGauges } from "./SectionGauges";
 
 /**
  * Sonar — "Meu relatório" (`/relatorio/[cycleId]`). PRIVACY-CRITICAL
@@ -24,9 +25,9 @@ import { SectionBars } from "./SectionBars";
  *   - available   → render. A low-reliability caveat rides along when there
  *                   were fewer than 4 non-self respondents (docs/LIMITS.md §2).
  *
- * This slice renders the gates + header + per-section summary (overall vs
- * self). The radar, per-section/per-question detail, shuffled comments, and
- * PDF export are subsequent Sprint 4 slices that build on this same
+ * Layout when available: an overview chart (radar for 3–8 sections, bars for
+ * ≥9, none for <3) + a per-section detail (SectionGauges) that expands to
+ * per-question. Shuffled comments and PDF export are later slices on this same
  * `getEvaluateeReport` data.
  */
 export default async function ReportPage(props: {
@@ -115,6 +116,8 @@ function ReportBody({ view }: { view: ReportView }) {
         </Notice>
       )}
 
+      {/* Overview chart: radar (3–8 sections) or bars (≥9). Under 3 sections a
+          radar/bars is degenerate, so the per-section detail below stands alone. */}
       {useBars ? (
         <section className="flex flex-col gap-3">
           <h2 className="text-sm font-semibold text-text-primary">
@@ -123,42 +126,22 @@ function ReportBody({ view }: { view: ReportView }) {
           <SectionBars axes={data.radar} />
         </section>
       ) : (
-        <>
-          {sectionCount >= 3 && (
-            <section className="flex flex-col gap-3">
-              <h2 className="text-sm font-semibold text-text-primary">
-                Médias por seção
-              </h2>
-              <Radar axes={data.radar} />
-            </section>
-          )}
-
+        sectionCount >= 3 && (
           <section className="flex flex-col gap-3">
             <h2 className="text-sm font-semibold text-text-primary">
-              Visão por seção
+              Médias por seção
             </h2>
-            <ul className="flex flex-col gap-2">
-              {data.sections.map((section) => (
-                <li
-                  key={section.sectionId}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-md)] border border-border-subtle bg-surface-card px-4 py-3"
-                >
-                  <span className="text-sm text-text-primary">
-                    {section.name}
-                  </span>
-                  <div className="flex items-center gap-5 text-sm">
-                    <Metric
-                      label="Avaliadores"
-                      value={formatScore(section.overall?.mean)}
-                    />
-                    <Metric label="Você" value={formatScore(section.self)} />
-                  </div>
-                </li>
-              ))}
-            </ul>
+            <Radar axes={data.radar} />
           </section>
-        </>
+        )
       )}
+
+      <section className="flex flex-col gap-3">
+        <h2 className="text-sm font-semibold text-text-primary">
+          Detalhamento por seção
+        </h2>
+        <SectionGauges sections={data.sections} questions={data.questions} />
+      </section>
 
       {cycle.scaleLabels && cycle.scaleLabels.length === 5 && (
         <p className="text-xs text-text-tertiary">
@@ -166,15 +149,6 @@ function ReportBody({ view }: { view: ReportView }) {
         </p>
       )}
     </div>
-  );
-}
-
-function Metric({ label, value }: { label: string; value: string }) {
-  return (
-    <span className="flex items-baseline gap-1.5">
-      <span className="text-xs text-text-secondary">{label}</span>
-      <span className="font-semibold text-text-primary">{value}</span>
-    </span>
   );
 }
 
@@ -201,12 +175,6 @@ function Notice({
       <span className="text-sm text-text-secondary">{children}</span>
     </div>
   );
-}
-
-/** One decimal, pt-BR comma. "—" when there's no value. */
-function formatScore(value: number | null | undefined): string {
-  if (value === null || value === undefined) return "—";
-  return value.toFixed(1).replace(".", ",");
 }
 
 function formatDate(date: Date): string {
