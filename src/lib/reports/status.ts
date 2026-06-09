@@ -36,6 +36,20 @@ export type ReportStatus =
 const PARTIAL_THRESHOLD = 3;
 const FINAL_QUORUM = 2;
 
+/**
+ * Below this many non-self respondents, an available report carries an
+ * explicit low-reliability caveat (research-backed, decision 2026-06-09 —
+ * docs/ANONYMITY.md §3.5 + docs/LIMITS.md). This is NOT the release floor:
+ * FINAL_QUORUM (2) decides whether the report exists at all, an ANONYMITY
+ * gate. RELIABILITY_THRESHOLD is orthogonal — the report still renders and
+ * exports, but the UI flags it as indicative, not statistically reliable,
+ * because individual-score reliability needs far more raters (~8 peers for
+ * r=.70; Greguras & Robie 1998) and n≤2-3 is a "microsample" (Bracken &
+ * Rose 2011). 4 is the agreed line: a report built on 2-3 non-self answers
+ * is honest-but-weak; ≥4 stops nagging.
+ */
+const RELIABILITY_THRESHOLD = 4;
+
 export function getReportStatus(
   cycleStatus: CycleStatusForReport,
   completedCount: number,
@@ -59,4 +73,15 @@ export function getReportStatus(
  */
 export function canExportPdf(status: ReportStatus): boolean {
   return status === "available";
+}
+
+/**
+ * Whether an available report should carry a low-reliability caveat. Takes
+ * the non-self respondent count (same basis as the quorum — `self` never
+ * counts). True for the honest-but-weak band of 2-3 non-self answers; the
+ * report still renders and exports, the caveat just tells the reader to
+ * treat the numbers as indicative, not precise. See RELIABILITY_THRESHOLD.
+ */
+export function isLowReliability(completedNonSelfCount: number): boolean {
+  return completedNonSelfCount < RELIABILITY_THRESHOLD;
 }
