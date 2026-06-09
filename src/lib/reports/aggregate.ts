@@ -1,0 +1,310 @@
+/**
+ * Sonar — report aggregation (PURE). PRIVACY-RELEVANT (docs/ANONYMITY.md §3.5,
+ * docs/PRODUCT.md §"Meu relatório").
+ *
+ * Turns one evaluatee's already-shuffled, already-grouped responses into the
+ * numbers the report screen renders: per-section means, per-question means +
+ * distribution, the radar series, and the self-vs-others contrast. Pure: no
+ * I/O, no randomness, no Date — fully unit-testable. The DB/query layer (the
+ * NEXT slice) feeds it; this module never touches Drizzle.
+ *
+ * Two privacy invariants live here, not by accident:
+ *
+ *   1. SELF STAYS OUT OF THE OVERALL (decision 2026-06-09, PRODUCT.md). Every
+ *      "overall"/"média geral" number is computed over NON-self responses
+ *      only. The self-assessment is surfaced as its OWN series (the contrast
+ *      that makes a 360 actionable — Atwater & Yammarino 1998), never blended
+ *      into the headline. A response is "self" iff its evaluatorRole slug is
+ *      exactly "self".
+ *
+ *   2. GROUPING IS ALREADY BAKED IN. `responses.evaluator_role` is the
+ *      POST-grouping slug the shuffle worker wrote (the receiver's slug, or
+ *      the synthetic "general", or "self" — see response-planning.ts). This
+ *      function does NOT re-run the §3.5 grouping; it groups by the stored
+ *      slug. The human-readable composition label ("Líderes + Gestores") is
+ *      reconstructed upstream (query layer recomputes simulateGrouping) and
+ *      handed in via `buckets`. A slug with no matching bucket meta falls back
+ *      to showing the raw slug — it is never silently dropped from the
+ *      overall, so a labelling gap can never hide a response from the mean.
+ *
+ * Respondent counts vs response counts: `count` fields here are RESPONSE
+ * counts (how many scores fed a mean). The non-self RESPONDENT count (distinct
+ * people) cannot come from `responses` — it carries no evaluator_id by design
+ * — so the caller passes `nonSelfRespondentCount` (from completed non-self
+ * assignments) for the reliability flag. See docs/LIMITS.md §2.
+ */
+
+import { isLowReliability } from "./status";
+
+const SELF_SLUG = "self";
+/** Likert scores are 1..5 everywhere (scales table). Distribution is indexed
+ *  0..4 for scores 1..5. */
+const SCORE_MIN = 1;
+const SCORE_MAX = 5;
+
+export interface ReportSection {
+  id: string;
+  name: string;
+  /** Display order (ascending). */
+  position: number;
+}
+
+export interface ReportQuestion {
+  id: string;
+  sectionId: string;
+  text: string;
+  /** Display order within the section (ascending). */
+  position: number;
+}
+
+/** One stored response. `evaluatorRole` is the POST-grouping slug. */
+export interface AggregationResponse {
+  snapshotQuestionId: string;
+  evaluatorRole: string;
+  score: number;
+  comment: string | null;
+}
+
+/** Display metadata for ONE non-self bucket (post-grouping slug → label +
+ *  order). Built by the caller from simulateGrouping so pooled buckets carry
+ *  their full composition label. */
+export interface BucketMeta {
+  slug: string;
+  label: string;
+  /** Display order (ascending, hierarchy-based). */
+  position: number;
+}
+
+export interface AggregationInput {
+  sections: ReportSection[];
+  questions: ReportQuestion[];
+  responses: AggregationResponse[];
+  /** Non-self buckets only. `self` is handled structurally. */
+  buckets: BucketMeta[];
+  /** Distinct completed NON-self respondents (from assignments). Drives the
+   *  low-reliability caveat; not derivable from `responses`. */
+  nonSelfRespondentCount: number;
+}
+
+/** A mean over a set of scores, with how many scores it summarizes. */
+export interface ScoreStats {
+  /** Arithmetic mean, full precision (UI rounds). */
+  mean: number;
+  /** Number of response scores behind the mean. */
+  count: number;
+}
+
+export interface BucketScore {
+  slug: string;
+  label: string;
+  mean: number;
+  count: number;
+}
+
+export interface QuestionComment {
+  /** Bucket the comment came from (label for display); never "self". */
+  bucketLabel: string;
+  text: string;
+}
+
+export interface QuestionReport {
+  questionId: string;
+  sectionId: string;
+  text: string;
+  /** Non-self mean for this question. Null when no non-self answers. */
+  overall: ScoreStats | null;
+  /** Non-self counts per score, index 0→score 1 … index 4→score 5. */
+  distribution: number[];
+  /** Per non-self bucket (only buckets with ≥1 answer here), ordered. */
+  buckets: BucketScore[];
+  /** Self score(s) mean for this question (self is one respondent, so usually
+   *  a single score). Null when the cycle has no self-assessment answer. */
+  self: number | null;
+  /** Non-self comments only, in stored order (already shuffled by the worker). */
+  comments: QuestionComment[];
+}
+
+export interface SectionReport {
+  sectionId: string;
+  name: string;
+  /** Non-self mean across the whole section. Null when no non-self answers. */
+  overall: ScoreStats | null;
+  /** Self mean across the section. Null when no self answers. */
+  self: number | null;
+  /** Per non-self bucket across the section (only non-empty), ordered. */
+  buckets: BucketScore[];
+}
+
+export interface RadarAxis {
+  sectionId: string;
+  name: string;
+  /** Non-self section mean (null → axis has no data). */
+  overall: number | null;
+  /** Self section mean (the overlaid contrast series). */
+  self: number | null;
+}
+
+export interface ReportData {
+  sections: SectionReport[];
+  questions: QuestionReport[];
+  /** One axis per section, in section order — radar + self overlay. */
+  radar: RadarAxis[];
+  nonSelfRespondentCount: number;
+  /** True when nonSelfRespondentCount is below the reliability threshold;
+   *  the report still renders, the UI just flags it as indicative. */
+  lowReliability: boolean;
+  /** False when the evaluatee has zero non-self answers — the screen shows the
+   *  unavailability message and nothing else (the never-cut minimum). */
+  hasAnyNonSelf: boolean;
+}
+
+function mean(scores: number[]): number | null {
+  if (scores.length === 0) return null;
+  return scores.reduce((sum, s) => sum + s, 0) / scores.length;
+}
+
+function stats(scores: number[]): ScoreStats | null {
+  const m = mean(scores);
+  return m === null ? null : { mean: m, count: scores.length };
+}
+
+function isSelf(role: string): boolean {
+  return role === SELF_SLUG;
+}
+
+/**
+ * Per non-self bucket means over the given responses, ordered by bucket
+ * position. Only buckets with at least one response appear. A response whose
+ * slug has no bucket meta still gets a bucket (label = slug, sorted last) so
+ * it is never invisible.
+ */
+function bucketScores(
+  responses: AggregationResponse[],
+  buckets: BucketMeta[],
+): BucketScore[] {
+  const metaBySlug = new Map(buckets.map((b) => [b.slug, b]));
+  const scoresBySlug = new Map<string, number[]>();
+  for (const r of responses) {
+    if (isSelf(r.evaluatorRole)) continue;
+    const list = scoresBySlug.get(r.evaluatorRole) ?? [];
+    list.push(r.score);
+    scoresBySlug.set(r.evaluatorRole, list);
+  }
+  const out: BucketScore[] = [];
+  for (const [slug, scores] of scoresBySlug) {
+    const meta = metaBySlug.get(slug);
+    out.push({
+      slug,
+      label: meta?.label ?? slug,
+      mean: mean(scores)!,
+      count: scores.length,
+    });
+  }
+  // Known buckets first (by position), unknown slugs last (alphabetical).
+  out.sort((a, b) => {
+    const pa = metaBySlug.get(a.slug)?.position;
+    const pb = metaBySlug.get(b.slug)?.position;
+    if (pa !== undefined && pb !== undefined) return pa - pb;
+    if (pa !== undefined) return -1;
+    if (pb !== undefined) return 1;
+    return a.slug.localeCompare(b.slug);
+  });
+  return out;
+}
+
+function nonSelfScores(responses: AggregationResponse[]): number[] {
+  return responses.filter((r) => !isSelf(r.evaluatorRole)).map((r) => r.score);
+}
+
+function selfScores(responses: AggregationResponse[]): number[] {
+  return responses.filter((r) => isSelf(r.evaluatorRole)).map((r) => r.score);
+}
+
+function distribution(scores: number[]): number[] {
+  const dist = new Array<number>(SCORE_MAX - SCORE_MIN + 1).fill(0);
+  for (const score of scores) {
+    if (score < SCORE_MIN || score > SCORE_MAX) continue;
+    const idx = score - SCORE_MIN;
+    dist[idx] = (dist[idx] ?? 0) + 1;
+  }
+  return dist;
+}
+
+/**
+ * Aggregate one evaluatee's report. See the module header for the invariants
+ * (self out of overall; grouping pre-baked into the slug).
+ */
+export function aggregateReport(input: AggregationInput): ReportData {
+  const sections = [...input.sections].sort((a, b) => a.position - b.position);
+  const questions = [...input.questions].sort(
+    (a, b) => a.position - b.position,
+  );
+
+  const responsesByQuestion = new Map<string, AggregationResponse[]>();
+  for (const r of input.responses) {
+    const list = responsesByQuestion.get(r.snapshotQuestionId) ?? [];
+    list.push(r);
+    responsesByQuestion.set(r.snapshotQuestionId, list);
+  }
+
+  const questionsBySection = new Map<string, ReportQuestion[]>();
+  for (const q of questions) {
+    const list = questionsBySection.get(q.sectionId) ?? [];
+    list.push(q);
+    questionsBySection.set(q.sectionId, list);
+  }
+
+  const questionReports: QuestionReport[] = questions.map((q) => {
+    const rs = responsesByQuestion.get(q.id) ?? [];
+    const nonSelf = nonSelfScores(rs);
+    const self = mean(selfScores(rs));
+    return {
+      questionId: q.id,
+      sectionId: q.sectionId,
+      text: q.text,
+      overall: stats(nonSelf),
+      distribution: distribution(nonSelf),
+      buckets: bucketScores(rs, input.buckets),
+      self,
+      comments: rs
+        .filter((r) => !isSelf(r.evaluatorRole) && r.comment !== null)
+        .map((r) => ({
+          bucketLabel:
+            input.buckets.find((b) => b.slug === r.evaluatorRole)?.label ??
+            r.evaluatorRole,
+          text: r.comment as string,
+        })),
+    };
+  });
+
+  const sectionReports: SectionReport[] = sections.map((section) => {
+    const sectionResponses = (questionsBySection.get(section.id) ?? []).flatMap(
+      (q) => responsesByQuestion.get(q.id) ?? [],
+    );
+    return {
+      sectionId: section.id,
+      name: section.name,
+      overall: stats(nonSelfScores(sectionResponses)),
+      self: mean(selfScores(sectionResponses)),
+      buckets: bucketScores(sectionResponses, input.buckets),
+    };
+  });
+
+  const radar: RadarAxis[] = sectionReports.map((s) => ({
+    sectionId: s.sectionId,
+    name: s.name,
+    overall: s.overall?.mean ?? null,
+    self: s.self,
+  }));
+
+  const hasAnyNonSelf = input.responses.some((r) => !isSelf(r.evaluatorRole));
+
+  return {
+    sections: sectionReports,
+    questions: questionReports,
+    radar,
+    nonSelfRespondentCount: input.nonSelfRespondentCount,
+    lowReliability: isLowReliability(input.nonSelfRespondentCount),
+    hasAnyNonSelf,
+  };
+}
