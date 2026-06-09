@@ -131,9 +131,9 @@ V1 **sem gráfico de linha temporal**. Comparação ano-sobre-ano fica pra Sprin
 Aparece apenas quando o ciclo terminou e há respondentes suficientes (ver `ANONYMITY.md` §3.5).
 
 - Cabeçalho: nome do ciclo, período.
-- **Gráfico radar**: cada eixo é uma seção (Comportamental, Técnica, etc.), mostrando nota média geral.
+- **Gráfico radar**: cada eixo é uma seção (Comportamental, Técnica, etc.). A **nota média geral** de cada seção é calculada **somente sobre respondentes não-self** — a autoavaliação (`self`) **nunca** entra no overall. Isso segue a prática padrão de 360: o valor do relatório está no *contraste* self × demais, não num número que mistura os dois (e blendar self no overall reintroduziria assimetria entre avaliados com nº de avaliadores diferente). A autoavaliação aparece como **série sobreposta separada** no radar, permitindo a comparação visual self × demais. (Decisão 2026-06-09 — proposta de "peso fixo da autoavaliação" no overall foi avaliada e descartada por contrariar o padrão de 360; reabrir só se um cliente exigir, mantendo as duas visualizações como alternativa.) **Fundamentação:** Atwater & Yammarino (1998) e Smither, London & Reilly (2005) tratam o gap self × demais como sinal diagnóstico (não ruído a diluir); Bracken, Rose & Church (2016) recomendam explicitamente que a autoavaliação **não** entre no overall scoring; e a convenção de mercado converge (Culture Amp, Spidergap computam "All without Self"). Pesquisa completa de 2026-06-09.
 - **Por seção**: bloco expansível mostrando, dentro da seção:
-  - Nota média geral
+  - Nota média geral (somente respondentes não-self — `self` nunca entra no cálculo)
   - Notas por categoria (liderado/par/líder/gestor + customizadas) **conforme regra de agrupamento** (§3.6 + `ANONYMITY.md` §3.5). Categorias com <3 respondentes são agrupadas com vizinhas na hierarquia; o bucket exibe a **composição completa** do pool (ex.: "Líderes + Gestores"), ordenada por `hierarchy_level`.
   - Autoavaliação (`self`) sempre destacada separadamente, mesmo com 1 respondente (exceção estrutural — o avaliado já sabe o que respondeu).
 - **Por pergunta**: detalhamento por pergunta individual com nota média e distribuição.
