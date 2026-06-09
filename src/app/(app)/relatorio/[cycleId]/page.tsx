@@ -2,7 +2,11 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { getCompanyContext } from "@/lib/auth/context";
-import { getEvaluateeReport, type ReportView } from "@/lib/reports/query";
+import {
+  getEvaluateeReport,
+  type ReportFinalScore,
+  type ReportView,
+} from "@/lib/reports/query";
 
 import { Radar } from "./Radar";
 import { SectionBars } from "./SectionBars";
@@ -99,7 +103,7 @@ function ReportBody({ view }: { view: ReportView }) {
     );
   }
 
-  const { data, cycle } = view;
+  const { data, cycle, finalScore } = view;
   // The radar gets unreadable past ~8 axes (cramped labels), so many sections
   // fall back to horizontal bars, which also carry their own numbers/names.
   const sectionCount = data.radar.length;
@@ -107,6 +111,8 @@ function ReportBody({ view }: { view: ReportView }) {
 
   return (
     <div className="flex flex-col gap-6">
+      {finalScore && <FinalScoreCard score={finalScore} />}
+
       {data.lowReliability && (
         <Notice tone="warning" title="Resultado baseado em poucos respondentes">
           Este relatório reúne menos de 4 avaliadores (além de você). Leia os
@@ -150,6 +156,51 @@ function ReportBody({ view }: { view: ReportView }) {
       )}
     </div>
   );
+}
+
+/** Headline card: the weighted final score (evaluators), with the self score
+ *  as contrast. self is NEVER folded into the headline (decision 2026-06-09). */
+function FinalScoreCard({ score }: { score: ReportFinalScore }) {
+  if (score.evaluators === null) return null;
+  return (
+    <section
+      className="flex flex-col gap-2 rounded-[var(--radius-md)] border px-5 py-4"
+      style={{
+        background: "color-mix(in oklab, var(--sonar-500) 8%, transparent)",
+        borderColor: "color-mix(in oklab, var(--sonar-500) 30%, transparent)",
+      }}
+    >
+      <span className="text-xs font-medium uppercase tracking-wide text-text-secondary">
+        Nota final
+      </span>
+      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+        <span
+          className="text-4xl font-extrabold text-text-primary"
+          style={{ letterSpacing: "-0.02em" }}
+        >
+          {formatScore1(score.evaluators)}
+        </span>
+        <span className="text-base text-text-secondary">/ 100</span>
+        {score.self !== null && (
+          <span className="ml-auto text-sm text-text-secondary">
+            Autoavaliação{" "}
+            <strong className="text-text-primary">
+              {formatScore1(score.self)}
+            </strong>
+          </span>
+        )}
+      </div>
+      <p className="text-xs text-text-tertiary">
+        Média ponderada das notas dos avaliadores por seção (peso de cada seção
+        no modelo). A autoavaliação não entra neste número.
+      </p>
+    </section>
+  );
+}
+
+/** Final score, one decimal, pt-BR comma. */
+function formatScore1(value: number): string {
+  return value.toFixed(1).replace(".", ",");
 }
 
 function Notice({
