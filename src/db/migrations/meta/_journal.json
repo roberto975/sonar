@@ -204,6 +204,13 @@
       "when": 1781025113705,
       "tag": "0028_regular_lady_mastermind",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1781026086245,
+      "tag": "0029_cron_only_closes",
+      "breakpoints": true
     }
   ]
 }

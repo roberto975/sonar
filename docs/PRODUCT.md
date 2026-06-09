@@ -335,10 +335,11 @@ Ciclos têm 3 estados: **`draft` → `active` → `closed`**, transições **irr
 
 UI no admin mostra ambos os períodos explícitos: "Você está criando ciclo Q1 2026 (1/jan–31/mar). Colaboradores terão de 5/abr a 30/abr para responder."
 
-**Cron diário automatiza transições** (1×/dia, meia-noite Brasil = 03:00 UTC):
-- Ciclos `draft` com `response_window_start ≤ NOW()` → vira `active` (cria snapshot, dispara e-mail inicial).
-- Ciclos `active` com `response_window_end ≤ NOW()` → vira `closed` (dispara e-mail final).
-- Admin **não precisa clicar** "ativar"/"fechar". Sistema mantém consistência sozinho.
+**Ativação é explícita, pelo wizard ("Iniciar ciclo")**: o ciclo vira `active` na hora — expande os assignments, congela snapshot + escala, abre a janela em `now()` e dispara o e-mail inicial. O cron **não auto-ativa drafts** (decisão 2026-06-09, M0029): como um `draft` é sempre wizard-incompleto, auto-ativá-lo ou quebrava o cron (viola `cycles_draft_state_empty_when_active`) ou criava um ciclo `active` sem assignments. A visão de "ativação agendada pelo cron" deste parágrafo nunca foi implementada e foi removida.
+
+**Cron diário (1×/dia, 03:00 UTC) só fecha:**
+- Ciclos `active` com `response_window_end ≤ NOW()` → vira `closed` (dispara e-mail final); o shuffle de fechamento drena o buffer logo após, na mesma transação.
+- O admin não precisa clicar "fechar".
 
 **Pipeline de e-mail pros respondentes** (cron usa Resend, ver `M0012-app`):
 - **E-mail inicial**: quando ciclo vira `active`. "A empresa X criou uma avaliação. Você tem N pesquisas pra responder até DD/MM."
