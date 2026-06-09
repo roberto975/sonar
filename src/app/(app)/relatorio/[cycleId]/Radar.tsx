@@ -9,21 +9,16 @@
  * echoes the brand's concentric-ring (sonar pulse) motif.
  *
  * Needs ≥3 axes to form a polygon — the caller renders it only then; with 1-2
- * sections the per-section summary alone is shown.
+ * sections the per-section summary alone is shown, and past ~8 sections the
+ * caller switches to SectionBars (a radar that dense is unreadable).
  */
+
+import { type RadarAxis } from "@/lib/reports/aggregate";
 
 const SIZE = 320;
 const CENTER = SIZE / 2;
 const RADIUS = 112;
 const MAX_SCORE = 5;
-
-export interface RadarSeriesAxis {
-  name: string;
-  /** Evaluators' mean (non-self). */
-  overall: number | null;
-  /** Self-assessment mean. */
-  self: number | null;
-}
 
 function pointAt(value: number, index: number, axisCount: number): [number, number] {
   const angle = -Math.PI / 2 + (index * 2 * Math.PI) / axisCount;
@@ -37,7 +32,7 @@ function polygonPoints(values: number[], axisCount: number): string {
     .join(" ");
 }
 
-export function Radar({ axes }: { axes: RadarSeriesAxis[] }) {
+export function Radar({ axes }: { axes: RadarAxis[] }) {
   const n = axes.length;
   const hasOverall = axes.every((a) => a.overall !== null);
   const hasSelf = axes.every((a) => a.self !== null);

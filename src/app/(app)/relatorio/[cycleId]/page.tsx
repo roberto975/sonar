@@ -5,6 +5,7 @@ import { getCompanyContext } from "@/lib/auth/context";
 import { getEvaluateeReport, type ReportView } from "@/lib/reports/query";
 
 import { Radar } from "./Radar";
+import { SectionBars } from "./SectionBars";
 
 /**
  * Sonar — "Meu relatório" (`/relatorio/[cycleId]`). PRIVACY-CRITICAL
@@ -98,6 +99,10 @@ function ReportBody({ view }: { view: ReportView }) {
   }
 
   const { data, cycle } = view;
+  // The radar gets unreadable past ~8 axes (cramped labels), so many sections
+  // fall back to horizontal bars, which also carry their own numbers/names.
+  const sectionCount = data.radar.length;
+  const useBars = sectionCount >= 9;
 
   return (
     <div className="flex flex-col gap-6">
@@ -110,37 +115,50 @@ function ReportBody({ view }: { view: ReportView }) {
         </Notice>
       )}
 
-      {data.radar.length >= 3 && (
+      {useBars ? (
         <section className="flex flex-col gap-3">
           <h2 className="text-sm font-semibold text-text-primary">
             Médias por seção
           </h2>
-          <Radar axes={data.radar} />
+          <SectionBars axes={data.radar} />
         </section>
-      )}
+      ) : (
+        <>
+          {sectionCount >= 3 && (
+            <section className="flex flex-col gap-3">
+              <h2 className="text-sm font-semibold text-text-primary">
+                Médias por seção
+              </h2>
+              <Radar axes={data.radar} />
+            </section>
+          )}
 
-      <section className="flex flex-col gap-3">
-        <h2 className="text-sm font-semibold text-text-primary">
-          Visão por seção
-        </h2>
-        <ul className="flex flex-col gap-2">
-          {data.sections.map((section) => (
-            <li
-              key={section.sectionId}
-              className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-md)] border border-border-subtle bg-surface-card px-4 py-3"
-            >
-              <span className="text-sm text-text-primary">{section.name}</span>
-              <div className="flex items-center gap-5 text-sm">
-                <Metric
-                  label="Avaliadores"
-                  value={formatScore(section.overall?.mean)}
-                />
-                <Metric label="Você" value={formatScore(section.self)} />
-              </div>
-            </li>
-          ))}
-        </ul>
-      </section>
+          <section className="flex flex-col gap-3">
+            <h2 className="text-sm font-semibold text-text-primary">
+              Visão por seção
+            </h2>
+            <ul className="flex flex-col gap-2">
+              {data.sections.map((section) => (
+                <li
+                  key={section.sectionId}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-md)] border border-border-subtle bg-surface-card px-4 py-3"
+                >
+                  <span className="text-sm text-text-primary">
+                    {section.name}
+                  </span>
+                  <div className="flex items-center gap-5 text-sm">
+                    <Metric
+                      label="Avaliadores"
+                      value={formatScore(section.overall?.mean)}
+                    />
+                    <Metric label="Você" value={formatScore(section.self)} />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </>
+      )}
 
       {cycle.scaleLabels && cycle.scaleLabels.length === 5 && (
         <p className="text-xs text-text-tertiary">
