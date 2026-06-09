@@ -2777,18 +2777,20 @@ try {
       }
 
       // ============================================================
-      // Tests 12, 13: cycle_run_daily activates and closes ready cycles
+      // Tests 12, 13: cycle_run_daily ONLY closes (M0029 — draft auto-
+      // activation removed; activation is wizard-only). The past-window draft
+      // CYCLE_FOR_CRON_ACTIVATE must be LEFT draft; CYCLE_FOR_CRON_CLOSE closes.
       // ============================================================
       const cronResult = await client.query(`SELECT cycle_run_daily() AS j`);
       const j = cronResult.rows[0].j;
-      if (j.activated_cycles < 1) {
-        throw new Error(
-          `M0015 test 12: cycle_run_daily activated_cycles=${j.activated_cycles} (expected >= 1)`,
-        );
-      }
       if (j.closed_cycles < 1) {
         throw new Error(
           `M0015 test 13: cycle_run_daily closed_cycles=${j.closed_cycles} (expected >= 1)`,
+        );
+      }
+      if (j.activated_cycles !== undefined) {
+        throw new Error(
+          `M0029: cycle_run_daily must no longer auto-activate (return still has activated_cycles=${j.activated_cycles})`,
         );
       }
       const cronStateAfter = await client.query(
@@ -2800,9 +2802,9 @@ try {
       const stateByCycle = Object.fromEntries(
         cronStateAfter.rows.map((r) => [r.id, r.status]),
       );
-      if (stateByCycle[CYCLE_FOR_CRON_ACTIVATE] !== "active") {
+      if (stateByCycle[CYCLE_FOR_CRON_ACTIVATE] !== "draft") {
         throw new Error(
-          `M0015 test 12: CYCLE_FOR_CRON_ACTIVATE status=${stateByCycle[CYCLE_FOR_CRON_ACTIVATE]} (expected active)`,
+          `M0029 test 12: CYCLE_FOR_CRON_ACTIVATE status=${stateByCycle[CYCLE_FOR_CRON_ACTIVATE]} (expected draft — the cron must NOT activate drafts)`,
         );
       }
       if (stateByCycle[CYCLE_FOR_CRON_CLOSE] !== "closed") {
@@ -2810,6 +2812,16 @@ try {
           `M0015 test 13: CYCLE_FOR_CRON_CLOSE status=${stateByCycle[CYCLE_FOR_CRON_CLOSE]} (expected closed)`,
         );
       }
+
+      // The cron no longer activates, but the M0016 cross-cycle test below
+      // needs a snapshot_template from another cycle. Activate
+      // CYCLE_FOR_CRON_ACTIVATE directly here — the snapshot trigger fires on
+      // draft→active, the same effect the wizard's activateCycle has.
+      await client.query(
+        `UPDATE cycles SET status='active', response_window_start=now()
+          WHERE id::text = $1`,
+        [CYCLE_FOR_CRON_ACTIVATE],
+      );
 
       // ============================================================
       // Test 14: response_window_start < evaluation_period_end rejected
@@ -3019,7 +3031,7 @@ try {
       console.log("  - state machine (5): draft->closed direct rejected, active->draft rejected, closed->* rejected");
       console.log("  - transitions (8,9,10): draft->active fires snapshot + sets activated_at; active->closed sets closed_at");
       console.log("  - idempotency (11): 2nd create_cycle_snapshot rejected");
-      console.log("  - cron orchestrator (12,13): cycle_run_daily activated + closed ready cycles");
+      console.log("  - cron orchestrator (12,13): cycle_run_daily ONLY closes (M0029 — activation is wizard-only); the past-window draft was left draft");
       console.log("  - CHECK constraints (14,15): response_after_evaluation + response_window_ordered rejected bad inserts");
       console.log("  - immutability (2,3,4): admin UPDATE/DELETE rejected loud; member silently 0 rows (RLS fail-closed)");
       console.log("  - cascade (1): super_admin DELETE cycle removed snapshots via bypass");
@@ -3118,8 +3130,8 @@ try {
       const SELF_A = selfCatA.rows[0].id;
 
       // A snapshot_template_id from a DIFFERENT cycle — for test 4.
-      // CYCLE_FOR_CRON_ACTIVATE was activated by cycle_run_daily and
-      // its snapshot exists.
+      // CYCLE_FOR_CRON_ACTIVATE was activated directly in the M0015 block
+      // above (M0029: the cron no longer activates), so its snapshot exists.
       const otherSnap = await client.query(
         `SELECT id FROM cycle_snapshot_templates
           WHERE cycle_id::text = $1 LIMIT 1`,
@@ -4077,15 +4089,16 @@ try {
     //       pending_submissions  → SELECT, INSERT, UPDATE, DELETE (4, M0017)
     //       responses            → SELECT, INSERT, UPDATE, DELETE (4, M0017)
     //       scales               → SELECT, INSERT, UPDATE, DELETE (4, M0025)
+    //       cycle_report_meta    → SELECT, INSERT, UPDATE, DELETE (4, M0028)
     //       (M0019 dropped template_questions + cycle_snapshot_template_questions → -8)
-    //                                                       total 79
+    //                                                       total 83
     const grants = await pool.query(
       `SELECT table_name, privilege_type
        FROM information_schema.table_privileges
        WHERE grantee = 'sonar_app' AND table_schema = 'public'
        ORDER BY table_name, privilege_type`,
     );
-    const EXPECTED_GRANT_COUNT = 79;
+    const EXPECTED_GRANT_COUNT = 83;
     if (grants.rows.length !== EXPECTED_GRANT_COUNT) {
       throw new Error(
         `expected ${EXPECTED_GRANT_COUNT} grants for sonar_app on public.*, got ${grants.rows.length}: ${JSON.stringify(grants.rows)}`,
@@ -4095,7 +4108,7 @@ try {
     console.log("post-migration role state OK:");
     console.log(`  - current_user: ${rolname}, rolbypassrls=${rolbypassrls}`);
     console.log(
-      `  - sonar_app grants on public: ${grants.rows.length} rows (4+4 base + 1+2 restrictive + 4×3 templates pool + 4×3 auth adapter + 4×2 M0014 + 4×5 M0015 + 4×1 M0016 + 4×2 M0017 + 4×1 M0025)`,
+      `  - sonar_app grants on public: ${grants.rows.length} rows (4+4 base + 1+2 restrictive + 4×3 templates pool + 4×3 auth adapter + 4×2 M0014 + 4×5 M0015 + 4×1 M0016 + 4×2 M0017 + 4×1 M0025 + 4×1 M0028)`,
     );
   }
 } catch (err) {

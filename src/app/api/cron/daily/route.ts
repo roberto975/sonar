@@ -8,9 +8,10 @@ import { type CompanyContext } from "@/lib/auth/context";
 /**
  * Sonar — daily cron (Vercel Scheduled Function). PRIVACY-CRITICAL path.
  *
- * Drains pending_submissions → responses (the Node shuffle worker) and runs
- * the cycle lifecycle (activate due drafts, close due cycles) in ONE
- * super_admin transaction. Auth: Vercel sends
+ * Closes due cycles (cycle_run_daily) and drains the just-closed cycles'
+ * pending_submissions → responses (the Node closing shuffle), in ONE
+ * super_admin transaction. M0029: the cron no longer activates drafts —
+ * activation is the wizard's "Iniciar ciclo" (activateCycle) only. Auth: Vercel sends
  * `Authorization: Bearer ${CRON_SECRET}` to scheduled functions when the env
  * var is set on the project; anything else is rejected. `/api/*` is outside
  * the proxy matcher, so this handler gates itself (CLAUDE.md §7).
@@ -36,10 +37,10 @@ export async function GET(request: Request): Promise<Response> {
 
   try {
     const shuffle = await withTenant(CRON_CONTEXT, async (tx) => {
-      // Lifecycle FIRST (activate due drafts, close due cycles), so a cycle
-      // whose response window ended today is already 'closed' before the
-      // shuffle runs — the closing shuffle then finalizes its buffer in this
-      // same transaction. As of M0023 cycle_run_daily no longer shuffles.
+      // Close due cycles FIRST (cycle_run_daily — M0029: it no longer
+      // activates drafts, only closes), so a cycle whose response window ended
+      // today is already 'closed' before the shuffle runs — the closing
+      // shuffle then finalizes its buffer in this same transaction.
       await tx.execute(sql`SELECT cycle_run_daily()`);
       // Drain pending → responses for CLOSED cycles only: grouping is applied
       // once over the final respondent set (see runClosingShuffle). Active
