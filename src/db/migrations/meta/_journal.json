@@ -225,6 +225,13 @@
       "when": 1781093650150,
       "tag": "0031_report_meta_buckets",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1781098949106,
+      "tag": "0032_member_self_password_update",
+      "breakpoints": true
     }
   ]
 }
