@@ -66,6 +66,8 @@ import { SubmitButton } from "./SubmitButton";
  */
 const ERROR_MESSAGES: Record<string, string> = {
   invalid_credentials: "E-mail ou senha incorretos.",
+  rate_limited:
+    "Muitas tentativas em sequência. Aguarde um minuto e tente novamente.",
   user_inactive:
     "Sua conta foi desativada. Entre em contato com seu administrador.",
   company_suspended:

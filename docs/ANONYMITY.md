@@ -464,7 +464,7 @@ Anonimato auditável não significa "ninguém precisa confiar em ninguém". Sign
 
 | Você precisa confiar que... | Como verificar |
 |---|---|
-| ...o código deployado em produção é o código do repositório público. | Endpoint `/audit/schema-hash` expõe o hash do schema em produção. Você compara com o hash do repo. |
+| ...o código deployado em produção é o código do repositório público. | Endpoint público `GET /api/audit/schema-hash` expõe o hash da **estrutura** do banco em produção (tabelas, colunas, tipos, RLS, policies). Você aplica as migrations do repo num Postgres limpo, roda as mesmas queries e compara (§6.5). Limite honesto: prova a estrutura do banco, não o binário em execução — isso fica pro conjunto contrato + logs externos. |
 | ...a Serraggio respeita o contrato. | Contrato é jurídico e tem cláusula penal financeira. Quebra é actionable em tribunal. |
 | ...o provedor de nuvem (Vercel, Neon) não está espionando. | Você não tem como. Mas eles também hospedam Spidergap, Lattice, e outros — o problema é o mesmo em qualquer SaaS. |
 | ...os outros respondentes não combinaram entre si pra te identificar. | Não tem como. Mas isso vale pra qualquer pesquisa anônima na história. |
@@ -503,7 +503,7 @@ O código fonte completo do Sonar está em [GitHub - link a definir]. Você pode
 2. **Ler os endpoints de submissão** em `src/app/api/responses/` (ou a server action equivalente) pra confirmar o logging mínimo descrito em §3.7 + o submit atômico descrito em §3.9.
 3. **Ler o worker de shuffle** em `src/lib/anonymity/shuffle.ts` (regra de agrupamento em `src/lib/anonymity/grouping.ts`) pra confirmar o embaralhamento + a aplicação do agrupamento descritos em §3.5 + §3.10.
 4. **Ler o trigger READ ONLY** das tabelas `cycle_snapshot_*` (migration de criação) pra confirmar a imutabilidade descrita em §3.12.
-5. **Comparar o hash do schema em produção** (`GET /audit/schema-hash`) com o do repositório.
+5. **Comparar o hash do schema em produção** (`GET /api/audit/schema-hash`) com o do repositório. Reprodução: aplique as migrations de `src/db/migrations` em ordem num Postgres limpo (mesma major do Neon), rode as três queries de catálogo que estão em `src/app/api/audit/schema-hash/route.ts` (colunas + posture de RLS + nomes/comandos de policies, tudo em ordem alfabética), monte o mesmo JSON e calcule `sha256(JSON.stringify(...))`. O endpoint devolve o hash, o algoritmo e as contagens; ele lê **apenas catálogo** (nunca dados de linha) e roda sob o role da aplicação, sujeito a RLS fail-closed.
 6. **Pedir os logs externos** (acessíveis em conta separada, ver §3.11) pra auditar acessos a `pending_submissions` e ações administrativas.
 
 Se você encontrar uma falha que vaze anonimato, abra uma issue no GitHub — ou, se preferir contato privado, envie email para o canal listado no README.
