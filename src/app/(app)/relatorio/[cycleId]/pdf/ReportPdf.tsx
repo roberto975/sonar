@@ -227,7 +227,7 @@ function CoverPage({ input }: { input: ReportPdfInput }) {
           Sonar
         </Text>
         <Text style={{ fontSize: 11, color: C.text3, marginTop: 2 }}>
-          Pulsos no escuro. Ecos lúcidos.
+          Anonimato auditável
         </Text>
 
         <View
@@ -321,7 +321,7 @@ function DetailsSection({
         label="Escala de resposta"
         value={
           cycle.scaleName && cycle.scaleLabels
-            ? `${cycle.scaleName} — ${cycle.scaleLabels
+            ? `${cycle.scaleName} - ${cycle.scaleLabels
                 .map((l, i) => `${i + 1} ${l}`)
                 .join(" · ")}`
             : "—"
@@ -333,7 +333,9 @@ function DetailsSection({
       />
       <DetailRow
         label="Avaliadores"
-        value={`${data.nonSelfRespondentCount} respondente(s), além da autoavaliação`}
+        value={`${data.nonSelfRespondentCount} ${
+          data.nonSelfRespondentCount === 1 ? "avaliador" : "avaliadores"
+        }, além da autoavaliação`}
       />
       <DetailRow label="Grupos de avaliadores" value={bucketsText} />
       <DetailRow
@@ -728,10 +730,14 @@ function SectionsFlow({
     questionsBySection.set(q.sectionId, list);
   }
 
+  const hasSelf = data.sections.some((s) => s.self !== null);
+
   return (
     <View>
       <Text style={styles.h2}>Detalhamento por seção</Text>
       <View style={styles.accentBar} />
+
+      <TrackLegend hasSelf={hasSelf} />
 
       {data.sections.map((section, index) => (
         <SectionBlock
@@ -864,6 +870,49 @@ function QuestionBlock({ question }: { question: QuestionReport }) {
           </Text>
         </View>
       ))}
+    </View>
+  );
+}
+
+/** Legend for the question tracks (asked 2026-06-10): what the sonar bar
+ *  and the dark tick mean, shown once under the section-detail title. */
+function TrackLegend({ hasSelf }: { hasSelf: boolean }) {
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        marginTop: -6,
+        marginBottom: 4,
+      }}
+    >
+      <View
+        style={{
+          width: 16,
+          height: 4,
+          backgroundColor: C.sonar500,
+          borderRadius: 2,
+          marginRight: 5,
+        }}
+      />
+      <Text style={{ fontSize: 8.5, color: C.text2, marginRight: 16 }}>
+        Média dos avaliadores
+      </Text>
+      {hasSelf && (
+        <>
+          <View
+            style={{
+              width: 1.5,
+              height: 8,
+              backgroundColor: C.text,
+              marginRight: 5,
+            }}
+          />
+          <Text style={{ fontSize: 8.5, color: C.text2 }}>
+            Sua autoavaliação
+          </Text>
+        </>
+      )}
     </View>
   );
 }
