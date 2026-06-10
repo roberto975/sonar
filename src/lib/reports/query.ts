@@ -16,9 +16,10 @@
  * No `cycle_assignments` read, no privilege escalation, no SECURITY DEFINER.
  *
  * Section/question means come straight from `responses` (which the member can
- * read), grouped by the post-grouping slug — no per-category label
- * reconstruction here (the detail view shows section + self, not per-category
- * buckets), so the §3.5 grouping isn't recomputed at read time.
+ * read), grouped by the post-grouping slug. Bucket display labels are NOT
+ * reconstructed at read time — the worker persisted the composition to
+ * `cycle_report_meta.buckets` at close (M0031, same simulateGrouping run that
+ * stamped the slugs), so the §3.5 grouping is never recomputed here.
  */
 
 import { and, eq, inArray } from "drizzle-orm";
@@ -31,6 +32,7 @@ import {
   cycles,
   responses,
 } from "@/db/schema";
+import { type ReportBucketMeta } from "@/lib/anonymity/response-planning";
 import { type CompanyContext } from "@/lib/auth/context";
 
 import { aggregateReport, type ReportData } from "./aggregate";
@@ -66,6 +68,9 @@ export interface ReportView {
   data: ReportData | null;
   /** Headline final score (from cycle_report_meta). Null unless available. */
   finalScore: ReportFinalScore | null;
+  /** Non-self bucket composition persisted at close (M0031), display order.
+   *  Empty for cycles finalized before M0031 — the UI hides the banner. */
+  buckets: ReportBucketMeta[];
 }
 
 /** numeric column → number, preserving null. Drizzle returns numeric as string. */
@@ -118,6 +123,7 @@ export async function getEvaluateeReport(
         nonSelfRespondentCount: cycleReportMeta.nonSelfRespondentCount,
         finalScore: cycleReportMeta.finalScore,
         finalScoreSelf: cycleReportMeta.finalScoreSelf,
+        buckets: cycleReportMeta.buckets,
       })
       .from(cycleReportMeta)
       .where(
@@ -131,8 +137,10 @@ export async function getEvaluateeReport(
     const nonSelfRespondentCount = meta?.nonSelfRespondentCount ?? 0;
     const status = getReportStatus(cycle.status, nonSelfRespondentCount);
     if (status !== "available") {
-      return { cycle, status, data: null, finalScore: null };
+      return { cycle, status, data: null, finalScore: null, buckets: [] };
     }
+
+    const buckets: ReportBucketMeta[] = meta?.buckets ?? [];
 
     const finalScore: ReportFinalScore = {
       evaluators: toScore(meta?.finalScore ?? null),
@@ -200,12 +208,16 @@ export async function getEvaluateeReport(
         position: q.displayOrder,
       })),
       responses: responseRows,
-      // The detail view doesn't show per-category buckets, so no labels are
-      // reconstructed — aggregate groups by the stored slug directly.
-      buckets: [],
+      // Display meta for the per-bucket series + comment labels — straight
+      // from the persisted composition (array order = display order).
+      buckets: buckets.map((b, index) => ({
+        slug: b.slug,
+        label: b.label,
+        position: index,
+      })),
       nonSelfRespondentCount,
     });
 
-    return { cycle, status, data, finalScore };
+    return { cycle, status, data, finalScore, buckets };
   });
 }

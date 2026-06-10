@@ -208,3 +208,76 @@ describe("grouping finalized once at close — anonymity floor", () => {
     expect(omitted).toBe(1);
   });
 });
+
+describe("bucket composition returned for cycle_report_meta (decision 2026-06-10)", () => {
+  it("2026-06-10 smoke-test scenario: 2 peers + 2 leaders + 1 manager → one labeled pool", () => {
+    // The report previously showed NOTHING about who fed the numbers; the
+    // evaluatee must see "Pares + Líderes + Gestores (5)" even though no
+    // category stands alone. slug = receiver (tie 2×2 → lower hierarchy =
+    // peer), matching what the planned rows carry.
+    const { rows, buckets } = planEvaluateeResponses({
+      cycleId: "c",
+      evaluateeId: "e",
+      completedCountsByCategoryId: { peer: 2, leader: 2, manager: 1 },
+      categories: PANEL,
+      hasSelfAssessment: true,
+      pendingAnswers: [
+        ...answers("peer", 2),
+        ...answers("leader", 2),
+        ...answers("manager", 1),
+        ...answers("self", 1),
+      ],
+    });
+    expect(buckets).toEqual([
+      { slug: "peer", label: "Pares + Líderes + Gestores", count: 5 },
+    ]);
+    // self never appears in the composition (structural, the evaluatee knows
+    // their own answer) and the slug matches the stored rows.
+    expect(respondentsPerSlug(rows)).toEqual({ peer: 5, self: 1 });
+  });
+
+  it("standalone + pooled buckets come back in hierarchy order with combined labels", () => {
+    const { buckets } = planEvaluateeResponses({
+      cycleId: "c",
+      evaluateeId: "e",
+      completedCountsByCategoryId: { peer: 3, leader: 3, manager: 1 },
+      categories: PANEL,
+      hasSelfAssessment: false,
+      pendingAnswers: [
+        ...answers("peer", 3),
+        ...answers("leader", 3),
+        ...answers("manager", 1),
+      ],
+    });
+    expect(buckets).toEqual([
+      { slug: "peer", label: "Pares", count: 3 },
+      { slug: "leader", label: "Líderes + Gestores", count: 4 },
+    ]);
+  });
+
+  it("the synthetic Geral pool carries slug 'general' and its composition label", () => {
+    const { buckets } = planEvaluateeResponses({
+      cycleId: "c",
+      evaluateeId: "e",
+      completedCountsByCategoryId: { peer: 1, leader: 1 },
+      categories: PANEL,
+      hasSelfAssessment: false,
+      pendingAnswers: [...answers("peer", 1), ...answers("leader", 1)],
+    });
+    expect(buckets).toHaveLength(1);
+    expect(buckets[0]!.slug).toBe("general");
+    expect(buckets[0]!.count).toBe(2);
+  });
+
+  it("below the absolute floor nothing is emitted — no buckets either", () => {
+    const { buckets } = planEvaluateeResponses({
+      cycleId: "c",
+      evaluateeId: "e",
+      completedCountsByCategoryId: { peer: 1 },
+      categories: PANEL,
+      hasSelfAssessment: false,
+      pendingAnswers: answers("peer", 1),
+    });
+    expect(buckets).toEqual([]);
+  });
+});

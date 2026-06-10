@@ -21,7 +21,15 @@ function formatScore(value: number | null): string {
   return value.toFixed(1).replace(".", ",");
 }
 
-export function SectionBars({ axes }: { axes: RadarAxis[] }) {
+export function SectionBars({
+  axes,
+  evaluatorsLabel = "Avaliadores",
+}: {
+  axes: RadarAxis[];
+  /** What the non-self series is called — "Avaliadores", or the selected
+   *  bucket's label when the report is filtered (decision 2026-06-10). */
+  evaluatorsLabel?: string;
+}) {
   const hasSelf = axes.some((a) => a.self !== null);
   return (
     <figure className="flex flex-col gap-3">
@@ -31,7 +39,7 @@ export function SectionBars({ axes }: { axes: RadarAxis[] }) {
             <div className="flex items-baseline justify-between gap-3">
               <span className="text-sm text-text-primary">{axis.name}</span>
               <span className="text-xs text-text-secondary">
-                Avaliadores{" "}
+                {evaluatorsLabel}{" "}
                 <strong className="text-text-primary">
                   {formatScore(axis.overall)}
                 </strong>
@@ -76,7 +84,7 @@ export function SectionBars({ axes }: { axes: RadarAxis[] }) {
             className="inline-block h-2.5 w-2.5 rounded-sm"
             style={{ background: "var(--sonar-500)" }}
           />
-          Avaliadores
+          {evaluatorsLabel}
         </span>
         {hasSelf && (
           <span className="flex items-center gap-1.5">

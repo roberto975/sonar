@@ -3,14 +3,16 @@ import { redirect } from "next/navigation";
 
 import { getCompanyContext } from "@/lib/auth/context";
 import {
+  classifyPerceptionGap,
+  type PerceptionGapVerdict,
+} from "@/lib/reports/perception-gap";
+import {
   getEvaluateeReport,
   type ReportFinalScore,
   type ReportView,
 } from "@/lib/reports/query";
 
-import { Radar } from "./Radar";
-import { SectionBars } from "./SectionBars";
-import { SectionGauges } from "./SectionGauges";
+import { ReportExplorer } from "./ReportExplorer";
 
 /**
  * Sonar — "Meu relatório" (`/relatorio/[cycleId]`). PRIVACY-CRITICAL
@@ -103,15 +105,11 @@ function ReportBody({ view }: { view: ReportView }) {
     );
   }
 
-  const { data, cycle, finalScore } = view;
-  // The radar gets unreadable past ~8 axes (cramped labels), so many sections
-  // fall back to horizontal bars, which also carry their own numbers/names.
-  const sectionCount = data.radar.length;
-  const useBars = sectionCount >= 9;
+  const { data, cycle, finalScore, buckets } = view;
 
   return (
     <div className="flex flex-col gap-6">
-      {finalScore && <FinalScoreCard score={finalScore} />}
+      {finalScore && <HeadlineCards score={finalScore} />}
 
       {data.lowReliability && (
         <Notice tone="warning" title="Resultado baseado em poucos respondentes">
@@ -122,32 +120,10 @@ function ReportBody({ view }: { view: ReportView }) {
         </Notice>
       )}
 
-      {/* Overview chart: radar (3–8 sections) or bars (≥9). Under 3 sections a
-          radar/bars is degenerate, so the per-section detail below stands alone. */}
-      {useBars ? (
-        <section className="flex flex-col gap-3">
-          <h2 className="text-sm font-semibold text-text-primary">
-            Médias por seção
-          </h2>
-          <SectionBars axes={data.radar} />
-        </section>
-      ) : (
-        sectionCount >= 3 && (
-          <section className="flex flex-col gap-3">
-            <h2 className="text-sm font-semibold text-text-primary">
-              Médias por seção
-            </h2>
-            <Radar axes={data.radar} />
-          </section>
-        )
-      )}
-
-      <section className="flex flex-col gap-3">
-        <h2 className="text-sm font-semibold text-text-primary">
-          Detalhamento por seção
-        </h2>
-        <SectionGauges sections={data.sections} questions={data.questions} />
-      </section>
+      {/* Composition banner + bucket filter + charts (radar/bars + section
+          detail). Client island: the filter only re-slices post-grouping data
+          and never touches the headline above. */}
+      <ReportExplorer data={data} buckets={buckets} />
 
       {cycle.scaleLabels && cycle.scaleLabels.length === 5 && (
         <p className="text-xs text-text-tertiary">
@@ -158,43 +134,120 @@ function ReportBody({ view }: { view: ReportView }) {
   );
 }
 
-/** Headline card: the weighted final score (evaluators), with the self score
- *  as contrast. self is NEVER folded into the headline (decision 2026-06-09). */
-function FinalScoreCard({ score }: { score: ReportFinalScore }) {
-  if (score.evaluators === null) return null;
+/**
+ * Headline: the evaluators' final score (emphasized) beside the self score,
+ * with a soft perception-gap label underneath (±10 pts on 0–100 — see
+ * src/lib/reports/perception-gap.ts). self is NEVER folded into the final
+ * score (decision 2026-06-09). Cycles without a self-assessment (or where the
+ * evaluatee never submitted theirs) render a single full-width card and no
+ * comparison label (decision 2026-06-10).
+ */
+function HeadlineCards({ score }: { score: ReportFinalScore }) {
+  const gap = classifyPerceptionGap(score);
+  // No evaluators score → nothing to headline (page falls through to charts).
+  if (!gap || score.evaluators === null) return null;
+
+  const hasSelf = gap.verdict !== "no-self" && score.self !== null;
+
   return (
-    <section
+    <section className="flex flex-col gap-3">
+      <div
+        className={
+          hasSelf ? "grid gap-3 sm:grid-cols-[3fr_2fr]" : "grid grid-cols-1"
+        }
+      >
+        <ScoreCard label="Nota final" value={score.evaluators} emphasis />
+        {hasSelf && <ScoreCard label="Autoavaliação" value={score.self!} />}
+      </div>
+      {hasSelf && <PerceptionGapLabel verdict={gap.verdict} />}
+    </section>
+  );
+}
+
+/** One headline number. `emphasis` marks the evaluators' final score — bigger
+ *  type, sonar tint; the self card stays on the neutral card surface. */
+function ScoreCard({
+  label,
+  value,
+  emphasis = false,
+}: {
+  label: string;
+  value: number;
+  emphasis?: boolean;
+}) {
+  return (
+    <div
       className="flex flex-col gap-2 rounded-[var(--radius-md)] border px-5 py-4"
-      style={{
-        background: "color-mix(in oklab, var(--sonar-500) 8%, transparent)",
-        borderColor: "color-mix(in oklab, var(--sonar-500) 30%, transparent)",
-      }}
+      style={
+        emphasis
+          ? {
+              background:
+                "color-mix(in oklab, var(--sonar-500) 8%, transparent)",
+              borderColor:
+                "color-mix(in oklab, var(--sonar-500) 30%, transparent)",
+            }
+          : {
+              background: "var(--surface-card)",
+              borderColor: "var(--border-default)",
+            }
+      }
     >
       <span className="text-xs font-medium uppercase tracking-wide text-text-secondary">
-        Nota final
+        {label}
       </span>
-      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+      <div className="flex items-baseline gap-x-2">
         <span
-          className="text-4xl font-extrabold text-text-primary"
+          className={`font-extrabold text-text-primary ${
+            emphasis ? "text-5xl" : "text-3xl"
+          }`}
           style={{ letterSpacing: "-0.02em" }}
         >
-          {formatScore1(score.evaluators)}
+          {formatScore1(value)}
         </span>
         <span className="text-base text-text-secondary">/ 100</span>
-        {score.self !== null && (
-          <span className="ml-auto text-sm text-text-secondary">
-            Autoavaliação{" "}
-            <strong className="text-text-primary">
-              {formatScore1(score.self)}
-            </strong>
-          </span>
-        )}
       </div>
-      <p className="text-xs text-text-tertiary">
-        Média ponderada das notas dos avaliadores por seção (peso de cada seção
-        no modelo). A autoavaliação não entra neste número.
-      </p>
-    </section>
+    </div>
+  );
+}
+
+/**
+ * Soft, development-oriented reading of the self × evaluators gap. None of
+ * the three outcomes is framed as "bad" — over- and under-rating each have
+ * documented upsides (copy approved 2026-06-10; research session 2026-06-09).
+ */
+const PERCEPTION_GAP_COPY: Record<
+  Exclude<PerceptionGapVerdict, "no-self">,
+  string
+> = {
+  "over-rater":
+    "Sua autoavaliação ficou acima da percepção dos seus avaliadores. Isso é " +
+    "comum e costuma refletir autoconfiança e padrões altos sobre o próprio " +
+    "papel. O convite é a curiosidade: os pontos onde o grupo enxerga " +
+    "diferente de você são os melhores lugares para perguntar “o que eu não " +
+    "estou vendo?”.",
+  "under-rater":
+    "Seus avaliadores te enxergam melhor do que você se enxerga. Isso costuma " +
+    "vir junto de autocrítica e padrões pessoais exigentes — qualidades " +
+    "valiosas. O convite é reconhecer as forças que o grupo já reconhece em " +
+    "você.",
+  aligned:
+    "Sua autopercepção está próxima da percepção dos seus avaliadores — um " +
+    "sinal de autoconsciência. Use o detalhamento por seção para encontrar os " +
+    "pontos específicos onde ainda há diferença.",
+};
+
+function PerceptionGapLabel({ verdict }: { verdict: PerceptionGapVerdict }) {
+  if (verdict === "no-self") return null;
+  return (
+    <p
+      className="rounded-[var(--radius-md)] border px-4 py-3 text-sm text-text-secondary"
+      style={{
+        background: "var(--surface-card)",
+        borderColor: "var(--border-subtle)",
+      }}
+    >
+      {PERCEPTION_GAP_COPY[verdict]}
+    </p>
   );
 }
 
