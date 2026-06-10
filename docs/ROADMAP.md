@@ -149,8 +149,8 @@ Relatórios funcionais, geração de PDF, fluxos finalizados, segurança auditad
 - [ ] Geração de PDF do relatório (via `react-pdf` ou `puppeteer` em rota serverless)
 - [ ] Tela de detalhes do ciclo pro admin (`/admin/ciclos/[id]`):
   - [ ] Dashboard de acompanhamento (% concluído, sem revelar conteúdo)
-  - [ ] Botão "Disparar lembrete agora"
-  - [ ] Botão "Encerrar ciclo"
+  - ~~Botão "Disparar lembrete agora"~~ — **cortado por decisão de anonimato** (2026-06-10): admin nunca caracteriza quem está pendente; lembretes são só automáticos (PRODUCT.md §2.3)
+  - [x] Botão "Encerrar ciclo"
 - [ ] Tela `/configuracoes` (alterar senha + tema)
 - [ ] Landing page (`/`)
 - [ ] **Auditoria de segurança**:

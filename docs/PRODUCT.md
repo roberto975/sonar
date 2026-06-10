@@ -166,13 +166,14 @@ Tela é **deferida** — entra na Sprint 1 dia 4-5+; até lá, super_admin pode 
 CRUD das `scales` da empresa — os conjuntos de 5 rótulos usados no Likert das pesquisas. As 3 system ("Concordância", "Frequência", "Satisfação") aparecem **view-only** (não dá pra editar, arquivar nem deletar). Admin cria escalas customizadas (nome + 5 rótulos, do menor ao maior) e pode editá-las/arquivá-las (soft-delete via `is_active`); ciclos que já congelaram uma escala continuam funcionando mesmo se ela for arquivada. A tabela mostra, por escala, o nome + os 5 rótulos (como chips) + origem (Sistema/Manual) + status. Qual escala cada ciclo usa é escolhido na Tela 1 do wizard.
 
 #### Criar ciclo de avaliação (`/admin/ciclos/novo`)
-Wizard de 4 telas, navegação linear com indicador de progresso (stepper do design system).
+Wizard de **6 telas**, navegação linear com indicador de progresso (stepper do design system).
 
 **Tela 1 — Dados básicos**
 - Nome do ciclo
 - Descrição
 - Período de avaliação (data início + data fim)
 - **Escala de resposta**: select com as escalas ativas da empresa (default: "Concordância"), com **prévia ao vivo** dos 5 rótulos como aparecerão em cada pergunta. A escala é congelada no ciclo ao iniciar (`cycles.scale_id` → `scale_name`/`scale_labels`; ver `ANONYMITY.md` §3.12).
+- **Autoavaliação** (`cycles.has_self_assessment`, default: true): toggle **único do ciclo** — não é por colaborador (M0016). Quando ligado, a ativação cria automaticamente 1 assignment de self por avaliado (`populate_cycle_self_assignments`); quando desligado, nenhuma autoavaliação é gerada e qualquer INSERT manual de self-pair é rejeitado por trigger (`validate_cycle_assignment`).
 - **Configuração de comentários** (modelo C1):
   - Quais perguntas aceitam comentário é decidido **por pergunta** no pool (`questions.supports_comment`, M0014), não aqui.
   - Toggle único **"Comentários obrigatórios"** (`cycles.comments_required`, default: false): quando ligado, toda pergunta com `supports_comment = true` exige comentário; quando desligado, o comentário é opcional. Não há comentário final na V1.
@@ -182,10 +183,15 @@ Wizard de 4 telas, navegação linear com indicador de progresso (stepper do des
 **Tela 2 — Vincular colaboradores**
 - Lista de todos os colaboradores cadastrados com checkboxes.
 - Marcar quais participarão deste ciclo (como avaliados).
-- Toggle por colaborador: "Inclui autoavaliação" (default: sim).
+- (A autoavaliação é decidida no nível do ciclo, na Tela 1 — não há toggle por colaborador.)
 - Botão "Próximo"
 
-**Tela 3 — Criar perguntas e templates**
+**Tela 3 — Categorias participantes**
+- Toggle por categoria ativa da empresa (`evaluator_role_categories`), excluindo `self` (estrutural, governado pelo toggle da Tela 1).
+- Apenas as categorias marcadas aparecem como opção de papel na Tela 5.
+- Botão "Próximo"
+
+**Tela 4 — Criar perguntas e templates**
 
 Sub-passo A — perguntas:
 - Lista de seções já cadastradas (com botão "Nova seção").
@@ -203,27 +209,27 @@ Sub-passo C — atribuir template a cada avaliado:
 
 Botão "Próximo".
 
-**Tela 4 — Atribuir respondentes**
+**Tela 5 — Atribuir avaliadores**
 - Para cada avaliado, definir quem o avalia e em qual papel:
-  - Campo de busca + adicionar respondentes (do cadastro de colaboradores).
-  - Cada respondente vinculado tem select de papel (par / líder / gestor).
-  - A autoavaliação é adicionada automaticamente se foi marcada na Tela 2.
+  - Campo de busca + adicionar avaliadores (do cadastro de colaboradores).
+  - Cada avaliador vinculado tem select de papel (entre as categorias marcadas na Tela 3).
+  - A autoavaliação **não é atribuída aqui** — quando o toggle da Tela 1 está ligado, ela é criada automaticamente na ativação (`populate_cycle_self_assignments`).
 - **Validação**:
-  - Se autoavaliação ativada: mínimo total de 3 (1 auto + 2 outros).
-  - Se autoavaliação desativada: mínimo total de 2 outros.
+  - Mínimo de **2 avaliadores não-self** por avaliado (piso de anonimato pra liberar relatório, §3.4). A autoavaliação não conta pro mínimo.
   - Avisa visualmente quando o mínimo não é atendido pra um avaliado.
-- **Feedback visual de agrupamento de classes** (em tempo real):
-  - Aplica a regra de agrupamento (`ANONYMITY.md §3.5`) sobre a configuração atual.
-  - Cada classe (par/líder/gestor) que **será agregada** no relatório por ter <2 respondentes recebe borda amarela em destaque, com tooltip explicativo: "Esta classe terá menos de 2 respondentes e aparecerá como 'Feedback geral' no relatório do avaliado para preservar anonimato. Adicione mais respondentes desta classe se quiser que apareça separada."
-  - Quando **todas as classes não-self** serão agregadas (caso extremo), borda amarela aparece no bloco inteiro do avaliado com mensagem mais explícita.
-  - O admin pode prosseguir mesmo com classes agregadas — é só sinalização, não bloqueio.
+- **Simulação de agrupamento em tempo real** (`ANONYMITY.md §3.6`):
+  - Roda o mesmo `simulateGrouping` do worker sobre a configuração atual.
+  - Categoria que **será agrupada** (por ter <3 respondentes) recebe borda amarela mostrando o bucket combinado em que cai: "1 gestor → entra no bucket **Líderes + Gestores**".
+  - Total não-self exatamente 2 → cai em **Geral**, com borda laranja e aviso "se ficar <2, será omitido do relatório".
+  - Categorias com ≥3 sozinhas ficam neutras — viram bucket próprio.
+  - O admin pode prosseguir mesmo com categorias agrupadas — é sinalização, não bloqueio.
 - Botão "Revisar e enviar".
 
-**Tela final — Revisão e envio**
-- Resumo do ciclo (período, número de avaliados, número total de assignments, classes que serão agregadas).
+**Tela 6 — Revisão e envio**
+- Resumo do ciclo (período, número de avaliados, número total de assignments, categorias que serão agrupadas).
 - Botão "Iniciar ciclo": ao clicar, sistema:
-  1. Cria todos os `assignments`.
-  2. **Calcula e congela `effective_role_for_report`** de cada assignment aplicando a regra de agrupamento (`ANONYMITY.md §3.5`). Esse valor é o que o worker vai usar pra gravar `responses.evaluator_role`.
+  1. Cria todos os `cycle_assignments` (avaliador × avaliado × papel × template).
+  2. Ativa o ciclo (`draft → active`): triggers congelam o snapshot de perguntas/seções/templates e a escala (`ANONYMITY.md §3.12`), criam as autoavaliações (quando `has_self_assessment`) e a janela de resposta abre em `now()`. **Nenhum papel é congelado pra relatório aqui** — o agrupamento roda uma única vez, no fechamento do ciclo, sobre o conjunto final de respondentes (§3.6; `ANONYMITY.md §3.10`).
   3. Envia e-mail para cada respondente — incluindo:
      - Quem nunca logou: e-mail amigável com link pra `/onboarding?token=...`
      - Quem já logou: e-mail com link pra `/dashboard`
@@ -234,12 +240,13 @@ Botão "Próximo".
 - Click leva pra detalhes do ciclo (`/admin/ciclos/[id]`).
 
 #### Detalhes do ciclo (`/admin/ciclos/[id]`)
-- Dashboard de acompanhamento:
-  - Quantos assignments concluídos / pendentes (sem revelar conteúdo).
-  - Para cada avaliado: status agregado ("3 de 5 respondentes concluíram").
+- Dashboard de acompanhamento — **apenas contagens agregadas, nunca quem respondeu** (decisão 2026-06-10):
+  - Quantos assignments concluídos / pendentes no ciclo (sem revelar conteúdo).
+  - Para cada avaliado: status agregado ("3 de 5 respostas").
+  - O admin **não consegue caracterizar** quais avaliadores já responderam e quais faltam — nem por nome, nem por categoria. Saber quem falta enviesaria o admin (ex.: encerrar o ciclo antes de um avaliador específico responder, ou pressionar alguém individualmente), o que fere o anonimato na prática mesmo sem acesso a conteúdo.
 - Ações:
-  - "Disparar lembrete agora" (envia e-mail pra todos os pendentes).
-  - "Encerrar ciclo" (manualmente, antes do prazo).
+  - "Encerrar ciclo" (manualmente, antes do prazo). O encerramento roda o shuffle de fechamento imediatamente — relatórios ficam disponíveis na hora.
+  - **Sem "Disparar lembrete agora"** (decisão 2026-06-10): um disparo manual confirmaria ao admin que existe alguém pendente *agora* e o incentivaria a cruzar com observação social. Lembretes são exclusivamente automáticos (cron, a cada 3 dias — §3.10), com o sistema sabendo quem está pendente sem nunca contar ao admin.
 
 ---
 
@@ -294,7 +301,7 @@ Razão arquitetural: snapshot imutável (`cycle_snapshot_*`) + agrupamento aplic
 - **"Geral" como bucket sintético:** valor literal `'general'` em `responses.evaluator_role`, sem row correspondente em `evaluator_role_categories`. UI hardcoda o `display_name` "Geral" pra esse slug.
 
 ### 3.7 Relatório só disponível após ciclo encerrado
-Mesmo que todas as respostas cheguem antes do prazo, o relatório só é gerado após a data fim do ciclo. Razão: garantir que o worker de shuffle tenha rodado pelo menos uma vez sobre o conjunto completo.
+Mesmo que todas as respostas cheguem antes do prazo, o relatório só é gerado após o encerramento do ciclo. Razão: o agrupamento de classes (§3.6) é finalizado **uma única vez, no fechamento**, sobre o conjunto final de respondentes (decisão 2026-06-09) — enquanto o ciclo está ativo as respostas ficam em `pending_submissions` e não existe relatório, nem parcial (`ANONYMITY.md §3.10`).
 
 ### 3.8 Suspensão de empresa (`is_active = false`)
 
@@ -326,7 +333,7 @@ Ciclos têm 3 estados: **`draft` → `active` → `closed`**, transições **irr
 
 - **`draft`**: admin montando o ciclo. Pode editar tudo — lista de avaliados, atribuições, templates aplicados. Snapshot **ainda não existe**. Admin pode descartar o ciclo (delete) enquanto estiver em `draft`.
 - **`active`**: pesquisa em curso. Snapshot foi criado (imutável — `cycle_snapshot_*`, ver `ANONYMITY.md` §3.12). Respondentes podem submeter. Admin **não pode mais** editar a estrutura do ciclo.
-- **`closed`**: pesquisa fechada. Ninguém mais responde. Worker termina de processar `pending_submissions` no próximo cron, e os relatórios ficam disponíveis pros members + admin.
+- **`closed`**: pesquisa fechada. Ninguém mais responde. O shuffle de fechamento drena `pending_submissions` → `responses` (no encerramento manual, imediatamente; no fechamento pelo cron, na mesma transação) e cada avaliado passa a ver o próprio relatório.
 
 **Dois períodos distintos** (entidade `Ciclo`, §1):
 - **Período avaliado** (`evaluation_period_start`/`_end`): sobre qual período o respondente reflete (ex.: Q1 2026, 1/jan–31/mar).
@@ -379,7 +386,7 @@ Estes itens foram considerados e adiados pra V1.1 ou V2:
 - **Recuperação de senha por e-mail**. V1 não tem — admin redefine manualmente em caso de problema.
 - **UI de super_admin pra cadastrar empresas**. V1 a Serraggio cadastra direto no banco. UI vem na V1.1.
 - **Processamento de pagamento**. V1 faturamento é externo, manual.
-- **Substituição de respondente mid-ciclo**. V1 não permite (`effective_role_for_report` é congelado no início).
+- **Substituição de respondente mid-ciclo**. V1 não permite — a estrutura do ciclo (assignments + snapshot) é write-locked na ativação (INVARIANT 4, M0016).
 - **Comparação histórica** (entre ciclos diferentes). V1 mostra ciclo isolado.
 - **Dashboards analíticos pro admin** (visão consolidada do ciclo todo, médias gerais, etc.). V1 só mostra status de conclusão.
 - **PDI / plano de desenvolvimento** vinculado ao relatório. V1 só gera relatório, sem fluxo de ação.
