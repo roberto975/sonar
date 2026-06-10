@@ -13,9 +13,11 @@
  * high). If a future scale inverts that, this ramp would need a per-scale
  * direction flag — noted, not needed yet.
  *
- * Per-category breakdown ("Líderes + Gestores", §3.5 grouping) is NOT shown
- * here yet — this slice is section → question. The grouping still runs at
- * storage; surfacing per-category is a later slice.
+ * Per-category breakdown ("Líderes + Gestores", §3.5 grouping) surfaces via
+ * the bucket filter in ReportExplorer (2026-06-10): the parent passes the
+ * already-filtered sections/questions plus `evaluatorsLabel` naming the
+ * series. The marker legend lives once in the explorer's section header, not
+ * here.
  */
 
 import {
@@ -98,11 +100,14 @@ function ScoreRow({
   overall,
   self,
   emphasis,
+  seriesLabel,
 }: {
   label: string;
   overall: number | null;
   self: number | null;
   emphasis?: boolean;
+  /** What the ▼ series is called — "Avaliadores" or the filtered bucket. */
+  seriesLabel: string;
 }) {
   return (
     <div className="flex flex-col">
@@ -117,7 +122,7 @@ function ScoreRow({
           {label}
         </span>
         <span className="shrink-0 text-xs text-text-secondary">
-          Avaliadores{" "}
+          {seriesLabel}{" "}
           <strong className="text-text-primary">{formatScore(overall)}</strong>
           {self !== null && (
             <>
@@ -162,9 +167,13 @@ function CommentList({ comments }: { comments: QuestionComment[] }) {
 export function SectionGauges({
   sections,
   questions,
+  evaluatorsLabel = "Avaliadores",
 }: {
   sections: SectionReport[];
   questions: QuestionReport[];
+  /** What the ▼ series is called — "Avaliadores", or the selected bucket's
+   *  label when the report is filtered (decision 2026-06-10). */
+  evaluatorsLabel?: string;
 }) {
   const questionsBySection = new Map<string, QuestionReport[]>();
   for (const q of questions) {
@@ -192,6 +201,7 @@ export function SectionGauges({
                   overall={section.overall?.mean ?? null}
                   self={section.self}
                   emphasis
+                  seriesLabel={evaluatorsLabel}
                 />
               </div>
             </summary>
@@ -204,6 +214,7 @@ export function SectionGauges({
                       label={q.text}
                       overall={q.overall?.mean ?? null}
                       self={q.self}
+                      seriesLabel={evaluatorsLabel}
                     />
                     {q.comments.length > 0 && (
                       <CommentList comments={q.comments} />
@@ -215,35 +226,6 @@ export function SectionGauges({
           </details>
         );
       })}
-
-      <figcaption className="flex items-center gap-5 pl-1 text-xs text-text-secondary">
-        <span className="flex items-center gap-1.5">
-          <span
-            aria-hidden
-            style={{
-              width: 0,
-              height: 0,
-              borderLeft: "4px solid transparent",
-              borderRight: "4px solid transparent",
-              borderTop: "6px solid var(--sonar-500)",
-            }}
-          />
-          Avaliadores
-        </span>
-        <span className="flex items-center gap-1.5">
-          <span
-            aria-hidden
-            style={{
-              width: 0,
-              height: 0,
-              borderLeft: "4px solid transparent",
-              borderRight: "4px solid transparent",
-              borderBottom: "6px solid var(--text-secondary)",
-            }}
-          />
-          Você
-        </span>
-      </figcaption>
     </div>
   );
 }

@@ -86,7 +86,15 @@ function polygonPoints(values: number[], axisCount: number): string {
     .join(" ");
 }
 
-export function Radar({ axes }: { axes: RadarAxis[] }) {
+export function Radar({
+  axes,
+  evaluatorsLabel = "Avaliadores",
+}: {
+  axes: RadarAxis[];
+  /** What the non-self series is called — "Avaliadores", or the selected
+   *  bucket's label when the report is filtered (decision 2026-06-10). */
+  evaluatorsLabel?: string;
+}) {
   const n = axes.length;
   const hasOverall = axes.every((a) => a.overall !== null);
   const hasSelf = axes.every((a) => a.self !== null);
@@ -210,7 +218,7 @@ export function Radar({ axes }: { axes: RadarAxis[] }) {
             d={wedgePath(i, n)}
             fill="transparent"
             tabIndex={0}
-            aria-label={`${axis.name}: avaliadores ${
+            aria-label={`${axis.name}: ${evaluatorsLabel} ${
               axis.overall === null ? "sem dados" : formatMean(axis.overall)
             }${axis.self === null ? "" : `, você ${formatMean(axis.self)}`}`}
             onMouseEnter={() => setHoveredIndex(i)}
@@ -221,7 +229,14 @@ export function Radar({ axes }: { axes: RadarAxis[] }) {
           />
         ))}
 
-        {hoveredAxis && <AxisTooltip axis={hoveredAxis} index={hoveredIndex!} axisCount={n} />}
+        {hoveredAxis && (
+          <AxisTooltip
+            axis={hoveredAxis}
+            index={hoveredIndex!}
+            axisCount={n}
+            evaluatorsLabel={evaluatorsLabel}
+          />
+        )}
       </svg>
 
       <figcaption className="flex items-center gap-5 text-xs text-text-secondary">
@@ -230,7 +245,7 @@ export function Radar({ axes }: { axes: RadarAxis[] }) {
             className="inline-block h-2.5 w-2.5 rounded-sm"
             style={{ background: "var(--sonar-500)" }}
           />
-          Avaliadores
+          {evaluatorsLabel}
         </span>
         {hasSelf && (
           <span className="flex items-center gap-1.5">
@@ -256,13 +271,16 @@ function AxisTooltip({
   axis,
   index,
   axisCount,
+  evaluatorsLabel,
 }: {
   axis: RadarAxis;
   index: number;
   axisCount: number;
+  evaluatorsLabel: string;
 }) {
   const lines: string[] = [];
-  if (axis.overall !== null) lines.push(`Avaliadores: ${formatMean(axis.overall)}`);
+  if (axis.overall !== null)
+    lines.push(`${evaluatorsLabel}: ${formatMean(axis.overall)}`);
   if (axis.self !== null) lines.push(`Você: ${formatMean(axis.self)}`);
   if (lines.length === 0) lines.push("Sem dados");
 

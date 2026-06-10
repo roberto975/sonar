@@ -12,9 +12,7 @@ import {
   type ReportView,
 } from "@/lib/reports/query";
 
-import { Radar } from "./Radar";
-import { SectionBars } from "./SectionBars";
-import { SectionGauges } from "./SectionGauges";
+import { ReportExplorer } from "./ReportExplorer";
 
 /**
  * Sonar — "Meu relatório" (`/relatorio/[cycleId]`). PRIVACY-CRITICAL
@@ -107,11 +105,7 @@ function ReportBody({ view }: { view: ReportView }) {
     );
   }
 
-  const { data, cycle, finalScore } = view;
-  // The radar gets unreadable past ~8 axes (cramped labels), so many sections
-  // fall back to horizontal bars, which also carry their own numbers/names.
-  const sectionCount = data.radar.length;
-  const useBars = sectionCount >= 9;
+  const { data, cycle, finalScore, buckets } = view;
 
   return (
     <div className="flex flex-col gap-6">
@@ -126,32 +120,10 @@ function ReportBody({ view }: { view: ReportView }) {
         </Notice>
       )}
 
-      {/* Overview chart: radar (3–8 sections) or bars (≥9). Under 3 sections a
-          radar/bars is degenerate, so the per-section detail below stands alone. */}
-      {useBars ? (
-        <section className="flex flex-col gap-3">
-          <h2 className="text-sm font-semibold text-text-primary">
-            Médias por seção
-          </h2>
-          <SectionBars axes={data.radar} />
-        </section>
-      ) : (
-        sectionCount >= 3 && (
-          <section className="flex flex-col gap-3">
-            <h2 className="text-sm font-semibold text-text-primary">
-              Médias por seção
-            </h2>
-            <Radar axes={data.radar} />
-          </section>
-        )
-      )}
-
-      <section className="flex flex-col gap-3">
-        <h2 className="text-sm font-semibold text-text-primary">
-          Detalhamento por seção
-        </h2>
-        <SectionGauges sections={data.sections} questions={data.questions} />
-      </section>
+      {/* Composition banner + bucket filter + charts (radar/bars + section
+          detail). Client island: the filter only re-slices post-grouping data
+          and never touches the headline above. */}
+      <ReportExplorer data={data} buckets={buckets} />
 
       {cycle.scaleLabels && cycle.scaleLabels.length === 5 && (
         <p className="text-xs text-text-tertiary">
