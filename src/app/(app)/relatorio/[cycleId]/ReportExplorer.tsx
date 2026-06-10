@@ -33,6 +33,7 @@ import {
 } from "@/lib/reports/aggregate";
 
 import { Radar } from "./Radar";
+import { CompositionBanner, MarkerLegend } from "./ReportParts";
 import { SectionBars } from "./SectionBars";
 import { SectionGauges } from "./SectionGauges";
 
@@ -147,50 +148,6 @@ export function ReportExplorer({
   );
 }
 
-/**
- * "Você foi avaliado por": the §3.5 composition persisted at close. Counts are
- * respondents pooled per bucket — metadata the grouping rule already deems
- * shareable, never attribution. Hidden entirely for cycles finalized before
- * M0031 (no stored composition).
- */
-function CompositionBanner({
-  buckets,
-  hasSelf,
-}: {
-  buckets: ReportBucketMeta[];
-  hasSelf: boolean;
-}) {
-  return (
-    <div className="flex flex-wrap items-center gap-2">
-      <span className="text-sm text-text-secondary">Você foi avaliado por</span>
-      {buckets.map((bucket) => (
-        <span
-          key={bucket.slug}
-          className="rounded-full border px-3 py-1 text-xs font-medium text-text-primary"
-          style={{
-            background: "color-mix(in oklab, var(--sonar-500) 8%, transparent)",
-            borderColor:
-              "color-mix(in oklab, var(--sonar-500) 30%, transparent)",
-          }}
-        >
-          {bucket.label} ({bucket.count})
-        </span>
-      ))}
-      {hasSelf && (
-        <span
-          className="rounded-full border px-3 py-1 text-xs font-medium text-text-secondary"
-          style={{
-            background: "var(--surface-card)",
-            borderColor: "var(--border-default)",
-          }}
-        >
-          Autoavaliação
-        </span>
-      )}
-    </div>
-  );
-}
-
 /** Bucket selector. Never filters the headline (final score / self) — only
  *  the charts below. Rendered only when there are ≥2 buckets to choose from. */
 function BucketFilter({
@@ -241,48 +198,5 @@ function BucketFilter({
         );
       })}
     </div>
-  );
-}
-
-/** The ▼/▲ marker legend for the section detail, shown once in the header
- *  (was repeated at the bottom of SectionGauges before 2026-06-10). */
-function MarkerLegend({
-  evaluatorsLabel,
-  hasSelf,
-}: {
-  evaluatorsLabel: string;
-  hasSelf: boolean;
-}) {
-  return (
-    <span className="flex items-center gap-4 text-xs text-text-secondary">
-      <span className="flex items-center gap-1.5">
-        <span
-          aria-hidden
-          style={{
-            width: 0,
-            height: 0,
-            borderLeft: "4px solid transparent",
-            borderRight: "4px solid transparent",
-            borderTop: "6px solid var(--sonar-500)",
-          }}
-        />
-        {evaluatorsLabel}
-      </span>
-      {hasSelf && (
-        <span className="flex items-center gap-1.5">
-          <span
-            aria-hidden
-            style={{
-              width: 0,
-              height: 0,
-              borderLeft: "4px solid transparent",
-              borderRight: "4px solid transparent",
-              borderBottom: "6px solid var(--text-secondary)",
-            }}
-          />
-          Você
-        </span>
-      )}
-    </span>
   );
 }

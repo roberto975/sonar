@@ -168,12 +168,16 @@ export function SectionGauges({
   sections,
   questions,
   evaluatorsLabel = "Avaliadores",
+  forceOpen = false,
 }: {
   sections: SectionReport[];
   questions: QuestionReport[];
   /** What the ▼ series is called — "Avaliadores", or the selected bucket's
    *  label when the report is filtered (decision 2026-06-10). */
   evaluatorsLabel?: string;
+  /** Print/PDF route: render every section expanded (a collapsed <details>
+   *  prints collapsed — the per-question detail would be lost on paper). */
+  forceOpen?: boolean;
 }) {
   const questionsBySection = new Map<string, QuestionReport[]>();
   for (const q of questions) {
@@ -189,7 +193,8 @@ export function SectionGauges({
         return (
           <details
             key={section.sectionId}
-            className="group rounded-[var(--radius-md)] border border-border-subtle bg-surface-card px-4 py-3"
+            open={forceOpen || undefined}
+            className="group print-avoid-break rounded-[var(--radius-md)] border border-border-subtle bg-surface-card px-4 py-3"
           >
             <summary className="flex cursor-pointer list-none items-center gap-2 [&::-webkit-details-marker]:hidden">
               <span className="text-text-tertiary transition-transform group-open:rotate-90">

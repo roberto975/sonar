@@ -625,3 +625,29 @@ select:not(:disabled) {
 *::-webkit-scrollbar-corner {
   background: transparent;
 }
+
+/* ─── Print (report PDF route) ────────────────────────────────────────────
+ *
+ * The "Baixar PDF" flow renders /relatorio/[cycleId]/print and invokes the
+ * browser's print-to-PDF. The route forces data-theme="light" (white paper
+ * background); these rules handle what CSS variables can't:
+ *   - .print-hide: screen-only chrome (toolbar, buttons) never reaches paper;
+ *   - .print-avoid-break: cards/sections stay whole across page breaks;
+ *   - print-color-adjust: the gauge gradients, chips and tinted cards are
+ *     data, not decoration — browsers must not strip their backgrounds.
+ */
+@media print {
+  .print-hide {
+    display: none !important;
+  }
+  body {
+    background: #ffffff;
+  }
+  * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
+.print-avoid-break {
+  break-inside: avoid;
+}
