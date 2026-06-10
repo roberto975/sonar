@@ -44,7 +44,9 @@ next-env.d.ts
 # claude
 .claude/
 
-# local-only destructive scripts (never ship to production)
-# Cycle/data wipes live here so they can't be accidentally committed
-# and bundled into a deploy. Recreate per use; do not version.
+# local-only dev scripts (never ship to production)
+# Cycle/data wipes and fake-data generators live here so they can't be
+# accidentally committed and bundled into a deploy. Recreate per use;
+# do not version.
 scripts/cleanup-*.mjs
+scripts/smoke-*.mjs
