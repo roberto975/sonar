@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 
 import { dbPublic } from "@/db";
 import { hash } from "@/lib/auth/hash";
+import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
 
 import { SetPasswordSchema } from "./schema";
 
@@ -50,6 +51,18 @@ export async function consumeOnboardingAction(
       fieldErrors[key] ??= issue.message;
     }
     return { fieldErrors };
+  }
+
+  // Pre-auth abuse brake (Sprint 4): per-IP only — there is no meaningful
+  // per-target key here (the token is 256-bit random, not enumerable; the
+  // limiter guards against automated flooding, not guessing). Fail-open by
+  // design — see src/lib/security/rate-limit.ts.
+  const clientIp = await getClientIp();
+  const rate = await checkRateLimit("onboarding", clientIp);
+  if (!rate.ok) {
+    return {
+      error: "Muitas tentativas em sequência. Aguarde um minuto e tente novamente.",
+    };
   }
 
   try {
