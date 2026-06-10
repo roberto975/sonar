@@ -1,17 +1,23 @@
+"use client";
+
 /**
  * Sonar — section radar for the 360 report.
  *
  * One axis per section, two overlaid series: the evaluators' mean ("non-self",
  * solid sonar fill) and the self-assessment ("você", dashed) — the self × other
  * contrast that makes a 360 actionable (docs/PRODUCT.md "Meu relatório"; self
- * is NEVER blended into the evaluators' polygon, decision 2026-06-09). Static
- * server-rendered SVG: no chart dependency, theme-reactive via CSS vars, and it
- * echoes the brand's concentric-ring (sonar pulse) motif.
+ * is NEVER blended into the evaluators' polygon, decision 2026-06-09). Hand-
+ * rolled SVG: no chart dependency, theme-reactive via CSS vars, and it echoes
+ * the brand's concentric-ring (sonar pulse) motif. Client component only for
+ * the hover/focus tooltip (per-axis: section, evaluators' mean, self mean) —
+ * the data it receives is already aggregated and anonymity-safe.
  *
  * Needs ≥3 axes to form a polygon — the caller renders it only then; with 1-2
  * sections the per-section summary alone is shown, and past ~8 sections the
  * caller switches to SectionBars (a radar that dense is unreadable).
  */
+
+import { useState } from "react";
 
 import { type RadarAxis } from "@/lib/reports/aggregate";
 
@@ -32,6 +38,29 @@ function pointAt(value: number, index: number, axisCount: number): [number, numb
   const angle = -Math.PI / 2 + (index * 2 * Math.PI) / axisCount;
   const r = (value / MAX_SCORE) * RADIUS;
   return [CENTER_X + r * Math.cos(angle), CENTER_Y + r * Math.sin(angle)];
+}
+
+/** Angle of axis `index` (radians, 12 o'clock first, clockwise). */
+function angleAt(index: number, axisCount: number): number {
+  return -Math.PI / 2 + (index * 2 * Math.PI) / axisCount;
+}
+
+/** Invisible pie-slice hit area for one axis: center → arc spanning half the
+ *  angular gap to each neighbor, slightly past the label radius. */
+function wedgePath(index: number, axisCount: number): string {
+  const outer = RADIUS * 1.3;
+  const start = angleAt(index, axisCount) - Math.PI / axisCount;
+  const end = angleAt(index, axisCount) + Math.PI / axisCount;
+  const sx = CENTER_X + outer * Math.cos(start);
+  const sy = CENTER_Y + outer * Math.sin(start);
+  const ex = CENTER_X + outer * Math.cos(end);
+  const ey = CENTER_Y + outer * Math.sin(end);
+  return `M ${CENTER_X} ${CENTER_Y} L ${sx} ${sy} A ${outer} ${outer} 0 0 1 ${ex} ${ey} Z`;
+}
+
+/** Section mean, one decimal, pt-BR comma (1–5 scale). */
+function formatMean(value: number): string {
+  return value.toFixed(1).replace(".", ",");
 }
 
 /** Greedy word-wrap so long section names ("Competências Comportamentais")
@@ -61,6 +90,8 @@ export function Radar({ axes }: { axes: RadarAxis[] }) {
   const n = axes.length;
   const hasOverall = axes.every((a) => a.overall !== null);
   const hasSelf = axes.every((a) => a.self !== null);
+  const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
+  const hoveredAxis = hoveredIndex === null ? null : axes[hoveredIndex];
 
   return (
     <figure className="flex flex-col items-center gap-3">
@@ -149,6 +180,48 @@ export function Radar({ axes }: { axes: RadarAxis[] }) {
             strokeLinejoin="round"
           />
         )}
+
+        {/* Hovered-axis vertex markers, under the tooltip. */}
+        {hoveredAxis && hoveredAxis.overall !== null && (
+          <circle
+            cx={pointAt(hoveredAxis.overall, hoveredIndex!, n)[0]}
+            cy={pointAt(hoveredAxis.overall, hoveredIndex!, n)[1]}
+            r={4}
+            fill="var(--sonar-500)"
+          />
+        )}
+        {hoveredAxis && hoveredAxis.self !== null && (
+          <circle
+            cx={pointAt(hoveredAxis.self, hoveredIndex!, n)[0]}
+            cy={pointAt(hoveredAxis.self, hoveredIndex!, n)[1]}
+            r={3.5}
+            fill="none"
+            stroke="var(--text-secondary)"
+            strokeWidth={1.5}
+          />
+        )}
+
+        {/* Invisible per-axis hit wedges — painted last so they sit on top of
+            every visual layer for hit-testing. Focusable for keyboard users;
+            the visible tooltip mirrors the aria-label. */}
+        {axes.map((axis, i) => (
+          <path
+            key={axis.sectionId}
+            d={wedgePath(i, n)}
+            fill="transparent"
+            tabIndex={0}
+            aria-label={`${axis.name}: avaliadores ${
+              axis.overall === null ? "sem dados" : formatMean(axis.overall)
+            }${axis.self === null ? "" : `, você ${formatMean(axis.self)}`}`}
+            onMouseEnter={() => setHoveredIndex(i)}
+            onMouseLeave={() => setHoveredIndex(null)}
+            onFocus={() => setHoveredIndex(i)}
+            onBlur={() => setHoveredIndex(null)}
+            style={{ outline: "none", cursor: "default" }}
+          />
+        ))}
+
+        {hoveredAxis && <AxisTooltip axis={hoveredAxis} index={hoveredIndex!} axisCount={n} />}
       </svg>
 
       <figcaption className="flex items-center gap-5 text-xs text-text-secondary">
@@ -170,5 +243,70 @@ export function Radar({ axes }: { axes: RadarAxis[] }) {
         )}
       </figcaption>
     </figure>
+  );
+}
+
+/**
+ * Hover/focus tooltip, drawn in SVG coordinates so it scales with the chart
+ * (no DOM-position math). Anchored to the axis' evaluators vertex (self as
+ * fallback), flipped/clamped to stay inside the viewBox. pointer-events: none
+ * so it never steals the hover from the wedge underneath.
+ */
+function AxisTooltip({
+  axis,
+  index,
+  axisCount,
+}: {
+  axis: RadarAxis;
+  index: number;
+  axisCount: number;
+}) {
+  const lines: string[] = [];
+  if (axis.overall !== null) lines.push(`Avaliadores: ${formatMean(axis.overall)}`);
+  if (axis.self !== null) lines.push(`Você: ${formatMean(axis.self)}`);
+  if (lines.length === 0) lines.push("Sem dados");
+
+  const anchorValue = axis.overall ?? axis.self ?? MAX_SCORE;
+  const [vx, vy] = pointAt(anchorValue, index, axisCount);
+
+  const longest = Math.max(axis.name.length, ...lines.map((l) => l.length));
+  const boxWidth = longest * 6.4 + 20;
+  const boxHeight = 18 + lines.length * 14 + 8;
+  const x = Math.min(Math.max(vx - boxWidth / 2, 4), WIDTH - boxWidth - 4);
+  const yAbove = vy - boxHeight - 10;
+  const y = yAbove < 4 ? vy + 10 : yAbove;
+
+  return (
+    <g pointerEvents="none">
+      <rect
+        x={x}
+        y={y}
+        width={boxWidth}
+        height={boxHeight}
+        rx={6}
+        fill="var(--surface-card)"
+        stroke="var(--border-default)"
+        strokeWidth={1}
+      />
+      <text
+        x={x + 10}
+        y={y + 16}
+        fill="var(--text-primary)"
+        style={{ fontSize: "11px", fontWeight: 600 }}
+      >
+        {axis.name}
+      </text>
+      {lines.map((line, lineIndex) => (
+        <text
+          key={line}
+          x={x + 10}
+          y={y + 30 + lineIndex * 14}
+          fill="var(--text-secondary)"
+          style={{ fontSize: "11px" }}
+        >
+          {line}
+        </text>
+      ))}
+    </g>
   );
 }
