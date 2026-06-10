@@ -50,7 +50,7 @@ export async function GET(
   const evaluateeName =
     session?.user?.name?.trim() || session?.user?.email || "Avaliado(a)";
 
-  registerPdfFonts(request.nextUrl.origin);
+  registerPdfFonts();
 
   const buffer = await renderToBuffer(
     ReportPdf({
@@ -63,7 +63,9 @@ export async function GET(
     }),
   );
 
-  const filename = `sonar-relatorio-360-${slugify(view.cycle.name)}.pdf`;
+  // sonar-relatorio-360-{ciclo}-{primeiro nome} (naming decision 2026-06-10).
+  const firstName = evaluateeName.split(/\s+/)[0] ?? "";
+  const filename = `sonar-relatorio-360-${slugify(view.cycle.name)}-${slugify(firstName)}.pdf`;
   return new Response(new Uint8Array(buffer), {
     headers: {
       "Content-Type": "application/pdf",
