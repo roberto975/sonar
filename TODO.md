@@ -68,66 +68,36 @@ of scope da Parte 5 (M0017).
 
 ---
 
-## Documentação pendente
+## Pendências pré-repo-público
 
-### PRODUCT.md §X.5 (auto-avaliação) + ANONYMITY.md §3.9.4 — flag has_self_assessment
+Bloqueios de **abrir o repositório no GitHub** (Sprint 4 paralelas do
+ROADMAP). Diferente das dívidas técnicas abaixo, não podem ser
+empurrados — o repo não abre sem eles.
 
-A M0016 introduziu `cycles.has_self_assessment` (boolean NOT NULL
-DEFAULT true). Quando true, `populate_cycle_self_assignments` insere
-uma auto-avaliação por avaliado em draft → active. Quando false, o
-trigger `validate_cycle_assignment` (INVARIANT 3) rejeita INSERT
-manual de self-pair.
+### README real
 
-Reescrita pendente em `docs/PRODUCT.md` §X.5:
+O README atual tem 8 linhas (e encoding quebrado — foi salvo sem
+UTF-8). O repo público precisa do README descrito no CLAUDE.md §2.4:
+o problema, o modelo de confiança (Serraggio como operadora terceira,
+contrato com cláusula penal), por que open source, como auditar
+(passo-a-passo do ANONYMITY.md §6), stack, como rodar local.
+Screenshots básicos (ROADMAP Sprint 4).
 
-ANTES (V1 original): "Member sempre tem 1 assignment de self,
-criado automaticamente."
+### LICENSE
 
-DEPOIS (V1 final, M0016): "Auto-avaliação é configurável por ciclo
-via flag `cycles.has_self_assessment` (default true). Quando
-ativada, o sistema cria 1 assignment de self por avaliado no
-momento draft → active (trigger
-`trg_cycles_create_snapshot_on_activate` chama
-`populate_cycle_self_assignments`). Quando desativada, nenhuma
-auto-avaliação é gerada; qualquer tentativa de INSERT direto com
-evaluator_id = evaluatee_id é rejeitada por trigger."
+Não existe arquivo LICENSE. Decisão pendente do CLAUDE.md §6
+(inclinação: AGPL-3.0 — força quem forka e roda como serviço a
+publicar mudanças). Decidir e commitar o texto da licença + campo
+`license` no package.json.
 
-E em `docs/ANONYMITY.md` §3.9.4 (ou seção sobre `cycle_assignments`):
-mencionar que o admin pode optar por DESLIGAR self num ciclo, com
-trigger garantindo que essa preferência não pode ser violada por
-INSERT manual.
+### Varredura de segredos no histórico git
 
-Out of scope da Parte 4 (M0016) — fica pra próximo PR de docs.
-
-### ANONYMITY.md §3.12 — exceção super_admin bypass em reject_snapshot_mutation
-
-A M0015 introduziu o trigger `reject_snapshot_mutation` nas 5
-tabelas `cycle_snapshot_*`. Imutabilidade default; bypass quando
-`app.current_user_role = 'super_admin'`. O bypass existe pra
-permitir `ON DELETE CASCADE` quando super_admin remove um cycle de
-teste (sem o bypass, a cascade falha no primeiro snapshot row e o
-DELETE não acontece).
-
-Adicionar parágrafo em `docs/ANONYMITY.md` §3.12 documentando:
-
-1. A imutabilidade declarada em §3.12 tem UMA exceção técnica: o
-   super_admin bypass.
-2. Razão: `ON DELETE CASCADE` de `cycles` dispara o trigger nos
-   snapshot rows; sem bypass, super_admin não consegue limpar dados
-   de teste.
-3. Mitigação: super_admin (Serraggio) opera raramente e
-   intencionalmente; toda sessão SQL super_admin é logada no serviço
-   externo de auditoria (§3.11). Quem audita o histórico tem trilha
-   completa.
-4. Por que admin/member NÃO têm bypass: ataques realistas de
-   manipulação de relatório vêm de admin (insider), não de
-   super_admin (entidade contratualmente responsável). Admin precisa
-   ser bloqueada loud; super_admin opera com confiança contratual +
-   log externo como rede.
-
-Não é mudança de design — só explicitar a exceção que o código já
-implementa. Out of scope da Parte 3 (M0015); fica pra próximo PR de
-docs (Parte 4 ou separado).
+Antes de abrir: scan do histórico COMPLETO (não só working tree) por
+credenciais. Houve 2 incidentes registrados (12-13/05/2026 — senha do
+sonar_app em stderr; AUTH_SECRET exibido em chat). Ambos rotacionados,
+mas o que importa pro repo público é confirmar que nenhum valor real
+ficou em commit/diff. Ferramenta: gitleaks ou trufflehog no histórico
+completo.
 
 ---
 
@@ -519,29 +489,20 @@ Ação pendente nesta sprint ou na Sprint 2 antes do primeiro deploy
 produtivo. Até lá, `console.log` é aceitável (escopo: dev local +
 preview deploys; nenhum dado real de colaborador em produção ainda).
 
-### Configurar vitest + testes iniciais
+### Testes de auth ainda não escritos (events/hash)
 
-Projeto ainda não tem test runner. Quando configurar:
+O test runner existe (vitest, job `test` no CI) e cobre o núcleo de
+anonimato/relatório (grouping, finalização, shuffle, agregação, nota
+final, percepção). Faltam os testes de auth planejados na entry
+original (movida pra Resolvidos):
 
-1. Adicionar `vitest` + `@vitest/ui` em devDeps. Config mínima
-   (`vitest.config.ts`) com alias `@/` espelhando o do `tsconfig.json`.
-2. Script `test` no `package.json`.
-3. Primeiros testes:
-   - `src/lib/auth/events.test.ts`:
-     - `redactEmail`: casos malformados (sem `@`, local vazio,
-       domínio vazio, email com múltiplos `@`, string vazia, só `@`).
-     - `authLog.event`: verificar em runtime que campos extras
-       passados via `as any` cast são droppados pelo switch e não
-       aparecem no JSON emitido (capturar `console.log` com spy).
-     - `authLog.event`: `login_failure` emite `level: "warn"`,
-       outros eventos emitem `level: "info"`.
-   - `src/lib/auth/hash.ts`: round-trip hash/verify, plaintext vazio,
-     plaintext em 72-byte boundary.
-4. CI roda `test` junto com `lint` + `tsc --noEmit` + `db:check`.
+- `src/lib/auth/events.test.ts`: `redactEmail` malformados; campos
+  extras droppados do JSON emitido (spy em console.log);
+  `login_failure` → `level: "warn"`.
+- `src/lib/auth/hash.ts`: round-trip hash/verify, plaintext vazio,
+  72-byte boundary.
 
-Antes de Sprint 3 (Etapa C / submissão anônima), test runner DEVE
-estar no lugar — testes do worker de shuffle são listados como
-entrega obrigatória do sprint.
+Sem urgência — entram na varredura de qualidade da Sprint 4.
 
 ### Plano B para Credentials + `session: { strategy: "database" }` — APLICADO (13/05/2026)
 
@@ -728,6 +689,25 @@ Quando um item for resolvido, remova-o ou mova-o pra uma seção
 ---
 
 ## Resolvidos
+
+### Configurar vitest + CI test job — resolvido (10/06/2026)
+
+Vitest 4.x configurado (`vitest.config.ts`, script `test`), job `test`
+no CI ao lado de lint/typecheck/build. Cobertura atual: núcleo de
+anonimato e relatório (`grouping`, `grouping-finalization`, `shuffle`,
+`aggregate`, `final-score`, `perception-gap`). Os testes de auth
+(events/hash) da entry original seguem pendentes — entry própria em
+"Dívidas técnicas".
+
+### Documentação pendente (§X.5 self-assessment + §3.12 bypass) — resolvido (10/06/2026)
+
+PRODUCT.md atualizado: wizard de 6 telas, `has_self_assessment` como
+toggle de ciclo (Tela 1), simulação de agrupamento ≥3 na Tela 5,
+ativação sem papel congelado. ANONYMITY.md §3.12 documenta a exceção
+super_admin do `reject_snapshot_mutation`; §3.3/§3.11 corrigem o tempo
+de vida do buffer (até o fechamento, não ~24h); §3.10 documenta a
+escrita de `cycle_report_meta`. CLAUDE.md §2.1 sincronizado (sem
+`effective_role_for_report`, sem `response_final_comments`).
 
 ### Separação de roles (sonar_app) — resolvido em M0003 (12/05/2026)
 
