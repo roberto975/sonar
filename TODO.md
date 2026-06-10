@@ -5,66 +5,22 @@
 
 ---
 
-## Sprint 2 — pós Sprint 1 dia 3 (schema 360 completo)
+## Logging externo de auditoria (Bloco H — aprovado 2026-06-10)
 
-### Wirar cycle_run_daily ao Vercel cron
+Roberto aprovou configurar o logging externo pra tornar qualquer
+ataque detectável (ANONYMITY.md §3.11 + a entry "Logging atual vai
+pra conta principal" abaixo). Dois alvos, mesma infra:
 
-`cycle_run_daily()` está em produção, SECURITY INVOKER. Falta a
-route `/api/cron/daily` que:
-1. Autentica via header secret (CRON_SECRET env var).
-2. Estabelece super_admin context via `withTenant(adminCtx, ...)`.
-3. Chama `SELECT cycle_run_daily()` e loga o JSON retornado.
-
-Configurar Vercel `vercel.json` com cron schedule (`0 3 * * *` = 03:00
-UTC diário). Documentar em README como rodar manualmente em dev
-(curl + secret).
-
-### Logs externos pra pending_submissions
-
-ANONYMITY.md §3.11 afirma que toda query a `pending_submissions` é
-logada num serviço externo (Better Stack / Axiom) em conta separada
-do app principal. Hoje isso não está wirado — pending_submissions é
-acessível só via super_admin no app + RLS asymmetric, mas falta a
-trilha de auditoria.
-
-Configurar: Better Stack ou Axiom (decisão pendente, CLAUDE.md §6).
-Capturar `pg_stat_statements` filtrado por queries em
-pending_submissions, ou via PostgreSQL `log_statement` redirecionado.
-Conta dedicada (Serraggio sub-conta), logs imutáveis pós-escrita.
-
-### UI member: submissão single-session
-
-Spec em PRODUCT.md §3.11. Cliente-side state (zero DB write
-pre-submit), beforeunload guard, single-session atomic submit que
-INSERTa N pending rows + UPDATEs cycle_assignments.is_completed=true
-em uma transação ACID via server action.
-
-### UI member: dashboard "Meu relatório"
-
-Eye-icon toggle (Itaú pattern). Tabela com pesquisas pendentes +
-score geral atual. Spec em PRODUCT.md §2.2.
-
-### UI admin: CRUD pool
-
-Sprint 1 dia 4-7. Telas: sections, questions, templates (cargo →
-template), evaluator_role_categories (sub-screen). Spec em
-PRODUCT.md §2.3.
-
-### UI admin: criar ciclo (wizard)
-
-Spec em PRODUCT.md §2.3 (Tela 3 do wizard — composição
-template/seções/perguntas, dois períodos de data, has_self_assessment
-toggle, comments_required toggle).
-
-### response_final_comments
-
-Spec de produto pendente. Comentário livre geral por pesquisa
-(diferente dos `responses.comment` per-question). Adicionar tabela
-separada com mesmo padrão anônimo (sem evaluator_id, inserted_at_day
-DATE, super_admin only RLS pra escrita, member/admin SELECT
-SELECT-only). Cabe discussão UX (um campo aberto ao fim da pesquisa?
-opcional? obrigatório quando o ciclo tem comments_required?). Out
-of scope da Parte 5 (M0017).
+1. **Trilha de queries em `pending_submissions`** — o claim público
+   do §3.11. A janela do buffer agora vai até o fechamento do ciclo
+   (não ~24h), o que torna essa trilha MAIS importante. Pendente:
+   pesquisa de viabilidade de captura no Neon (pgaudit /
+   `log_statement` / export de logs — não assumir que o Neon expõe
+   isso no plano atual) e escolha do vendor (Better Stack vs Axiom,
+   CLAUDE.md §6) em conta separada com logs imutáveis.
+2. **Eventos de aplicação** (`src/lib/auth/events.ts` emite via
+   `console.log` hoje) — trocar o `emit` pelo client do serviço
+   escolhido; callsites não mudam.
 
 ---
 
@@ -120,15 +76,15 @@ completo.
 - **M0013** = threading de `user.name` pelo auth path (separado —
   concern distinto; ver entry própria abaixo).
 
-### "Esqueci minha senha" (Sprint 2/3 — pós-onboarding maduro)
+### "Esqueci minha senha" (pós-MVP)
 
-Não existe fluxo de reset de senha. Hoje senha real só é definida no
-onboarding (`consume_onboarding_token`). Reset precisa de um token
-análogo ao de onboarding (provável reuso da mesma máquina: token
-hashed + SECURITY DEFINER de consumo). Fazer **depois** do fluxo de
-onboarding estar maduro e em produção — não antes, pra não desenhar
-duas vezes. Não bloqueia MVP (admin pode reenviar onboarding como
-workaround manual nesse meio-tempo).
+Não existe fluxo de reset por e-mail. Desde 2026-06-10 o usuário
+logado troca a própria senha em `/configuracoes` (M0032); o que falta
+é o reset PRÉ-login (esqueceu a senha → link por e-mail). Precisa de
+um token análogo ao de onboarding (provável reuso da mesma máquina:
+token hashed + SECURITY DEFINER de consumo — atenção: seria uma 5ª
+porta, exige a discussão arquitetural do CLAUDE.md §7). Não bloqueia
+MVP: admin reenvia onboarding como workaround manual.
 
 ### Latência do createMember sob pipeline de e-mail (M0012-app)
 
@@ -165,25 +121,6 @@ Ao adicionar observabilidade (Sprint 4 — ex.: logger central
 src/lib/logger.ts, métricas do pipeline): **logar token_id/hash,
 nunca o raw**. Idealmente sanitização no logger central. Não há
 ação pendente — entry é guarda contra regressão futura.
-
-### Gate B: /onboarding precisa allowlist no matcher do proxy
-
-Smoke do Gate M0012-app A confirmou: click no CTA do e-mail leva
-pra /login?from=/onboarding porque proxy.ts considera /onboarding
-rota autenticada. Padrão correto: idêntico ao /login do Sprint 0 —
-exclusão explícita do matcher. É o mesmo bug arquitetural do favicon
-(Dia 4): rota pré-auth precisa de allowlist explícita.
-
-Allowlist atual: api|_next/static|_next/image|_next/data|favicon.ico|
-icon.svg|apple-icon|opengraph-image|twitter-image|sitemap.xml|
-robots.txt|manifest|login
-
-Adicionar: |onboarding — rota pré-auth onde o member chega via link
-de e-mail, sem sessão prévia (vai justamente definir senha pra ter
-sessão). Atualizar o comment do matcher mencionando /onboarding +
-a razão. Fix acoplado à criação da tela em Gate B. NÃO mexer agora
-(não é blocker do commit do Gate A — o pipeline de e-mail funciona;
-só o landing falha, e a tela ainda não existe).
 
 ### Bulk actions na listagem de colaboradores (pós-launch)
 
@@ -372,35 +309,15 @@ trocar `GRANT SELECT ON users TO sonar_app` por
 TO sonar_app` — sem `password_hash`. A função `SECURITY DEFINER` do
 login continua acessando o hash via privilégio elevado.
 
-### `MAX_PASSWORD_BYTES` — onboarding feito, loginAction pendente
+### CSP completa (script-src/style-src) com nonces
 
-`MAX_PASSWORD_BYTES = 64` + `MIN_PASSWORD_LENGTH = 12` foram criados
-em `src/lib/auth/hash.ts` (Gate M0012-app B) e são enforçados no
-`/onboarding` via `SetPasswordSchema` (zod, `Buffer.byteLength`
-server-side; `TextEncoder` client-side; sem regras de composição —
-NIST SP 800-63B 2024).
-
-**Pendente:** `loginAction` (`src/app/(auth)/login/actions.ts`) ainda
-NÃO enforça `MAX_PASSWORD_BYTES` antes de `verify()`. Não é risco de
-segurança (bcrypt trunca a 72; uma senha > 64 bytes ainda autentica
-pelos primeiros 72) mas é inconsistência: uma senha definida no
-onboarding (≤ 64 bytes) sempre cabe, então o gap é teórico.
-Padronizar quando tocar no login de novo (não bloqueia Sprint 1).
-Por que 64 e não 72: contagem bcrypt é em bytes UTF-8 (emoji = 4
-bytes); 64 é margem segura sob 72.
-
-### Rate-limit no `/onboarding` por IP (Sprint 4)
-
-`/onboarding` é pré-auth e consome token via `consume_onboarding_token`.
-Token raw é 256-bit (não enumerável por força bruta), e o consume é
-one-shot + TTL 72h — então não há vetor prático de adivinhação. Mas
-rate-limit por IP é defesa-em-profundidade padrão contra abuso
-automatizado (ex.: flood de tentativas pra mapear timing/erros).
-`@upstash/ratelimit` já está no projeto (usado/previsto pra rotas
-sensíveis — CLAUDE.md §3). Adiar pra Sprint 4 foi decisão explícita
-do Gate M0012-app B; não bloqueia o fluxo. Aplicar no Server Action
-`consumeOnboardingAction` (e revisitar `loginAction` no mesmo
-passo).
+Os headers de segurança (2026-06-10) incluem `frame-ancestors 'none'`
+mas NÃO uma CSP completa: o App Router injeta scripts/styles inline,
+então uma policy estrita exige nonce por request wirado pelo proxy —
+mudança com risco real de quebra que merece slice próprio com teste
+(começar em Report-Only com endpoint de report). Contexto no header
+de `next.config.ts`. Sem urgência pro MVP; revisitar pós-launch ou
+se a auditoria de segurança externa pedir.
 
 ### Migrar `next-auth` pra versão stable quando sair de beta
 
@@ -689,6 +606,36 @@ Quando um item for resolvido, remova-o ou mova-o pra uma seção
 ---
 
 ## Resolvidos
+
+### Limpeza pós-merge da Sprint 4 (10/06/2026)
+
+Entries antigas fechadas de uma vez com os merges dos PRs #46–#49:
+
+- **Wirar cycle_run_daily ao Vercel cron** — `/api/cron/daily` existe
+  (CRON_SECRET + SYSTEM_CONTEXT + shuffle de fechamento na mesma
+  transação), `vercel.json` agenda `0 3 * * *`.
+- **UI member: submissão single-session** — `/avaliar/[assignmentId]`
+  + `submitResponses` (estado client-side, beforeunload guard, submit
+  atômico com FOR UPDATE).
+- **UI member: dashboard "Meu relatório"** — dashboard com pendentes/
+  concluídas + relatório completo em `/relatorio/[cycleId]` (cards de
+  destaque, radar, buckets, filtro).
+- **UI admin: CRUD pool** — sections, questions, modelos, escalas,
+  evaluator-role-categories.
+- **UI admin: criar ciclo (wizard)** — 6 telas + ativação +
+  `/admin/ciclos` lista/detalhe/encerrar.
+- **response_final_comments** — DESCARTADO, não implementado: o
+  modelo C1 (PRODUCT.md §3.5) substituiu comentário final por
+  comentário por pergunta. A tabela não existe e não deve existir;
+  reabrir só como feature nova com discussão de produto.
+- **Gate B: /onboarding allowlist no proxy** — feito junto com a
+  tela `/onboarding` (matcher exclui a rota; comment no proxy.ts
+  explica a razão pré-auth).
+- **Rate-limit no `/onboarding` por IP** — `consumeOnboardingAction`
+  com @upstash/ratelimit (fail-open; `src/lib/security/rate-limit.ts`).
+- **`MAX_PASSWORD_BYTES` no loginAction** — enforçado antes do
+  `verify()`, resposta genérica preservada. Login também ganhou
+  rate limit (20/min IP + 5/min IP+e-mail).
 
 ### Configurar vitest + CI test job — resolvido (10/06/2026)
 
