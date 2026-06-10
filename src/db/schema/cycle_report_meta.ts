@@ -39,6 +39,7 @@ import { sql } from "drizzle-orm";
 import {
   check,
   integer,
+  jsonb,
   numeric,
   pgTable,
   timestamp,
@@ -71,6 +72,17 @@ export const cycleReportMeta = pgTable(
     finalScore: numeric("final_score", { precision: 5, scale: 2 }),
     // Same formula over the self-assessment — the self×others contrast.
     finalScoreSelf: numeric("final_score_self", { precision: 5, scale: 2 }),
+    // NON-self bucket composition as displayed (§3.5 "transparência de
+    // composição", M0031): [{ slug, label, count }], array order = display
+    // order. `slug` matches responses.evaluator_role (receiver or "general");
+    // `count` is pooled RESPONDENTS. Composition is metadata, never
+    // attribution — it reveals which categories fed a pool, never who said
+    // what. Shape mirrors ReportBucketMeta (response-planning.ts), typed
+    // structurally here so the schema layer doesn't import from lib.
+    buckets: jsonb("buckets")
+      .$type<{ slug: string; label: string; count: number }[]>()
+      .notNull()
+      .default([]),
     computedAt: timestamp("computed_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

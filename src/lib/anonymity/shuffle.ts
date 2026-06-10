@@ -63,6 +63,7 @@ import { type CategoryMeta } from "./grouping";
 import {
   planEvaluateeResponses,
   type PlannedResponse,
+  type ReportBucketMeta,
 } from "./response-planning";
 
 const SELF_SLUG = "self";
@@ -94,6 +95,7 @@ type MetaRow = {
   nonSelfRespondentCount: number;
   finalScore: string | null;
   finalScoreSelf: string | null;
+  buckets: ReportBucketMeta[];
 };
 
 /** numeric → 2-decimal string for the DB, or null. */
@@ -198,7 +200,7 @@ export async function runClosingShuffle(tx: Tx): Promise<ShuffleResult> {
       ? (completedCountsByCategoryId[selfCategory.id] ?? 0) > 0
       : false;
 
-    const { rows, omitted } = planEvaluateeResponses({
+    const { rows, omitted, buckets } = planEvaluateeResponses({
       cycleId,
       evaluateeId,
       pendingAnswers: group.map((r) => ({
@@ -285,6 +287,9 @@ export async function runClosingShuffle(tx: Tx): Promise<ShuffleResult> {
       nonSelfRespondentCount,
       finalScore: toNumericString(finalScores.evaluators),
       finalScoreSelf: toNumericString(finalScores.self),
+      // Composition the report displays ("Pares + Líderes + Gestores (5)") —
+      // §3.5 transparency; the member can't rebuild it under RLS.
+      buckets,
     });
   }
 
@@ -307,6 +312,7 @@ export async function runClosingShuffle(tx: Tx): Promise<ShuffleResult> {
           nonSelfRespondentCount: sql`excluded.non_self_respondent_count`,
           finalScore: sql`excluded.final_score`,
           finalScoreSelf: sql`excluded.final_score_self`,
+          buckets: sql`excluded.buckets`,
           computedAt: sql`now()`,
         },
       });

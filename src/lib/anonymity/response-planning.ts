@@ -10,6 +10,13 @@
  *
  * `responses.evaluator_role` receives the RECEIVER's slug (for a pooled
  * category bucket), "general", or "self" — never the combined display label.
+ *
+ * Besides the rows, it returns the NON-self bucket composition
+ * (`ReportBucketMeta[]`) so the worker can persist it to
+ * `cycle_report_meta.buckets`: the report must tell the evaluatee WHO fed the
+ * pooled numbers ("Pares + Líderes + Gestores (5)") even when no category
+ * stands alone — composition is honest metadata, never attribution
+ * (docs/ANONYMITY.md §3.5 "transparência de composição"; decision 2026-06-10).
  */
 
 import { simulateGrouping, type CategoryMeta } from "./grouping";
@@ -30,6 +37,19 @@ export interface PlannedResponse {
   comment: string | null;
 }
 
+/**
+ * One NON-self bucket as the report displays it. `slug` matches what the rows
+ * carry in `responses.evaluator_role` (receiver slug or "general"); `label` is
+ * the combined display name; `count` is RESPONDENTS pooled in (never response
+ * rows). Array order = display order (hierarchy-ascending, as produced by
+ * simulateGrouping). Persisted as JSONB on cycle_report_meta.
+ */
+export interface ReportBucketMeta {
+  slug: string;
+  label: string;
+  count: number;
+}
+
 export function planEvaluateeResponses(input: {
   cycleId: string;
   evaluateeId: string;
@@ -37,7 +57,7 @@ export function planEvaluateeResponses(input: {
   completedCountsByCategoryId: Record<string, number>;
   categories: CategoryMeta[];
   hasSelfAssessment: boolean;
-}): { rows: PlannedResponse[]; omitted: number } {
+}): { rows: PlannedResponse[]; omitted: number; buckets: ReportBucketMeta[] } {
   const result = simulateGrouping({
     countsByCategoryId: input.completedCountsByCategoryId,
     categories: input.categories,
@@ -46,8 +66,11 @@ export function planEvaluateeResponses(input: {
 
   // Map every ORIGINAL category slug to its post-cascade evaluator_role.
   // Slugs absent from this map were omitted by the cascade → dropped.
+  // In the same pass, collect the non-self bucket composition the report
+  // shows (slug here = the same value the planned rows carry).
   const slugByCategoryId = new Map(input.categories.map((c) => [c.id, c.slug]));
   const effectiveRoleBySlug = new Map<string, string>();
+  const buckets: ReportBucketMeta[] = [];
   for (const bucket of result.buckets) {
     if (bucket.kind === "self") {
       effectiveRoleBySlug.set("self", "self");
@@ -59,11 +82,21 @@ export function planEvaluateeResponses(input: {
         const slug = slugByCategoryId.get(absorbedId);
         if (slug) effectiveRoleBySlug.set(slug, receiverSlug);
       }
+      buckets.push({
+        slug: receiverSlug,
+        label: bucket.label,
+        count: bucket.count,
+      });
     } else {
       for (const id of bucket.composedFromCategoryIds) {
         const slug = slugByCategoryId.get(id);
         if (slug) effectiveRoleBySlug.set(slug, "general");
       }
+      buckets.push({
+        slug: "general",
+        label: bucket.label,
+        count: bucket.count,
+      });
     }
   }
 
@@ -84,5 +117,5 @@ export function planEvaluateeResponses(input: {
       comment: answer.comment,
     });
   }
-  return { rows, omitted };
+  return { rows, omitted, buckets };
 }
