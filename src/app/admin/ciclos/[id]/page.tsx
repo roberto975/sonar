@@ -48,6 +48,22 @@ export default async function CycleDetailsPage(props: {
           ← Voltar para ciclos
         </Link>
         <div className="flex items-center gap-3">
+          {summary.cycle.status === "closed" && (
+            // Final scores export (M0033). Plain <a>: route handler
+            // streaming an .xlsx attachment.
+            <a
+              href={`/admin/ciclos/${id}/notas`}
+              className="rounded-[var(--radius-md)] border px-3 py-1.5 text-sm font-medium text-text-primary transition-opacity hover:opacity-80"
+              style={{
+                background:
+                  "color-mix(in oklab, var(--sonar-500) 8%, transparent)",
+                borderColor:
+                  "color-mix(in oklab, var(--sonar-500) 30%, transparent)",
+              }}
+            >
+              Baixar notas (Excel)
+            </a>
+          )}
           {summary.cycle.status === "active" && (
             <CloseCycleButton cycleId={id} />
           )}
@@ -156,11 +172,25 @@ export default async function CycleDetailsPage(props: {
                       {e.templateName ?? "Sem modelo"}
                     </span>
                   </div>
-                  <div className="flex flex-col items-end gap-0.5">
-                    <span className="text-xs text-text-secondary">
-                      {e.completedCount}/{e.respondentCount} respostas
-                    </span>
-                    <span className="text-xs text-text-secondary">{pct}%</span>
+                  <div className="flex items-center gap-4">
+                    <div className="flex flex-col items-end gap-0.5">
+                      <span className="text-xs text-text-secondary">
+                        {e.completedCount}/{e.respondentCount} respostas
+                      </span>
+                      <span className="text-xs text-text-secondary">
+                        {pct}%
+                      </span>
+                    </div>
+                    {summary.cycle.status === "closed" && (
+                      // Per-evaluatee report PDF (M0033) — the same
+                      // post-grouping document the evaluatee downloads.
+                      <a
+                        href={`/admin/ciclos/${id}/relatorio/${e.id}/pdf`}
+                        className="rounded-[var(--radius-md)] border border-border-default px-2.5 py-1 text-xs font-medium text-text-secondary transition-colors hover:text-text-primary"
+                      >
+                        Baixar PDF
+                      </a>
+                    )}
                   </div>
                 </li>
               );

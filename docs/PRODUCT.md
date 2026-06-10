@@ -247,6 +247,10 @@ Botão "Próximo".
 - Ações:
   - "Encerrar ciclo" (manualmente, antes do prazo). O encerramento roda o shuffle de fechamento imediatamente — relatórios ficam disponíveis na hora.
   - **Sem "Disparar lembrete agora"** (decisão 2026-06-10): um disparo manual confirmaria ao admin que existe alguém pendente *agora* e o incentivaria a cruzar com observação social. Lembretes são exclusivamente automáticos (cron, a cada 3 dias — §3.10), com o sistema sabendo quem está pendente sem nunca contar ao admin.
+  - **Ciclo encerrado** (decisão 2026-06-10, M0033 — reverte o "admin nunca vê conteúdo de relatório" do V1 original):
+    - **"Baixar PDF" por avaliado**: o mesmo documento pós-agrupamento que o avaliado baixa (buckets com rótulo + contagem, nunca nomes de avaliadores — o anonimato do avaliador não depende de quem lê o relatório). Indisponível sem quórum (≥2 não-self), mesma regra do relatório.
+    - **"Baixar notas (Excel)"**: planilha com nome, e-mail, nº de avaliadores, nota final (0–100), autoavaliação e situação por avaliado. A planilha **carrega dentro dela** a ressalva de uso administrativo (`LIMITS.md` §1) — é exatamente o artefato que convida a decidir por nota, então o aviso viaja no arquivo.
+    - Racional da reversão: a organização é destinatária dos resultados (`LIMITS.md` §1 já trata o acesso da empresa como dado); o que o produto protege tecnicamente é a identidade de **quem avaliou**, não o agregado do avaliado perante o admin. Nota honesta: comentários (já embaralhados e sem atribuição) passam a alcançar o admin como parte do relatório — o risco de estilo de escrita (`ANONYMITY.md` §5.1) continua sendo do respondente, com as mesmas orientações na tela de resposta.
 
 ---
 
