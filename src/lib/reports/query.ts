@@ -49,6 +49,13 @@ export interface ReportCycleMeta {
   status: CycleStatusForReport;
   evaluationPeriodStart: Date;
   evaluationPeriodEnd: Date;
+  responseWindowStart: Date;
+  responseWindowEnd: Date;
+  /** When the cycle closed. Null only while not closed. */
+  closedAt: Date | null;
+  commentsRequired: boolean;
+  /** Frozen scale name (M0026). NULL only while draft. */
+  scaleName: string | null;
   /** Frozen Likert labels (index 0 → score 1 … 4 → score 5). NULL only while
    *  draft — always present once active/closed. */
   scaleLabels: string[] | null;
@@ -98,6 +105,11 @@ export async function getEvaluateeReport(
         status: cycles.status,
         evaluationPeriodStart: cycles.evaluationPeriodStart,
         evaluationPeriodEnd: cycles.evaluationPeriodEnd,
+        responseWindowStart: cycles.responseWindowStart,
+        responseWindowEnd: cycles.responseWindowEnd,
+        closedAt: cycles.closedAt,
+        commentsRequired: cycles.commentsRequired,
+        scaleName: cycles.scaleName,
         scaleLabels: cycles.scaleLabels,
       })
       .from(cycles)
@@ -113,6 +125,11 @@ export async function getEvaluateeReport(
       status: cycleRow.status as CycleStatusForReport,
       evaluationPeriodStart: cycleRow.evaluationPeriodStart,
       evaluationPeriodEnd: cycleRow.evaluationPeriodEnd,
+      responseWindowStart: cycleRow.responseWindowStart,
+      responseWindowEnd: cycleRow.responseWindowEnd,
+      closedAt: cycleRow.closedAt,
+      commentsRequired: cycleRow.commentsRequired,
+      scaleName: cycleRow.scaleName,
       scaleLabels: cycleRow.scaleLabels,
     };
 

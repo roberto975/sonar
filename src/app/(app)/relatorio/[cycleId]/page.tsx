@@ -53,9 +53,11 @@ export default async function ReportPage(props: {
           ← Voltar para o início
         </Link>
         {showPdfButton && (
-          <Link
-            href={`/relatorio/${view.cycle.id}/print`}
-            target="_blank"
+          // Plain <a>: the target is a route handler that streams a
+          // generated PDF attachment, not a page — Link prefetch would
+          // trigger pointless generations.
+          <a
+            href={`/relatorio/${view.cycle.id}/pdf`}
             className="rounded-[var(--radius-md)] border px-3 py-1.5 text-sm font-medium text-text-primary transition-opacity hover:opacity-80"
             style={{
               background:
@@ -65,7 +67,7 @@ export default async function ReportPage(props: {
             }}
           >
             Baixar PDF
-          </Link>
+          </a>
         )}
       </div>
 
