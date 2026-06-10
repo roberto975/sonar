@@ -1,12 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 
 import { signOutAction } from "@/lib/auth/actions";
 
 /**
  * User menu: a button showing the signed-in identity (name, since
- * M0019), with a dropdown that shows the email as a subtitle and a
+ * M0019), with a dropdown that shows the email as a subtitle, a
+ * "Configurações" link (password + theme, PRODUCT.md §2.2) and a
  * "Sair" item.
  *
  * `displayName` is the user's name (the call site falls back to the
@@ -99,6 +101,14 @@ export function UserMenu({
               {email}
             </div>
           )}
+          <Link
+            href="/configuracoes"
+            role="menuitem"
+            onClick={() => setOpen(false)}
+            className="block w-full px-4 py-2.5 text-left text-sm text-text-secondary transition-colors duration-150 hover:bg-neutral-100 hover:text-text-primary"
+          >
+            Configurações
+          </Link>
           <form action={signOutAction}>
             <button
               type="submit"
