@@ -3,6 +3,8 @@
 import { AuthError } from "next-auth";
 
 import { signIn } from "@/auth";
+import { MAX_PASSWORD_BYTES } from "@/lib/auth/password-policy";
+import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
 
 /**
  * Login form server action.
@@ -26,7 +28,7 @@ import { signIn } from "@/auth";
 export type LoginActionState =
   | { status: "idle" }
   | { status: "success"; redirectTo: string }
-  | { status: "error"; reason: "invalid_credentials" };
+  | { status: "error"; reason: "invalid_credentials" | "rate_limited" };
 
 export async function loginAction(
   _previousState: LoginActionState,
@@ -49,6 +51,23 @@ export async function loginAction(
   // intentional and bcrypt compares byte-for-byte; touching it
   // would silently lock out users who chose those passwords.
   const cleanEmail = email.trim().toLowerCase();
+
+  // No real password exceeds this: onboarding caps at MAX_PASSWORD_BYTES
+  // (64), and bcrypt would silently truncate at 72 anyway. Rejecting early
+  // closes the consistency gap with /onboarding (TODO entry) and skips a
+  // pointless ~250ms bcrypt round on garbage input. Generic reason — the
+  // response is indistinguishable from a wrong password.
+  if (Buffer.byteLength(password, "utf8") > MAX_PASSWORD_BYTES) {
+    return { status: "error", reason: "invalid_credentials" };
+  }
+
+  // Brute-force brake (Sprint 4): 20/min per IP + 5/min per IP+email.
+  // Fail-open by design — see src/lib/security/rate-limit.ts.
+  const clientIp = await getClientIp();
+  const rate = await checkRateLimit("login", clientIp, cleanEmail);
+  if (!rate.ok) {
+    return { status: "error", reason: "rate_limited" };
+  }
 
   try {
     const result = await signIn("credentials", {
