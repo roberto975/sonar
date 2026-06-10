@@ -22,12 +22,15 @@
  * RLS (ENABLE + FORCE):
  *   - super_admin: FOR ALL — the worker writes as super_admin; transversal.
  *   - member: FOR SELECT where evaluatee_id = current_user_id — own report.
- *   - admin: FOR SELECT where evaluatee_id = current_user_id (M0030) — an
- *     admin-evaluatee reads their OWN report, since admins are cycle
- *     participants too (PRODUCT eligibility). NOT company-wide: every other
- *     report stays closed to admin — admin V1 sees the completion status of
- *     reports it doesn't own, never their content (PRODUCT §2). Fail-closed
- *     for everyone else.
+ *   - admin: FOR SELECT company-wide via EXISTS on cycles (M0033, recursive
+ *     RLS — the subquery is itself tenant-filtered). PRODUCT decision
+ *     2026-06-10: the admin downloads evaluatee report PDFs and the
+ *     final-scores spreadsheet from the cycle page, so admin reads report
+ *     content now. The content is the POST-grouping aggregate (identical to
+ *     the evaluatee's view) — evaluator anonymity is untouched. This
+ *     reversed the M0028/M0030 "completion status only" stance; see the
+ *     M0033 migration header for the rationale. Fail-closed for everyone
+ *     else.
  * Regenerable (the worker upserts on re-run) — no immutability trigger, unlike
  * `responses`.
  *
