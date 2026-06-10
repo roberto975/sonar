@@ -49,4 +49,4 @@ next-env.d.ts
 # accidentally committed and bundled into a deploy. Recreate per use;
 # do not version.
 scripts/cleanup-*.mjs
-scripts/smoke-*.mjs
+scripts/smoke-*
