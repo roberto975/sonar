@@ -32,12 +32,12 @@ Estes existem antes de qualquer código. Toda decisão técnica precisa respeit�
 
 ### 2.1 Anonimato por arquitetura, não por promessa
 - O schema do banco **nunca** persiste vínculo direto entre `response` e `evaluator_id`.
-- A tabela `responses` armazena `evaluatee_id`, `cycle_id`, `evaluator_role` (peer/leader/manager/self/**aggregated**), `question_id`, `score`, `comment_per_question` (nullable) — e nada mais que identifique o respondente. Comentários finais ficam em tabela própria `response_final_comments`, mesma filosofia.
-- A tabela `assignments` controla quem deve avaliar quem, registra `evaluator_role_original` e `effective_role_for_report` (este último congelado no "Iniciar ciclo"), mas **nunca compartilha chave que reconstrua o vínculo** com `responses` ou `response_final_comments`.
+- A tabela `responses` armazena `evaluatee_id`, `cycle_id`, `evaluator_role` (slug **pós-agrupamento**: categoria / `'general'` / `'self'`), `question_snapshot_id`, `score`, `comment` (nullable) e `inserted_at_day` (`DATE`) — e nada mais que identifique o respondente. Não há comentário final na V1 (modelo C1, `PRODUCT.md` §3.5 — a antiga `response_final_comments` foi descartada).
+- A tabela `cycle_assignments` controla quem deve avaliar quem (`evaluator_id`, `evaluatee_id`, papel via `evaluator_role_category_id`, template do snapshot) e o único bit de conclusão (`is_completed`), mas **nunca compartilha chave que reconstrua o vínculo** com `responses`. Não existe papel "efetivo" congelado nela — o agrupamento roda no fechamento (ver abaixo).
 - IDs em `responses` e `response_final_comments` são UUID v4 (não serial), pra não permitir reconstrução por ordem de inserção.
 - Submissões passam por **buffer + embaralhamento**: respostas vão pra `pending_submissions` **no mesmo banco** (Neon, transação ACID atômica com `cycle_assignments.is_completed`), e o worker do cron, **no fechamento do ciclo**, embaralha + aplica a cascata de agrupamento **sobre o conjunto final de respondentes** + grava em batch em `responses` (com `inserted_at_day` `DATE`, sem timestamp preciso), eliminando correlação por timestamp. O agrupamento roda **uma única vez, no fechamento** (decisão 2026-06-09): incremental deixava bucket sub-≥3 no relatório (ver `ANONYMITY.md` §3.10), e enquanto o ciclo está ativo não há relatório. Ver `ANONYMITY.md` §3.3 + §3.9–§3.11. (Design original era Redis/Upstash; migrado pra Postgres em 2026-05-21 — atomicidade ACID + auditabilidade via SQL + uma dependência a menos.)
 - Logs da aplicação **nunca** registram conjuntamente identidade do respondente + conteúdo da resposta. Em rotas de submissão, logging é mínimo.
-- Relatórios aplicam regra de agrupamento de classes em 3 cenários (todas as classes ≥2 / uma classe ≥2 e resto singular / qualquer outra config) — detalhe em `ANONYMITY.md` §3.5. O role efetivo é **congelado** em `assignments.effective_role_for_report` no momento "Iniciar ciclo" pra estabilidade e simplicidade de read-time.
+- Relatórios aplicam a regra de agrupamento por **partição contígua** na hierarquia (bucket ≥3; total não-self == 2 → bucket sintético "Geral"; < 2 → relatório suprimido) — algoritmo e racional em `ANONYMITY.md` §3.5. A regra roda **uma única vez, no fechamento**, pelo worker; single source of truth é `responses.evaluator_role` (pós-agrupamento), e a composição dos buckets é persistida em `cycle_report_meta.buckets` (M0031) pro relatório exibir sem recomputar.
 
 ### 2.2 Honestidade sobre limites
 - Nunca prometer "100% anônimo". Sempre comunicar como "anonimato auditável" com escopo claro.
@@ -128,15 +128,14 @@ Isso é planejado, **não existe ainda**. Hoje só temos a pasta + `design-syste
 
 ---
 
-## 5. Estado atual (12/05/2026)
+## 5. Estado atual (10/06/2026)
 
-- ✅ Decisões de produto, nome (Sonar), modelo de negócio (Serraggio como operadora) e direção visual definidos.
-- ✅ Design system showcase gerado e disponível em `design-system/`.
-- ✅ Documentação inicial completa: `CLAUDE.md`, `docs/ANONYMITY.md`, `docs/PRODUCT.md`, `docs/ROADMAP.md`, `docs/COMMENTS_RISK.md`.
-- ⬜ Next.js não inicializado.
-- ⬜ Schema não definido.
-- ⬜ Repositório GitHub não criado.
+- ✅ Sprints 0–3 entregues: auth completo (login + onboarding + JWT Plano B), multi-tenancy (RLS forçada + `sonar_app`), CRUDs admin (colaboradores, seções, perguntas, modelos, escalas, categorias), wizard de ciclo (6 telas), pipeline anônimo completo (submit single-session → `pending_submissions` → shuffle de fechamento → `responses`), e-mails (Resend: onboarding, convite, lembrete 3 dias), cron diário (Vercel, 03:00 UTC).
+- ✅ Sprint 4 em curso: relatório do avaliado (cards de destaque + label de autopercepção, radar com tooltip, buckets com composição persistida — M0031, filtro client-side, comentários embaralhados), botão "Encerrar ciclo" com finalização imediata.
+- ✅ 31 migrations; testes vitest (anonimato + agregação + nota final) no CI (lint/typecheck/test/build).
+- ⬜ Sprint 4 restante: headers de segurança, rate limit, `/audit/schema-hash`, `/configuracoes`, PDF do relatório, logging externo, README/LICENSE (pré-repo-público).
 - ⬜ Cláusula contratual com Jobin não revisada juridicamente.
+- ⬜ Repositório ainda privado — abre antes do lançamento oficial.
 
 **Meta**: começar testes com 5–10 pessoas em **15/06/2026**, lançamento oficial pra Jobin em **01/07/2026** (com margem até ~15/07 se necessário). Detalhes em `docs/ROADMAP.md`.
 
@@ -239,7 +238,7 @@ GitHub Actions roda em push/PR pra `main`: `lint`, `typecheck`, `build` em paral
 
 `db:check` fica **fora** por enquanto: o setup atual tem branch única no Neon, então um job de CI tocando essa branch é o mesmo que tocar em produção. Quando separarmos `sonar-prod` de `sonar-dev` (entry em `TODO.md`), adiciona job `db:check` apontando pra uma branch dedicada de CI, com a `DATABASE_URL` correspondente como secret no repositório.
 
-Quando vitest entrar (Sprint 2 do roadmap), adiciona job `test` ao mesmo workflow.
+O job `test` (vitest) já roda no workflow ao lado de lint/typecheck/build.
 
 ---
 
