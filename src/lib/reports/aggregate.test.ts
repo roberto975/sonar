@@ -143,7 +143,9 @@ describe("aggregateReport — radar, comments, reliability", () => {
     const { questions } = aggregateReport(baseInput());
     const q1 = questions.find((q) => q.questionId === "q1")!;
     // Only the peer "good" survives: leader comment is null, self is excluded.
-    expect(q1.comments).toEqual([{ bucketLabel: "Pares", text: "good" }]);
+    expect(q1.comments).toEqual([
+      { bucketSlug: "peer", bucketLabel: "Pares", text: "good" },
+    ]);
   });
 
   it("flags low reliability below 4 non-self respondents, not at 4", () => {

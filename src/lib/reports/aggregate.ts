@@ -102,6 +102,9 @@ export interface BucketScore {
 }
 
 export interface QuestionComment {
+  /** Post-grouping slug of the bucket the comment came from; never "self".
+   *  Lets the client-side bucket filter match without label comparison. */
+  bucketSlug: string;
   /** Bucket the comment came from (label for display); never "self". */
   bucketLabel: string;
   text: string;
@@ -269,6 +272,7 @@ export function aggregateReport(input: AggregationInput): ReportData {
       comments: rs
         .filter((r) => !isSelf(r.evaluatorRole) && r.comment !== null)
         .map((r) => ({
+          bucketSlug: r.evaluatorRole,
           bucketLabel:
             input.buckets.find((b) => b.slug === r.evaluatorRole)?.label ??
             r.evaluatorRole,
