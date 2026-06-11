@@ -177,9 +177,9 @@ Isso transforma uma regra escondida no backend em decisão consciente do admin. 
 
 ### 3.7 Logging mínimo em rotas sensíveis
 
-- Rotas de submissão de resposta **nunca** registram nos logs a identidade do respondente em conjunto com o conteúdo da resposta.
-- Logger central filtra automaticamente esses dados.
-- Logs externos (enviados pra serviço de terceiros, em conta isolada) registram apenas eventos administrativos e tentativas de acesso.
+- Rotas de submissão de resposta **nunca** registram nos logs a identidade do respondente em conjunto com o conteúdo da resposta. O evento de submissão (`buffer_write`) carrega apenas o id do ciclo e a contagem de linhas — sem avaliador, sem avaliado, sem notas, sem comentários.
+- O logger central (`src/lib/logger.ts`) só aceita **eventos tipados**: cada tipo de evento declara exatamente quais campos saem, e não existe caminho de payload livre — um valor acidental (e-mail cru, fragmento de senha, conteúdo de resposta) não tem por onde vazar pra uma linha de log.
+- Logs externos (workspace isolado no Better Stack — §3.11) registram o catálogo tipado: eventos de autenticação, escritas/drenagens do buffer (contagens), execuções do cron, encerramentos de ciclo e exports de relatório. Nunca conteúdo de resposta.
 
 ### 3.8 Isolamento entre empresas (multi-tenancy)
 
@@ -418,17 +418,22 @@ Resultado: `responses` recebe as respostas do ciclo embaralhadas e agregadas con
 
 **Ataque considerado.** Atacante com acesso ao Neon (operador Serraggio hipoteticamente malicioso, ou intruso com credencial roubada) pode ler `pending_submissions` **antes** do cron rodar, cruzar com `cycle_assignments` (registros `is_completed = true` recentes via auditoria de log/replay), e deduzir qual row do buffer corresponde a qual `evaluator_id`. Janela teórica: enquanto o ciclo está ativo — até o shuffle de fechamento (§3.10).
 
-**Mitigação 1 — Logs externos.** Toda query a `pending_submissions` (do app, do worker, **e** ad-hoc por operador) é registrada em serviço externo (Better Stack ou Axiom — decisão pendente; ver `CLAUDE.md` §6). Log captura: timestamp wall-clock, role/usuário do banco que fez a query, query SQL exata, count de rows afetadas/retornadas. Logs externos:
+**Mitigação 1 — Trilha de auditoria externa.** Implementada em 2026-06-11 (Better Stack, em workspace separado da conta principal da Serraggio). Duas trilhas, com escopos diferentes — e a honestidade sobre a diferença é parte da mitigação:
 
-- **Não podem ser editados pelo atacante.** Conta separada da conta principal Serraggio; permissões mínimas (Roberto não pode deletar logs).
-- **Auditáveis pelo cliente.** Serraggio publica acesso read-only pra colaboradores da empresa-cliente que pedirem (Jobin pode auditar tudo).
-- **Retention mínimo 90 dias.**
+- **Trilha de aplicação (ativa hoje).** O logger central (`src/lib/logger.ts`) envia pro serviço externo todo evento relevante do lado da aplicação: autenticação (sucesso, falha, logout), **toda escrita da aplicação no buffer** (`buffer_write` — id do ciclo + contagem de linhas, nunca identidade nem conteúdo, §3.7), drenagens do buffer no fechamento (cron e encerramento manual, com contagens), encerramentos manuais (qual admin encerrou qual ciclo) e exports de relatório (quem baixou qual PDF/planilha). Os eventos são **tipados na origem** — não existe payload livre. O envio roda fora do caminho crítico e falha de envio nunca derruba a operação (a trilha é defesa em profundidade, não dependência de disponibilidade).
+- **Trilha de banco (roadmap, ativável por upgrade).** Capturar o **texto de queries ad-hoc** executadas direto no banco (ex.: um operador no console do Neon) exige `pgaudit`, que no Neon é um arranjo de tier alto coordenado com o time deles; exportar os logs do Postgres (eventos de conexão) exige o plano Scale. **Hoje, uma query ad-hoc de operador não gera linha na trilha externa** — este é o limite honesto desta mitigação. Enquanto isso, o gap é coberto pelas Mitigações 2 e 4 (a query ad-hoc exige credencial privilegiada, cujo uso é contratualmente custoso e estruturalmente anômalo — a aplicação nunca usa esse role em runtime). Compromisso público: ativar o export de eventos de conexão (plano Scale) junto do lançamento comercial, e avaliar `pgaudit` quando o tier se justificar.
+
+Propriedades da trilha externa:
+
+- **Imutável pós-escrita, com escopo honesto.** O serviço é append-only: eventos gravados **não podem ser editados** por ninguém — nem pela Serraggio. O que o dono da conta consegue fazer é deletar a *fonte inteira*: um ato que não falsifica o histórico, deixa um buraco de continuidade detectável e é visível pra quem tem acesso de leitura. "Ninguém edita" é garantia técnica; "ninguém destrói" é garantia de detecção, não de impossibilidade.
+- **Auditável pelo cliente.** O serviço permite membros read-only sem custo; colaboradores da empresa-cliente que pedirem recebem acesso de leitura (a Jobin pode auditar tudo).
+- **Retention mínimo de 90 dias em produção.** (O ambiente de desenvolvimento usa retention curta até o lançamento.)
 
 **Mitigação 2 — Cláusula penal contratual.** Serraggio Consultoria e Serviços Ltda assina contrato com cada empresa cliente com **cláusula penal anti-corrupção**. Caso seja provado (via logs externos) que houve tentativa de quebra de anonimato, a empresa-cliente pode acionar Serraggio pelo valor acordado em contrato. A cláusula cria **custo concreto** pra quebra. Combinada com logs externos imutáveis, o ataque vira detectável **e** caro — não é só "confia em mim".
 
 **Mitigação 3 — buffer sem histórico.** `pending_submissions` vive até o fechamento do ciclo (o shuffle roda no fechamento — §3.10) e então é limpa por `DELETE`. A janela é a duração da janela de resposta do ciclo — **maior** que no design de drenagem diária (~24h), custo deliberado da decisão 2026-06-09 (agrupamento consistente sobre o conjunto final). Em troca, o atacante **não acumula histórico atacável**: pós-fechamento o buffer zera, e durante a janela toda leitura está coberta pelas Mitigações 1, 2 e 4.
 
-**Mitigação 4 — Privilégio mínimo do role da aplicação.** `sonar_app` (role usado pelo app) tem RLS forçada em `pending_submissions`: pode INSERT (submit) e SELECT (worker), **não pode UPDATE/DELETE**. O `DELETE` final vai pelo role privilegiado que roda o cron (`neondb_owner` ou role dedicado), e fica auditado nos logs externos. Mesmo se um atacante comprometer `sonar_app`, não consegue limpar o buffer pra esconder rastro — qualquer leitura é loggada.
+**Mitigação 4 — Privilégio mínimo do role da aplicação.** `sonar_app` (role usado pelo app) tem RLS forçada em `pending_submissions`: pode INSERT (submit) e SELECT (worker), **não pode UPDATE/DELETE**. A drenagem final acontece no contexto privilegiado do fechamento e fica registrada na trilha externa (`buffer_drain`, Mitigação 1). Mesmo se um atacante comprometer `sonar_app`, não consegue limpar o buffer pra esconder rastro. Acesso ad-hoc exige o role privilegiado (`neondb_owner`) — que a aplicação nunca usa em runtime, então qualquer uso dele fora de migration é **anômalo por construção**; o registro do texto dessas queries é o roadmap descrito na Mitigação 1.
 
 A combinação 1+2+3+4 não torna o ataque impossível — torna o ataque **detectável, custoso e com janela curta**. Esse é o nível de defesa honesto do modelo "anonimato auditável" do Sonar (§1).
 
@@ -504,7 +509,7 @@ O código fonte completo do Sonar está em [GitHub - link a definir]. Você pode
 3. **Ler o worker de shuffle** em `src/lib/anonymity/shuffle.ts` (regra de agrupamento em `src/lib/anonymity/grouping.ts`) pra confirmar o embaralhamento + a aplicação do agrupamento descritos em §3.5 + §3.10.
 4. **Ler o trigger READ ONLY** das tabelas `cycle_snapshot_*` (migration de criação) pra confirmar a imutabilidade descrita em §3.12.
 5. **Comparar o hash do schema em produção** (`GET /api/audit/schema-hash`) com o do repositório. Reprodução: aplique as migrations de `src/db/migrations` em ordem num Postgres limpo (mesma major do Neon), rode as três queries de catálogo que estão em `src/app/api/audit/schema-hash/route.ts` (colunas + posture de RLS + nomes/comandos de policies, tudo em ordem alfabética), monte o mesmo JSON e calcule `sha256(JSON.stringify(...))`. O endpoint devolve o hash, o algoritmo e as contagens; ele lê **apenas catálogo** (nunca dados de linha) e roda sob o role da aplicação, sujeito a RLS fail-closed.
-6. **Pedir os logs externos** (acessíveis em conta separada, ver §3.11) pra auditar acessos a `pending_submissions` e ações administrativas.
+6. **Pedir os logs externos** (workspace separado no Better Stack, ver §3.11) pra auditar a trilha de eventos da aplicação — escritas e drenagens do buffer (contagens), autenticação, encerramentos de ciclo e exports de relatório. O catálogo de eventos e o que cada um carrega estão em `src/lib/logger.ts`, auditável no código.
 
 Se você encontrar uma falha que vaze anonimato, abra uma issue no GitHub — ou, se preferir contato privado, envie email para o canal listado no README.
 
@@ -514,7 +519,9 @@ Se você encontrar uma falha que vaze anonimato, abra uma issue no GitHub — ou
 
 Cada mudança neste documento é registrada em commit no repositório público. Não há versão "interna" deste documento — o que está aqui é o que está no produto.
 
-**Última atualização** (2026-06-10): composição dos buckets persistida no fechamento em `cycle_report_meta.buckets` (M0031) e exibida no relatório ("Você foi avaliado por…") — transparência de composição do §3.5 materializada na UI. Tempo de vida do buffer corrigido em §3.3/§3.11: vive até o **fechamento do ciclo** (não ~24h — consequência da decisão 2026-06-09 de agrupar uma única vez). Exceção de super_admin no trigger de imutabilidade documentada em §3.12 (existia no código desde a M0015; agora está explícita aqui). Decisão de produto: admin nunca vê quem respondeu/quem falta — só contagens agregadas; sem botão de lembrete manual (`PRODUCT.md` §2.3).
+**Última atualização** (2026-06-11): Mitigação 1 do §3.11 reescrita pro que **existe de fato** — a trilha de auditoria externa foi implementada (Better Stack, workspace separado; logger central tipado em `src/lib/logger.ts` cobrindo auth, escritas/drenagens do buffer em contagens, cron, encerramentos e exports) e o documento agora declara explicitamente o limite: queries ad-hoc de operador direto no banco **não** geram linha externa hoje (captura statement-level exige `pgaudit`/tier alto no Neon — compromisso de roadmap registrado), e "imutável" significa não-editável (deleção da fonte inteira é possível pelo dono da conta, porém detectável). §3.7 atualizado com o catálogo tipado; Mitigação 4 alinhada.
+
+**2026-06-10**: composição dos buckets persistida no fechamento em `cycle_report_meta.buckets` (M0031) e exibida no relatório ("Você foi avaliado por…") — transparência de composição do §3.5 materializada na UI. Tempo de vida do buffer corrigido em §3.3/§3.11: vive até o **fechamento do ciclo** (não ~24h — consequência da decisão 2026-06-09 de agrupar uma única vez). Exceção de super_admin no trigger de imutabilidade documentada em §3.12 (existia no código desde a M0015; agora está explícita aqui). Decisão de produto: admin nunca vê quem respondeu/quem falta — só contagens agregadas; sem botão de lembrete manual (`PRODUCT.md` §2.3).
 
 **2026-06-05**: regra de agrupamento de classes (§3.5) trocada de cascata gulosa por **partição contígua coerência-primeiro** — preserva categorias fortes autossuficientes em vez de dissolvê-las; validada modelo-a-modelo (0 violações de anonimato, 0 regressões, ~31% de melhora nas 512 configurações). Categoria de sistema **Liderados** (`subordinate`) adicionada ao seed 360 (M0024); os quatro níveis não-self re-escalados pra 10/20/30/40 (liderados / pares / líderes / gestores). A regra vive só em `src/lib/anonymity/grouping.ts` — single source of truth do worker e do preview do wizard.
 
