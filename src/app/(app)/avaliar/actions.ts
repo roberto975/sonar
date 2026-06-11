@@ -14,6 +14,7 @@ import {
   pendingSubmissions,
 } from "@/db/schema";
 import { getCompanyContext } from "@/lib/auth/context";
+import { audit } from "@/lib/logger";
 
 /**
  * Sonar — submit an evaluation (Sprint 3 F5). PRIVACY-CRITICAL.
@@ -79,8 +80,12 @@ export async function submitResponses(
     return { ok: false, error: "Há respostas duplicadas." };
   }
 
+  // Captured inside the transaction, emitted only after it COMMITS — an
+  // audit line for a rolled-back write would be a false trail (§3.11).
+  let written: { cycleId: string; rows: number } | null = null;
+
   try {
-    return await withTenant(
+    const result = await withTenant(
       ctx,
       async (tx): Promise<SubmitResponsesResult> => {
         // 1. Lock the assignment — the WHERE clause + RLS scope it to the
@@ -232,9 +237,20 @@ export async function submitResponses(
           .set({ isCompleted: true })
           .where(eq(cycleAssignments.id, assignmentId));
 
+        written = {
+          cycleId: assignment.cycleId,
+          rows: questionRows.length,
+        };
         return { ok: true };
       },
     );
+
+    // §3.11 app-level trail: the buffer gained rows. Counts only — the
+    // line carries NO evaluator, NO evaluatee, NO content (§3.7/§3.9).
+    if (result.ok && written !== null) {
+      audit.bufferWrite(written);
+    }
+    return result;
   } catch {
     return {
       ok: false,

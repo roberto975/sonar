@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { withTenant } from "@/db";
 import { users } from "@/db/schema";
 import { getCompanyContext } from "@/lib/auth/context";
+import { audit } from "@/lib/logger";
 import { renderReportPdfResponse } from "@/lib/reports/pdf/serve";
 import { getEvaluateeReport } from "@/lib/reports/query";
 
@@ -58,6 +59,16 @@ export async function GET(
       { status: 409, headers: { "Content-Type": "text/plain; charset=utf-8" } },
     );
   }
+
+  // §3.11 external trail: an ADMIN pulled an evaluatee's report — the
+  // legitimate-access line an auditor asks about first (M0033 decision).
+  audit.reportExport({
+    kind: "report_pdf",
+    cycleId,
+    evaluateeId,
+    requestedByUserId: ctx.userId,
+    requestedByRole: ctx.role,
+  });
 
   return renderReportPdfResponse({
     evaluateeName: evaluatee.name?.trim() || evaluatee.email,

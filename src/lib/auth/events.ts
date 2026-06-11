@@ -20,9 +20,9 @@
  *     sempre a mesma mensagem genérica de credenciais inválidas.
  *   - CLAUDE.md §7 (Logging): logger central filtra dados sensíveis.
  *
- * Destino atual: stdout (capturado pela Vercel). Quando o serviço de
- * logs externos for definido (CLAUDE.md §6.1, decisão pendente), só a
- * função `emit` muda — os callsites e o shape serializado permanecem.
+ * Destino: o logger central (src/lib/logger.ts) — stdout (Vercel) sempre,
+ * + Better Stack quando configurado (decisão 2026-06-11; era a troca de
+ * `emit` prevista desde o início — callsites e shape intactos).
  *
  * Naming: este módulo exporta `authLog`, deliberadamente distinto do
  * helper `auth()` do NextAuth v5 (que viverá em `src/auth.ts`, criado
@@ -30,6 +30,7 @@
  */
 
 import type { UserRole } from "@/lib/auth/context";
+import { dispatchAuditLine } from "@/lib/logger";
 
 export type LoginFailureReason =
   | "invalid_credentials"
@@ -86,17 +87,15 @@ export function redactEmail(email: string): string {
 type LogLevel = "info" | "warn" | "error";
 
 function emit(
-  entry: Record<string, unknown> & { level?: LogLevel },
+  entry: Record<string, string | number | boolean | null> & {
+    level?: LogLevel;
+    event: string;
+  },
 ): void {
-  const line = {
-    ts: new Date().toISOString(),
-    level: entry.level ?? "info",
-    source: "auth",
-    ...entry,
-  };
-  // Single point of fan-out. Swap here when externalizing per
-  // CLAUDE.md §6.1 (Better Stack / Axiom / Logtail — decisão pendente).
-  console.log(JSON.stringify(line));
+  const { level, event, ...fields } = entry;
+  // Single point of fan-out: the central logger ships to stdout + the
+  // external trail (Better Stack) — ANONYMITY.md §3.11 Mitigação 1.
+  dispatchAuditLine("auth", event, level ?? "info", fields);
 }
 
 function event<T extends AuthEventType>(
