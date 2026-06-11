@@ -31,14 +31,13 @@
  * actions while a company is suspended (`is_active = false`).
  * Members keep access to in-flight cycles; `super_admin` bypasses.
  *
- * Per docs/PRODUCT.md §3.9, `assertCanAddUser()` enforces the
- * contracted `max_users` limit at the application layer. A Postgres
- * `BEFORE INSERT` trigger on `users` provides the second layer
- * (`super_admin` bypasses both).
- *
- * `getCompanyContext()` is wired below. The two `assert*` helpers
- * remain stubs until the CRUD/admin layer lands (Sprint 1 / 2);
- * throwing keeps accidental early use loud rather than silent.
+ * max_users (PRODUCT.md §3.9) is enforced in two layers, neither of
+ * which lives here: the DB trigger on `users` (M0001, the hard stop —
+ * createMember maps its error to a friendly message) and the
+ * pre-flight capacity check inside the Excel import action. An
+ * `assertCanAddUser()` stub used to sit in this file as a planned
+ * third home for that logic; the 2026-06-11 audit removed it as dead
+ * code (never called — the real checks landed elsewhere).
  *
  * Activity (is_active) policy: `getCompanyContext()` deliberately
  * does NOT reject inactive users. That decision lives in middleware
@@ -166,11 +165,6 @@ export async function assertCompanyActive(
   }
 }
 
-export async function assertCanAddUser(_companyId: string): Promise<void> {
-  throw new Error(
-    "assertCanAddUser() not implemented — depends on users + companies tables (Etapa B).",
-  );
-}
 
 /**
  * Module augmentation for Auth.js v5.

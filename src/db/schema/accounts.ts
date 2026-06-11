@@ -34,8 +34,9 @@ import { users } from "./users";
 // to camelCase would break adapter integration silently (undefined
 // reads in OAuth flows). userId / providerAccountId stay camelCase
 // because the adapter spells them that way; verified against
-// @auth/drizzle-adapter source.
-/* eslint-disable camelcase */
+// @auth/drizzle-adapter source. (No lint suppression needed — the
+// project's ESLint config has no camelcase rule; the 2026-06-11 audit
+// removed a stale disable directive here.)
 export const accounts = pgTable(
   "accounts",
   {
@@ -57,4 +58,3 @@ export const accounts = pgTable(
     primaryKey({ columns: [table.provider, table.providerAccountId] }),
   ],
 );
-/* eslint-enable camelcase */
