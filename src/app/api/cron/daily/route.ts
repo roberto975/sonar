@@ -1,3 +1,5 @@
+import { timingSafeEqual } from "node:crypto";
+
 import { sql } from "drizzle-orm";
 
 import { withTenant } from "@/db";
@@ -20,10 +22,24 @@ import { audit } from "@/lib/logger";
  * Logs counts only — never evaluator identity or answer content (§7).
  */
 
+/**
+ * Constant-time string comparison (2026-06-11 audit). A plain !== leaks
+ * how many leading bytes matched through response timing; with a 32-byte
+ * hex secret that is not realistically exploitable over HTTP, but
+ * timingSafeEqual costs nothing. Length is compared first (timingSafeEqual
+ * throws on length mismatch) — length itself is not secret here.
+ */
+function timingSafeEquals(a: string, b: string): boolean {
+  const bufferA = Buffer.from(a, "utf8");
+  const bufferB = Buffer.from(b, "utf8");
+  if (bufferA.length !== bufferB.length) return false;
+  return timingSafeEqual(bufferA, bufferB);
+}
+
 export async function GET(request: Request): Promise<Response> {
   const secret = process.env.CRON_SECRET;
   const authorization = request.headers.get("authorization");
-  if (!secret || authorization !== `Bearer ${secret}`) {
+  if (!secret || !timingSafeEquals(authorization ?? "", `Bearer ${secret}`)) {
     return new Response("Unauthorized", { status: 401 });
   }
 
