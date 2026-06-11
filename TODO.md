@@ -5,22 +5,25 @@
 
 ---
 
-## Logging externo de auditoria (Bloco H — aprovado 2026-06-10)
+## Trilha de banco — ativável por upgrade do Neon (pós-lançamento)
 
-Roberto aprovou configurar o logging externo pra tornar qualquer
-ataque detectável (ANONYMITY.md §3.11 + a entry "Logging atual vai
-pra conta principal" abaixo). Dois alvos, mesma infra:
+A trilha de auditoria **app-level** está no ar (Better Stack, 2026-06-11
+— ver Resolvidos + ANONYMITY.md §3.11). O que resta é a trilha de
+**banco**, deliberadamente roadmap porque depende de tier do Neon:
 
-1. **Trilha de queries em `pending_submissions`** — o claim público
-   do §3.11. A janela do buffer agora vai até o fechamento do ciclo
-   (não ~24h), o que torna essa trilha MAIS importante. Pendente:
-   pesquisa de viabilidade de captura no Neon (pgaudit /
-   `log_statement` / export de logs — não assumir que o Neon expõe
-   isso no plano atual) e escolha do vendor (Better Stack vs Axiom,
-   CLAUDE.md §6) em conta separada com logs imutáveis.
-2. **Eventos de aplicação** (`src/lib/auth/events.ts` emite via
-   `console.log` hoje) — trocar o `emit` pelo client do serviço
-   escolhido; callsites não mudam.
+1. **Export de eventos de conexão** (plano Scale, integração
+   OpenTelemetry, Beta): aponta o OTLP pro Better Stack e conexões
+   fora do padrão da aplicação viram evento externo. **Ativar junto
+   do lançamento comercial** (compromisso público do §3.11) — o Scale
+   é pay-as-you-go (~US$ 10–25/mês no nosso volume estimado).
+2. **`pgaudit`** (captura statement-level, inclusive SQL ad-hoc de
+   operador): no Neon é arranjo coordenado com o time deles (trilha
+   HIPAA/tier alto). Avaliar quando a receita justificar.
+
+Antes do lançamento: subir a retention da source `sonar-audit` no
+Better Stack pra 90 dias (hoje free tier, 3 dias — dev) e virar o
+bundle pago (~US$ 30/mês). Convidar o cliente (Jobin) como membro
+read-only quando pedir auditoria.
 
 ---
 
@@ -386,26 +389,6 @@ importa via `dbPublic` apenas na rota `/api/auth/...` (NextAuth).
 Auditor que vir uma segunda `SECURITY DEFINER` no repo deve pedir
 justificativa explícita — essa é a única prevista.
 
-### Logging atual vai pra conta principal da Vercel — migrar pra conta separada
-
-`src/lib/auth/events.ts` emite via `console.log` por enquanto, o que
-significa que os eventos ficam visíveis nos logs da Vercel (e da Neon,
-pra queries) — ambos sob a conta principal da Serraggio. Filosofia do
-projeto (CLAUDE.md §2.3) prevê serviço de logs externos em **conta
-separada, com permissões restritas onde nem eu (Roberto) consigo
-editar** — essa é a propriedade auditável.
-
-Quando definir o serviço (CLAUDE.md §6.1: Better Stack vs Axiom vs
-Logtail), substituir a função `emit` em `src/lib/auth/events.ts` por
-chamada ao client do serviço escolhido. Callsites não mudam. Provisionar
-o serviço numa conta separada da principal (ou ao menos com IAM que
-impeça edição/exclusão de logs por mim) e documentar o acesso em
-`ANONYMITY.md`.
-
-Ação pendente nesta sprint ou na Sprint 2 antes do primeiro deploy
-produtivo. Até lá, `console.log` é aceitável (escopo: dev local +
-preview deploys; nenhum dado real de colaborador em produção ainda).
-
 ### Testes de auth ainda não escritos (events/hash)
 
 O test runner existe (vitest, job `test` no CI) e cobre o núcleo de
@@ -606,6 +589,20 @@ Quando um item for resolvido, remova-o ou mova-o pra uma seção
 ---
 
 ## Resolvidos
+
+### Logging externo de auditoria (Bloco H) — resolvido (11/06/2026)
+
+Logger central `src/lib/logger.ts` enviando pro Better Stack
+(workspace separado; vars `BETTER_STACK_*` documentadas no
+`.env.example`; fail-open sem token). Eventos tipados sem escotilha de
+payload livre: auth (o `emit` do `events.ts` agora roteia pelo logger,
+callsites intactos — fechou também a entry "Logging atual vai pra
+conta principal"), `buffer_write` por submit (contagens, pós-commit),
+`buffer_drain`, `cron.daily_run`, `cycle_closed_manually` e
+`report_export`. Pipeline verificado vivo em 11/06 (login + export
+apareceram no Live tail). ANONYMITY.md §3.7/§3.11 reescritos pro que
+existe de fato, incluindo o limite do SQL ad-hoc (trilha de banco é
+roadmap — entry própria no topo deste arquivo).
 
 ### Limpeza pós-merge da Sprint 4 (10/06/2026)
 

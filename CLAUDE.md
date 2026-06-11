@@ -46,7 +46,7 @@ Estes existem antes de qualquer código. Toda decisão técnica precisa respeit�
 - `docs/LIMITS.md` registra os limites que a arquitetura não resolve sozinha, pra usuário e auditor. Dois hoje: (1) **uso administrativo** dos resultados (promoção/remuneração/desligamento) envieza as respostas — o Sonar não consegue impedir tecnicamente, então desencoraja por transparência (aviso no wizard + página `/docs/uso-administrativo`) + contrato; (2) o piso de 2 respondentes não-self é gate de **anonimato**, não de **confiabilidade** — relatório com <4 não-self ganha ressalva explícita de baixa confiabilidade (`isLowReliability` em `src/lib/reports/status.ts`; ver `ANONYMITY.md` §3.5). Decisões embasadas na pesquisa de 2026-06-09 (padrões de 360).
 
 ### 2.3 Auditabilidade é feature
-- Logs de acesso ao banco (especialmente toda query em `pending_submissions`) são enviados pra serviço externo (Better Stack, Axiom, ou similar) numa conta separada da conta principal. Nem eu posso editar os logs depois.
+- Trilha de auditoria externa (Better Stack, workspace separado da conta principal; logger central `src/lib/logger.ts` — implementada 2026-06-11): eventos tipados de auth, **toda escrita/drenagem da aplicação no buffer** (contagens, nunca conteúdo), cron, encerramentos e exports de relatório. Eventos são imutáveis pós-escrita no serviço (nem eu edito). Limite honesto documentado em `ANONYMITY.md` §3.11: query ad-hoc de operador direto no banco não gera linha externa hoje — captura statement-level (`pgaudit`) e export de conexões (Neon Scale) são roadmap ativável por upgrade.
 - Toda mudança em produção exige PR aprovado (mesmo que seja eu mesmo aprovando — o registro fica).
 - Um endpoint público de status mostra hash do schema em produção, pra qualquer pessoa comparar com o repo.
 
@@ -78,7 +78,7 @@ Reutilizando o que já domino bem (SharpStack):
 - **E-mail transacional**: Resend
 - **Hospedagem**: Vercel
 - **Deploy**: GitHub → Vercel automático
-- **Logging externo**: Better Stack (decisão pendente)
+- **Logging externo**: Better Stack (decidido 2026-06-11; logger central em `src/lib/logger.ts`, vars `BETTER_STACK_*` no `.env.example`)
 - **Pacotes**: npm
 
 ### Infraestrutura
@@ -143,15 +143,12 @@ Isso é planejado, **não existe ainda**. Hoje só temos a pasta + `design-syste
 
 ## 6. Decisões pendentes
 
-Estas afetam arquitetura. Quando uma surgir como bloqueio, levanta na conversa antes de assumir um caminho:
+Nenhuma aberta hoje. As quatro originais foram decididas (registro mantido pra rastreabilidade; decisão nova que afete arquitetura entra aqui antes de virar código):
 
-1. **Serviço de logging externo**: Better Stack vs Axiom vs Logtail.
-
-2. **Como expor o "hash do schema em produção"**: endpoint `/audit/schema-hash` calculado em runtime, ou commit do hash no repo a cada deploy?
-
-3. **Licença final**: AGPL-3.0 (mais protetiva) vs MIT (mais permissiva). Inclinação: AGPL-3.0.
-
-4. **Onde o worker de shuffle roda**: Vercel Cron (limite de 60s no plano hobby) ou serviço externo (GitHub Actions agendado, Inngest).
+1. **Serviço de logging externo** → **Better Stack** (2026-06-11). Logger central em `src/lib/logger.ts`; workspace separado; detalhes e limites em `ANONYMITY.md` §3.11.
+2. **Hash do schema em produção** → **runtime** (2026-06-10). `GET /api/audit/schema-hash` lê o catálogo na hora — hash commitado poderia envelhecer; o catálogo não.
+3. **Licença** → **AGPL-3.0** (confirmada 2026-06-11). Arquivo LICENSE + campo `license` entram no PR do README (pré-repo-público).
+4. **Onde o worker de shuffle roda** → **Vercel Cron** (1×/dia 03:00 UTC, `vercel.json`), com o encerramento manual drenando na hora. O limite de 60s não morde no volume V1; revisitar só se o shuffle crescer.
 
 ---
 
