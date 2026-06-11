@@ -45,13 +45,14 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
-  // The PDF route registers Inter from public/fonts via FILESYSTEM path
+  // The PDF routes register Inter from public/fonts via FILESYSTEM path
   // (not URL — a self-fetch would hit the auth proxy and get the /login
-  // redirect instead of the font; see relatorio/[cycleId]/pdf/fonts.ts).
-  // Vercel only bundles files a function provably needs; this entry forces
-  // the font files into the PDF route's function output.
+  // redirect instead of the font; see src/lib/reports/pdf/fonts.ts).
+  // Vercel only bundles files a function provably needs; these entries
+  // force the font files into each PDF route's function output.
   outputFileTracingIncludes: {
     "/relatorio/[cycleId]/pdf": ["./public/fonts/**"],
+    "/admin/ciclos/[id]/relatorio/[evaluateeId]/pdf": ["./public/fonts/**"],
   },
   async headers() {
     return [

@@ -232,6 +232,13 @@
       "when": 1781098949106,
       "tag": "0032_member_self_password_update",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1781114681578,
+      "tag": "0033_admin_reads_company_report_meta",
+      "breakpoints": true
     }
   ]
 }

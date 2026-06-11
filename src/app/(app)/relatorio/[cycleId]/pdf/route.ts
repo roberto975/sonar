@@ -1,13 +1,9 @@
 import { type NextRequest } from "next/server";
 
-import { renderToBuffer } from "@react-pdf/renderer";
-
 import { auth } from "@/auth";
 import { getCompanyContext } from "@/lib/auth/context";
+import { renderReportPdfResponse } from "@/lib/reports/pdf/serve";
 import { getEvaluateeReport } from "@/lib/reports/query";
-
-import { registerPdfFonts } from "./fonts";
-import { ReportPdf } from "./ReportPdf";
 
 /**
  * Sonar — GET /relatorio/[cycleId]/pdf. PRIVACY-CRITICAL, same contract as
@@ -16,10 +12,10 @@ import { ReportPdf } from "./ReportPdf";
  * cycle is closed with quorum. Content is the same post-grouping ReportView
  * the screen renders — bucket labels + counts, never evaluator names.
  *
- * Generation is server-side via @react-pdf/renderer (born-PDF document,
- * decision 2026-06-10 v2 — not a printed page). Response is an attachment;
- * no caching (the no-store default of route handlers is right for a
- * personal document).
+ * Generation (born-PDF via @react-pdf/renderer) lives in
+ * src/lib/reports/pdf — shared with the admin per-evaluatee route
+ * (/admin/ciclos/[id]/relatorio/[evaluateeId]/pdf), which carries its own
+ * guard.
  */
 export async function GET(
   request: NextRequest,
@@ -50,39 +46,11 @@ export async function GET(
   const evaluateeName =
     session?.user?.name?.trim() || session?.user?.email || "Avaliado(a)";
 
-  registerPdfFonts();
-
-  const buffer = await renderToBuffer(
-    ReportPdf({
-      evaluateeName,
-      cycle: view.cycle,
-      data: view.data,
-      finalScore: view.finalScore,
-      buckets: view.buckets,
-      generatedAt: new Date(),
-    }),
-  );
-
-  // sonar-relatorio-360-{ciclo}-{primeiro nome} (naming decision 2026-06-10).
-  const firstName = evaluateeName.split(/\s+/)[0] ?? "";
-  const filename = `sonar-relatorio-360-${slugify(view.cycle.name)}-${slugify(firstName)}.pdf`;
-  return new Response(new Uint8Array(buffer), {
-    headers: {
-      "Content-Type": "application/pdf",
-      "Content-Disposition": `attachment; filename="${filename}"`,
-    },
+  return renderReportPdfResponse({
+    evaluateeName,
+    cycle: view.cycle,
+    data: view.data,
+    finalScore: view.finalScore,
+    buckets: view.buckets,
   });
-}
-
-/** Cycle name → safe ASCII filename chunk. */
-function slugify(name: string): string {
-  return (
-    name
-      .normalize("NFD")
-      .replace(/[̀-ͯ]/g, "")
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "")
-      .slice(0, 60) || "ciclo"
-  );
 }
