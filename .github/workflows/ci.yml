@@ -73,3 +73,19 @@ jobs:
           cache: 'npm'
       - run: npm ci
       - run: npm test
+
+  # Advisory by design (continue-on-error): a freshly-published CVE in a
+  # transitive dep must not freeze unrelated work — the fix path is
+  # Renovate's security-exempted PRs (renovate.json), not a red X on every
+  # branch. The job keeps known vulnerabilities visible on every push/PR.
+  # npm audit reads the lockfile directly — no install step needed.
+  audit:
+    name: Audit (advisory)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm audit --omit=dev --audit-level=high

@@ -92,6 +92,13 @@ Dependências que **não** vamos adicionar sem discussão prévia:
 - Sentry com captura de body em rotas de submissão.
 - Qualquer middleware que registre payload completo.
 
+### Política de supply chain (2026-06-11)
+
+- **Versões exatas** no `package.json` (`.npmrc` com `save-exact`); o `package-lock.json` é o freeze real, transitivas incluídas; CI e Vercel instalam **só** via `npm ci` — nada atualiza implicitamente.
+- **Updates via Renovate com cooldown de 30 dias** (`renovate.json`): uma versão só vira PR depois de sobreviver 30 dias publicada — ataques de supply chain vivem nas primeiras horas de uma release envenenada. **Correções de segurança furam a fila** (vulnerabilityAlerts) e ainda assim chegam como PR; nada se auto-merja. Majors chegam individualmente e exigem aprovação no dashboard.
+- `npm audit` advisory no CI (job não-bloqueante) + Dependabot alerts ligado no repositório.
+- Mexer no lockfile sempre com `npx npm@10` (o npm 11 reescreve o formato e quebra o `npm ci` do CI).
+
 ---
 
 ## 4. Estrutura do repositório

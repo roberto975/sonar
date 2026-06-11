@@ -1,0 +1,32 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Sonar supply-chain policy (2026-06-11): updates only after a version has survived 30 days in the wild — supply-chain attacks live in the first hours of a poisoned release. Security fixes are exempted from the cooldown (vulnerabilityAlerts below) and still arrive as PRs for Roberto to approve. Nothing merges itself.",
+  "extends": ["config:recommended"],
+  "timezone": "America/Sao_Paulo",
+  "rangeStrategy": "pin",
+  "minimumReleaseAge": "30 days",
+  "internalChecksFilter": "strict",
+  "schedule": ["before 9am on monday"],
+  "prConcurrentLimit": 3,
+  "labels": ["dependencies"],
+  "packageRules": [
+    {
+      "description": "Group minor/patch updates into one weekly PR — less noise, one review.",
+      "matchManagers": ["npm"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "npm non-major"
+    },
+    {
+      "description": "Majors arrive individually — each one deserves its own release-notes read (CLAUDE.md: next-auth beta pin precedent).",
+      "matchManagers": ["npm"],
+      "matchUpdateTypes": ["major"],
+      "dependencyDashboardApproval": true
+    }
+  ],
+  "vulnerabilityAlerts": {
+    "description": "Security fixes skip the 30-day cooldown — the trade-off agreed on 2026-06-11.",
+    "minimumReleaseAge": null,
+    "labels": ["security"]
+  },
+  "osvVulnerabilityAlerts": true
+}
