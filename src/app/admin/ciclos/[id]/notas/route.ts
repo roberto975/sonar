@@ -4,6 +4,7 @@ import ExcelJS from "exceljs";
 import { withTenant } from "@/db";
 import { cycleReportMeta, cycles, users } from "@/db/schema";
 import { getCompanyContext } from "@/lib/auth/context";
+import { audit } from "@/lib/logger";
 import { slugify } from "@/lib/reports/pdf/serve";
 
 /**
@@ -68,6 +69,14 @@ export async function GET(
       { status: 409, headers: { "Content-Type": "text/plain; charset=utf-8" } },
     );
   }
+
+  // §3.11 external trail: the cycle-wide scores sheet left the building.
+  audit.reportExport({
+    kind: "final_scores_xlsx",
+    cycleId,
+    requestedByUserId: ctx.userId,
+    requestedByRole: ctx.role,
+  });
 
   const workbook = new ExcelJS.Workbook();
   workbook.creator = "Sonar";

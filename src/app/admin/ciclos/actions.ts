@@ -22,6 +22,7 @@ import {
 import { getCompanyContext, type CompanyContext } from "@/lib/auth/context";
 import { SYSTEM_CONTEXT } from "@/lib/auth/system-context";
 import { dispatchCycleInvitations } from "@/lib/cycles/dispatch-invitations";
+import { audit } from "@/lib/logger";
 
 import {
   checkPreconditions,
@@ -1129,9 +1130,22 @@ export async function closeCycle(formData: FormData): Promise<ActionResult> {
     };
   }
 
+  // §3.11 external trail: who closed which cycle ahead of the deadline.
+  audit.cycleClosed({ cycleId, adminUserId: ctx.userId });
+
   // Finalize now (see header). Never fails the close — the cron is the backstop.
   try {
-    await withTenant(SYSTEM_CONTEXT, (tx) => runClosingShuffle(tx));
+    const drained = await withTenant(SYSTEM_CONTEXT, (tx) =>
+      runClosingShuffle(tx),
+    );
+    // §3.11: the buffer was drained — counts only, never content.
+    audit.bufferDrain({
+      trigger: "admin_close",
+      evaluatees: drained.evaluatees,
+      rows: drained.shuffled,
+      omitted: drained.omitted,
+      metaWritten: drained.metaWritten,
+    });
   } catch (err) {
     console.error(`[closeCycle] finalize threw for cycle ${cycleId}:`, err);
   }

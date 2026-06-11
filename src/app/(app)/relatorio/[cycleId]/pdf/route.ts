@@ -2,6 +2,7 @@ import { type NextRequest } from "next/server";
 
 import { auth } from "@/auth";
 import { getCompanyContext } from "@/lib/auth/context";
+import { audit } from "@/lib/logger";
 import { renderReportPdfResponse } from "@/lib/reports/pdf/serve";
 import { getEvaluateeReport } from "@/lib/reports/query";
 
@@ -45,6 +46,15 @@ export async function GET(
   const session = await auth();
   const evaluateeName =
     session?.user?.name?.trim() || session?.user?.email || "Avaliado(a)";
+
+  // §3.11 external trail: who pulled which report artifact.
+  audit.reportExport({
+    kind: "report_pdf",
+    cycleId,
+    evaluateeId: ctx.userId,
+    requestedByUserId: ctx.userId,
+    requestedByRole: ctx.role,
+  });
 
   return renderReportPdfResponse({
     evaluateeName,

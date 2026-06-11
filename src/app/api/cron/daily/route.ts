@@ -2,8 +2,9 @@ import { sql } from "drizzle-orm";
 
 import { withTenant } from "@/db";
 import { runClosingShuffle } from "@/lib/anonymity/shuffle";
-import { dispatchCycleReminders } from "@/lib/cycles/dispatch-reminders";
 import { SYSTEM_CONTEXT } from "@/lib/auth/system-context";
+import { dispatchCycleReminders } from "@/lib/cycles/dispatch-reminders";
+import { audit } from "@/lib/logger";
 
 /**
  * Sonar — daily cron (Vercel Scheduled Function). PRIVACY-CRITICAL path.
@@ -52,6 +53,16 @@ export async function GET(request: Request): Promise<Response> {
       console.error("[cron] reminder dispatch failed:", err);
       reminders = { cyclesReminded: 0, sent: 0, failed: 0 };
     }
+
+    // §3.11 external trail: the daily run and its counts (never content).
+    audit.cronRun({
+      shuffled: shuffle.shuffled,
+      omitted: shuffle.omitted,
+      evaluatees: shuffle.evaluatees,
+      metaWritten: shuffle.metaWritten,
+      remindersSent: reminders.sent,
+      remindersFailed: reminders.failed,
+    });
 
     return Response.json({ ok: true, shuffle, reminders });
   } catch {
