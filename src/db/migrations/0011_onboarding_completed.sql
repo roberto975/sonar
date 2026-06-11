@@ -45,12 +45,15 @@ COMMENT ON COLUMN "users"."onboarding_completed" IS
 	'true once the user consumed their onboarding token and set a real password (via consume_onboarding_token, M0010). false during the "pending onboarding" state: an admin has registered the user and password_hash holds a server-side-generated provisional bcrypt hash (kept NOT NULL by design — see migration 0011 header for why we do not allow NULL here); the provisional secret is NEVER exposed outside the server, and the user sets their real password through the emailed onboarding link. Distinct from is_active: a pending user is created is_active=true (it reserves a max_users slot — PRODUCT.md §3.9) but onboarding_completed=false until they finish. Bootstrap rows (super_admin + admin + the SQL-seeded members from Sprint 0/1) are backfilled to true below: they were created directly via SQL with real passwords, so their onboarding logically already happened outside the token flow.';--> statement-breakpoint
 
 -- Backfill. This is DML on `users`, which has FORCE ROW LEVEL
--- SECURITY (M0002) — so even neondb_owner (the table owner running
--- migrations) is subject to the RLS policies. With no session role
--- set, every policy fails closed and the UPDATE would silently match
--- ZERO rows. Per CLAUDE.md §7 ("Migrations que façam DML precisam
--- set_config das session variables antes do DML"), we set the role
--- first. We wrap set_config + UPDATE in a single DO block so they are
+-- SECURITY (M0002). EDITORIAL CORRECTION (2026-06-11 audit, replacing
+-- the original imprecise rationale): migrations run as neondb_owner,
+-- which carries BYPASSRLS on Neon — and BYPASSRLS wins over FORCE, so
+-- this backfill never actually needed a session role; it would have
+-- matched all rows regardless. The set_config below is kept as
+-- DEFENSE IN DEPTH at zero cost: it makes the DML correct for any
+-- runner WITHOUT BYPASSRLS (e.g., if the owner role is ever hardened,
+-- or the migration is replayed via a restricted role), per CLAUDE.md
+-- §7's nuanced rule. We set the role first. We wrap set_config + UPDATE in a single DO block so they are
 -- guaranteed to run in the same transaction regardless of how the
 -- migration runner splits statements — set_config(..., is_local =>
 -- true) only survives within its transaction, and a cross-statement

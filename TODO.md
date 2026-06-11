@@ -389,6 +389,30 @@ importa via `dbPublic` apenas na rota `/api/auth/...` (NextAuth).
 Auditor que vir uma segunda `SECURITY DEFINER` no repo deve pedir
 justificativa explícita — essa é a única prevista.
 
+### Refatorar `validateForActivation` (~174 linhas) — pós-smoke-E2E
+
+Apontado na auditoria de 2026-06-11: única função acima do teto de
+~80 linhas do CLAUDE.md §7 (`src/app/admin/ciclos/actions.ts`). A
+complexidade é real (re-parse dos 5 passos do wizard + re-checks de
+estado no banco), está bem comentada e coberta pelo fluxo de ativação
+— mas dá pra extrair um helper por passo. **Não mexer antes dos smoke
+tests E2E**: refatorar o caminho de ativação às vésperas do teste com
+gente real troca risco por estética. TODO(roberto, pós-E2E).
+
+### Índices em FKs sem índice — lote quando o volume justificar
+
+Levantado na auditoria de 2026-06-11 (catálogo ao vivo). FKs sem
+índice hoje: `users.company_id` (o que mais vai pesar — `listMembers`
+filtra por ele sempre), `template_sections.section_id`,
+`onboarding_tokens.user_id`, `pending_submissions.evaluatee_id`,
+`cycle_report_meta.evaluatee_id`, `cycles.scale_id`,
+`company_changes.changed_by`, `users.created_by`, e os do caminho
+adormecido de database-sessions (`sessions.user_id`,
+`accounts.user_id`). No volume V1 (uma empresa, dezenas de users)
+nenhum morde; criar uma migration única com os 5 primeiros quando a
+Jobin escalar. Absorve a entry antiga de `users.company_id` do
+CRUD de colaboradores.
+
 ### Testes de auth ainda não escritos (events/hash)
 
 O test runner existe (vitest, job `test` no CI) e cobre o núcleo de

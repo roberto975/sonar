@@ -5,24 +5,23 @@
  * the anonymity guarantees documented in docs/ANONYMITY.md. Any change
  * here must be reviewed against, at minimum:
  *
- *   - §3.1 Separação física no banco de dados — assignments,
- *          responses and response_final_comments must not share any
- *          key that reconstructs evaluator → response.
+ *   - §3.1 Separação física no banco de dados — cycle_assignments
+ *          (identity, completion bit) and responses/pending_submissions
+ *          (content) must not share any key that reconstructs
+ *          evaluator → response.
  *   - §3.2 IDs não-sequenciais — responses uses UUID v4
  *          (gen_random_uuid()), never serial integers.
- *   - §3.5 Regra de agrupamento — assignments carries both
- *          evaluator_role_original and effective_role_for_report;
- *          the latter is frozen when the cycle starts.
+ *   - §3.5 Regra de agrupamento — applied ONCE by the closing-shuffle
+ *          worker over the final respondent set; the post-grouping slug
+ *          lands in responses.evaluator_role and the displayed bucket
+ *          composition in cycle_report_meta.buckets (M0031). Nothing is
+ *          frozen on cycle_assignments (the old
+ *          evaluator_role_original/effective_role_for_report design was
+ *          dropped; the C1 comment model also dropped
+ *          response_final_comments — neither exists).
  *   - §3.8 Isolamento entre empresas — every tenant-scoped table
- *          carries company_id; RLS policies enforce isolation.
- *
- * Tables land in two stages:
- *   - Etapa B (non-sensitive): companies, users, onboarding_tokens,
- *     company_changes, sections, questions, templates,
- *     template_sections, cycles.
- *   - Etapa C (privacy-critical): assignments, responses,
- *     response_final_comments, plus RLS policies and the max_users
- *     trigger from PRODUCT.md §3.9.
+ *          carries company_id (directly or via parent); RLS policies
+ *          (ENABLE + FORCE) enforce isolation.
  *
  * Shared SQL helpers (created in migrations, invisible to Drizzle):
  *   - set_updated_at() — generic BEFORE UPDATE trigger function that
