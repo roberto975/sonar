@@ -1,0 +1,37 @@
+-- M0034 — revoke unused DML on the anonymity-critical tables (2026-06-11
+-- full-system audit, finding F1).
+--
+-- ALTER DEFAULT PRIVILEGES (M0003) hands sonar_app all four DML on every
+-- new table; per CLAUDE.md §7, tables needing LESS must REVOKE explicitly
+-- (precedent: M0005). The audit found two tables where the granted surface
+-- exceeds every code path that exists:
+--
+--   - pending_submissions: the app INSERTs (submit) and the closing-shuffle
+--     worker SELECTs + DELETEs (drain) under the super_admin session vars.
+--     NOTHING ever UPDATEs a buffered row — an UPDATE would mean rewriting
+--     someone's answers in place, which no feature does or should do.
+--     REVOKE UPDATE makes that structural: even a session with
+--     app.current_user_role='super_admin' through the sonar_app connection
+--     hits a privilege error, not a policy decision.
+--
+--   - responses: append-only by design (ANONYMITY.md §3.9-§3.10); the
+--     reject_update/reject_delete triggers already block mutation with a
+--     super_admin bypass kept for ON DELETE CASCADE cleanup. The CASCADE
+--     does not need sonar_app's DELETE grant (referential actions run with
+--     the table owner's rights), and no code path UPDATEs or directly
+--     DELETEs responses. REVOKE both: the trigger bypass stays usable only
+--     via the cycles CASCADE, never as a direct statement through the app
+--     role.
+--
+-- Defense-in-depth honesty (ANONYMITY.md §3.11 Mitigação 4, rewritten with
+-- this migration): the session-var role split is an APP-LAYER discipline —
+-- anyone holding the sonar_app connection string can set the vars
+-- themselves. GRANT-level revocation is the part an attacker cannot talk
+-- their way around with set_config.
+--
+-- DDL only — no DML, no set_config needed. db:check's grant-count
+-- assertion drops 83 → 80 in the same commit.
+
+REVOKE UPDATE ON "pending_submissions" FROM sonar_app;
+--> statement-breakpoint
+REVOKE UPDATE, DELETE ON "responses" FROM sonar_app;
