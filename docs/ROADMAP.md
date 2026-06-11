@@ -140,28 +140,28 @@ Admin consegue criar um ciclo completo, atribuir avaliadores e disparar e-mails.
 Relatórios funcionais, geração de PDF, fluxos finalizados, segurança auditada.
 
 ### Entregas
-- [ ] Tela `/relatorio/[cycle_id]`:
-  - [ ] Verificação de mínimo de respondentes (se <2, mostra mensagem de indisponibilidade)
-  - [ ] Gráfico radar com médias por seção
-  - [ ] Detalhamento por seção (com regra de agrupamento de classes)
-  - [ ] Detalhamento por pergunta
-  - [ ] Lista de comentários embaralhados
-- [ ] Geração de PDF do relatório (via `react-pdf` ou `puppeteer` em rota serverless)
-- [ ] Tela de detalhes do ciclo pro admin (`/admin/ciclos/[id]`):
-  - [ ] Dashboard de acompanhamento (% concluído, sem revelar conteúdo)
+- [x] Tela `/relatorio/[cycle_id]`:
+  - [x] Verificação de mínimo de respondentes (se <2, mostra mensagem de indisponibilidade)
+  - [x] Gráfico radar com médias por seção (+ tooltip, fallback de barras ≥9, filtro de bucket, composição)
+  - [x] Detalhamento por seção (com regra de agrupamento de classes)
+  - [x] Detalhamento por pergunta
+  - [x] Lista de comentários embaralhados
+- [x] Geração de PDF do relatório (`@react-pdf/renderer` — documento próprio; + exports do admin por avaliado e Excel de notas, M0033)
+- [x] Tela de detalhes do ciclo pro admin (`/admin/ciclos/[id]`):
+  - [x] Dashboard de acompanhamento (% concluído, sem revelar conteúdo)
   - ~~Botão "Disparar lembrete agora"~~ — **cortado por decisão de anonimato** (2026-06-10): admin nunca caracteriza quem está pendente; lembretes são só automáticos (PRODUCT.md §2.3)
   - [x] Botão "Encerrar ciclo"
-- [ ] Tela `/configuracoes` (alterar senha + tema)
-- [ ] Landing page (`/`)
-- [ ] **Auditoria de segurança**:
-  - [ ] Revisar todos os endpoints de submissão
-  - [ ] Confirmar que nenhum log captura identidade + conteúdo
-  - [ ] Confirmar que rate limiting está no lugar (ataques de força bruta no login)
-  - [ ] Confirmar CSRF protection
-  - [ ] Verificar headers de segurança (CSP, HSTS, etc.)
-- [ ] Endpoint `/audit/schema-hash` pra auditoria externa
-- [ ] README do repositório (a partir desta sprint pode ser tornado público)
-- [ ] Revisão final de `ANONYMITY.md` com o que foi implementado de fato
+- [x] Tela `/configuracoes` (alterar senha + tema) — M0032
+- [ ] Landing page (`/`) — deliberadamente por último (após smoke E2E), com componentes do sistema
+- [x] **Auditoria de segurança** (auditoria completa do sistema, 2026-06-11):
+  - [x] Revisar todos os endpoints de submissão (e todas as actions/rotas — guards, roles, validação)
+  - [x] Confirmar que nenhum log captura identidade + conteúdo (varredura completa: limpo)
+  - [x] Confirmar que rate limiting está no lugar (login + onboarding, Upstash)
+  - [x] Confirmar CSRF protection (server actions same-origin do Next + Auth.js; nenhuma mutação via GET)
+  - [x] Verificar headers de segurança (HSTS, nosniff, frame-ancestors etc.; CSP completa com nonces = TODO pós-launch)
+- [x] Endpoint `/api/audit/schema-hash` pra auditoria externa (runtime)
+- [x] README do repositório + LICENSE AGPL-3.0 + gitleaks no histórico (limpo)
+- [x] Revisão final de `ANONYMITY.md` com o que foi implementado de fato (trilha externa + correções da auditoria)
 
 ### Riscos
 - Geração de PDF pode dar trabalho no Vercel (limite de tempo/memória).

@@ -239,6 +239,13 @@
       "when": 1781114681578,
       "tag": "0033_admin_reads_company_report_meta",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1781197700461,
+      "tag": "0034_harden_buffer_grants",
+      "breakpoints": true
     }
   ]
 }

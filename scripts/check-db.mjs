@@ -3851,49 +3851,49 @@ try {
       }
 
       // ============================================================
-      // Tests 8-13: responses RLS
+      // Tests 8-13: responses RLS + M0034 grant hardening
       // ============================================================
-      // Tests 8, 9, 10: admin/member UPDATE/DELETE → silent 0 rows
-      // (no policy admits the op; trigger never fires).
+      // Tests 8, 9, 10: admin/member UPDATE/DELETE → privilege error
+      // 42501. Pre-M0034 these were RLS-silent 0-rows (no policy admits
+      // the op); M0034 REVOKEd UPDATE+DELETE on responses from sonar_app
+      // entirely, so the same attempts now fail one layer EARLIER — at
+      // the grant, before any policy or trigger is consulted. Louder is
+      // better: append-only is a privilege fact, not a policy outcome.
+      const expectPrivilegeError = async (label, sqlText, params) => {
+        await client.query("SAVEPOINT m0034_resp_priv");
+        try {
+          await client.query(sqlText, params);
+          throw new Error(
+            `${label}: statement succeeded (expected 42501 privilege error — M0034 revoke missing?)`,
+          );
+        } catch (err) {
+          if (err.code !== "42501") throw err;
+          await client.query("ROLLBACK TO SAVEPOINT m0034_resp_priv");
+        }
+      };
       await client.query("SELECT set_config('app.current_user_role', 'admin', true)");
-      const admUpdResp = await client.query(
+      await expectPrivilegeError(
+        "M0017 test 8 (M0034): admin UPDATE on responses",
         `UPDATE responses SET score = 1 WHERE cycle_id = $1`,
         [M17_CYCLE_ACTIVE],
       );
-      if (admUpdResp.rowCount !== 0) {
-        throw new Error(
-          `M0017 test 8: admin UPDATE on responses affected ${admUpdResp.rowCount} rows (expected 0 — RLS fail-closed)`,
-        );
-      }
-      const admDelResp = await client.query(
+      await expectPrivilegeError(
+        "M0017 test 9 (M0034): admin DELETE on responses",
         `DELETE FROM responses WHERE cycle_id = $1`,
         [M17_CYCLE_ACTIVE],
       );
-      if (admDelResp.rowCount !== 0) {
-        throw new Error(
-          `M0017 test 9: admin DELETE on responses affected ${admDelResp.rowCount} rows (expected 0)`,
-        );
-      }
       await client.query("SELECT set_config('app.current_user_role', 'member', true)");
       await client.query("SELECT set_config('app.current_user_id', $1, true)", [M17_USERS[0]]);
-      const memUpdResp = await client.query(
+      await expectPrivilegeError(
+        "M0017 test 10a (M0034): member UPDATE on responses",
         `UPDATE responses SET score = 1 WHERE evaluatee_id = $1`,
         [M17_USERS[0]],
       );
-      if (memUpdResp.rowCount !== 0) {
-        throw new Error(
-          `M0017 test 10a: member UPDATE on responses affected ${memUpdResp.rowCount} rows`,
-        );
-      }
-      const memDelResp = await client.query(
+      await expectPrivilegeError(
+        "M0017 test 10b (M0034): member DELETE on responses",
         `DELETE FROM responses WHERE evaluatee_id = $1`,
         [M17_USERS[0]],
       );
-      if (memDelResp.rowCount !== 0) {
-        throw new Error(
-          `M0017 test 10b: member DELETE on responses affected ${memDelResp.rowCount} rows`,
-        );
-      }
 
       // Test 11: member SELECT only own (as evaluatee)
       const memSelResp = await client.query(
@@ -4099,19 +4099,19 @@ try {
     //       cycle_snapshot_templates → SELECT, INSERT, UPDATE, DELETE (4, M0015)
     //       cycle_snapshot_template_sections → SELECT, INSERT, UPDATE, DELETE (4, M0015)
     //       cycle_assignments    → SELECT, INSERT, UPDATE, DELETE (4, M0016)
-    //       pending_submissions  → SELECT, INSERT, UPDATE, DELETE (4, M0017)
-    //       responses            → SELECT, INSERT, UPDATE, DELETE (4, M0017)
+    //       pending_submissions  → SELECT, INSERT, DELETE (3, M0017; M0034 revoked UPDATE)
+    //       responses            → SELECT, INSERT (2, M0017; M0034 revoked UPDATE+DELETE)
     //       scales               → SELECT, INSERT, UPDATE, DELETE (4, M0025)
     //       cycle_report_meta    → SELECT, INSERT, UPDATE, DELETE (4, M0028)
     //       (M0019 dropped template_questions + cycle_snapshot_template_questions → -8)
-    //                                                       total 83
+    //                                                       total 80
     const grants = await pool.query(
       `SELECT table_name, privilege_type
        FROM information_schema.table_privileges
        WHERE grantee = 'sonar_app' AND table_schema = 'public'
        ORDER BY table_name, privilege_type`,
     );
-    const EXPECTED_GRANT_COUNT = 83;
+    const EXPECTED_GRANT_COUNT = 80;
     if (grants.rows.length !== EXPECTED_GRANT_COUNT) {
       throw new Error(
         `expected ${EXPECTED_GRANT_COUNT} grants for sonar_app on public.*, got ${grants.rows.length}: ${JSON.stringify(grants.rows)}`,
@@ -4121,7 +4121,7 @@ try {
     console.log("post-migration role state OK:");
     console.log(`  - current_user: ${rolname}, rolbypassrls=${rolbypassrls}`);
     console.log(
-      `  - sonar_app grants on public: ${grants.rows.length} rows (4+4 base + 1+2 restrictive + 4×3 templates pool + 4×3 auth adapter + 4×2 M0014 + 4×5 M0015 + 4×1 M0016 + 4×2 M0017 + 4×1 M0025 + 4×1 M0028)`,
+      `  - sonar_app grants on public: ${grants.rows.length} rows (4+4 base + 1+2 restrictive + 4×3 templates pool + 4×3 auth adapter + 4×2 M0014 + 4×5 M0015 + 4×1 M0016 + 3+2 M0017/M0034 + 4×1 M0025 + 4×1 M0028)`,
     );
   }
 } catch (err) {

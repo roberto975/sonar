@@ -35,15 +35,14 @@ A empresa contratante **não pode pedir à Serraggio** que quebre o anonimato �
 
 ### 3.1 Separação física no banco de dados
 
-O ciclo de avaliação envolve **cinco** famílias de tabelas com responsabilidades distintas e disjuntas:
+O ciclo de avaliação envolve **quatro** famílias de tabelas com responsabilidades distintas e disjuntas:
 
 - **`cycle_assignments`**: registra quem deve avaliar quem (`evaluator_id`, `evaluatee_id`, `template_id` apontando pro snapshot do template do avaliado), o papel real configurado pelo admin (`evaluator_role`, **slug único** — sem "original/effective"; a regra de agrupamento é aplicada pelo worker em tempo de shuffle, ver §3.5/§3.10), e o status de conclusão (`is_completed`, único bit de "respondeu sim/não"). Esta tabela **tem identidade**, mas **não tem respostas**, e **não tem progresso parcial** (sem coluna de "última pergunta", sem `created_at` de submissão).
 - **`pending_submissions`** (buffer): respostas recém-submetidas, antes do shuffle. Campos: `evaluatee_id`, `cycle_id`, `question_snapshot_id`, `evaluator_role` (slug real), `score`, `comment`. **Sem `evaluator_id`, sem `assignment_id`, sem timestamp preciso.** Vive no mesmo banco (Neon) que `responses`, mas é apenas zona temporária; o cron diário (§3.10) lê, embaralha, aplica o agrupamento, e limpa. Acesso é auditado por logs externos (§3.11). Ver §3.3 pra justificativa de Postgres e não Redis.
 - **`responses`**: registro permanente. Notas e comentários por pergunta, com o papel **pós-agrupamento** do avaliador (peer/leader/manager/customizada/`'general'`/`'self'`), mas **nunca** com `evaluator_id` nem `assignment_id`. `inserted_at_day` é `DATE` (não timestamp) — só data, sem hora/minuto/segundo (ordem dentro do dia é embaralhada pelo worker e perdida ao gravar). Esta tabela **tem respostas, mas não tem identidade**.
-- **`response_final_comments`**: comentários finais (um por respondente, sobre o avaliado em geral). Mesmo tratamento de anonimato — sem identidade, apenas `cycle_id`, `evaluatee_id`, `evaluator_role` pós-agrupamento, `comment`, `inserted_at_day`.
-- **`cycle_snapshot_*`** (`_sections` / `_questions` / `_templates` / `_template_sections` / `_section_questions`): cópias imutáveis das perguntas/seções/templates congeladas quando o ciclo vira `active`. Responses apontam pra `cycle_snapshot_questions.id` (não `questions.id`) — mesmo se admin renomear a pergunta no pool, a resposta histórica mantém o texto original. Imutabilidade por trigger READ ONLY. Ver §3.12.
+- **`cycle_snapshot_*`** (`_sections` / `_questions` / `_templates` / `_template_sections`): cópias imutáveis das perguntas/seções/templates congeladas quando o ciclo vira `active`. Responses apontam pra `cycle_snapshot_questions.id` (não `questions.id`) — mesmo se admin renomear a pergunta no pool, a resposta histórica mantém o texto original. Imutabilidade por trigger READ ONLY. Ver §3.12.
 
-As cinco famílias **não compartilham nenhuma chave** que permita reconstruir o vínculo resposta → respondente. `cycle_assignments` diz "X respondeu sim/não"; `responses`/`response_final_comments` dizem "alguém de papel pós-agrupamento Y respondeu isto sobre Z" — nenhuma chave em comum cruza os dois lados.
+As quatro famílias **não compartilham nenhuma chave** que permita reconstruir o vínculo resposta → respondente. `cycle_assignments` diz "X respondeu sim/não"; `responses` diz "alguém de papel pós-agrupamento Y respondeu isto sobre Z" — nenhuma chave em comum cruza os dois lados. (Nota histórica, corrigida na auditoria de 2026-06-11: o design original previa uma tabela `response_final_comments` pra comentário final; o modelo C1 — `PRODUCT.md` §3.5 — a descartou **antes de ela existir**. Comentário é por pergunta, em `responses.comment`.)
 
 ### 3.2 IDs não-sequenciais
 
@@ -70,12 +69,12 @@ Resultado: mesmo que alguém tente correlacionar timestamps em `responses`, **n�
 
 ### 3.4 Comentários textuais
 
-O Sonar suporta dois tipos de comentário (por pergunta e final — ver `PRODUCT.md §3.5`), configurados por ciclo. Ambos recebem o mesmo tratamento de anonimato:
+O Sonar suporta comentário **por pergunta** (modelo C1 — `PRODUCT.md §3.5`; não existe comentário final na V1), nas perguntas marcadas com `supports_comment`, opcional ou obrigatório conforme a configuração do ciclo. O tratamento de anonimato:
 
-- Armazenados em `responses.comment_per_question` (por pergunta) ou `response_final_comments.comment` (final), **sem vínculo com `evaluator_id`**.
+- Armazenados em `responses.comment`, **sem vínculo com `evaluator_id`**.
 - Embaralhados pelo worker antes de gravar (junto com as notas).
-- Quando exibidos no relatório, são embaralhados novamente, eliminando ordem de submissão como vetor de identificação.
-- A regra de agrupamento de classes (§3.5) se aplica também aos comentários — quando uma classe é agregada, seus comentários entram no bloco "Feedback geral" do relatório.
+- Quando exibidos no relatório, aparecem na ordem embaralhada da gravação e **sem atribuição** — só o texto cruza pro leitor.
+- A regra de agrupamento de classes (§3.5) se aplica também aos comentários — comentários de categorias agrupadas pertencem ao bucket combinado.
 
 **Limites desta proteção**: ver §5.
 
@@ -381,7 +380,7 @@ A submissão de respostas no Sonar foi projetada pra **eliminar todo estado inte
 **Submit atômico.** Quando o member clica "Enviar pesquisa":
 
 1. Transação ACID começa.
-2. N rows inseridas em `pending_submissions` (uma por pergunta) + 1 row em `response_final_comments` se houver comentário final.
+2. N rows inseridas em `pending_submissions` (uma por pergunta; o comentário, quando existe, vai na própria row da pergunta — modelo C1).
 3. `cycle_assignments.is_completed = true`.
 4. Transação commit.
 
@@ -433,7 +432,10 @@ Propriedades da trilha externa:
 
 **Mitigação 3 — buffer sem histórico.** `pending_submissions` vive até o fechamento do ciclo (o shuffle roda no fechamento — §3.10) e então é limpa por `DELETE`. A janela é a duração da janela de resposta do ciclo — **maior** que no design de drenagem diária (~24h), custo deliberado da decisão 2026-06-09 (agrupamento consistente sobre o conjunto final). Em troca, o atacante **não acumula histórico atacável**: pós-fechamento o buffer zera, e durante a janela toda leitura está coberta pelas Mitigações 1, 2 e 4.
 
-**Mitigação 4 — Privilégio mínimo do role da aplicação.** `sonar_app` (role usado pelo app) tem RLS forçada em `pending_submissions`: pode INSERT (submit) e SELECT (worker), **não pode UPDATE/DELETE**. A drenagem final acontece no contexto privilegiado do fechamento e fica registrada na trilha externa (`buffer_drain`, Mitigação 1). Mesmo se um atacante comprometer `sonar_app`, não consegue limpar o buffer pra esconder rastro. Acesso ad-hoc exige o role privilegiado (`neondb_owner`) — que a aplicação nunca usa em runtime, então qualquer uso dele fora de migration é **anômalo por construção**; o registro do texto dessas queries é o roadmap descrito na Mitigação 1.
+**Mitigação 4 — Privilégio mínimo do role da aplicação.** Duas camadas, com honestidade sobre o que cada uma segura (auditoria 2026-06-11, M0034):
+
+- **GRANTs (camada dura).** `sonar_app` não tem `UPDATE` em `pending_submissions` nem `UPDATE`/`DELETE` em `responses` — revogados na M0034 porque nenhum caminho de código os usa. Isso vale pra **qualquer** sessão pela conexão da aplicação, inclusive uma que se declare `super_admin` via session var: reescrever uma resposta no buffer ou alterar/apagar uma response gravada falha no privilégio, antes de qualquer policy. `responses` ainda tem triggers de imutabilidade (reject UPDATE/DELETE) como cinto-e-suspensório; a remoção em massa só existe via `ON DELETE CASCADE` de um ciclo.
+- **Policies por session var (camada de disciplina).** Member/admin só têm policy de INSERT no buffer (zero SELECT — nem o próprio respondente relê o que submeteu); a leitura e a drenagem são exclusivas do contexto `super_admin` que o código do fechamento estabelece, e ficam registradas na trilha externa (`buffer_drain`, Mitigação 1). **Limite honesto:** a separação por session var protege contra bugs de aplicação, não contra quem rouba a connection string — esse atacante seta a var sozinho e **lê** o buffer. Contra ele valem: os GRANTs acima (não consegue alterar nem apagar pra esconder rastro), a Mitigação 2 (custo contratual) e a trilha/roadmap da Mitigação 1. Acesso ad-hoc com `neondb_owner` segue anômalo por construção (a aplicação nunca o usa em runtime).
 
 A combinação 1+2+3+4 não torna o ataque impossível — torna o ataque **detectável, custoso e com janela curta**. Esse é o nível de defesa honesto do modelo "anonimato auditável" do Sonar (§1).
 
@@ -449,7 +451,8 @@ A combinação 1+2+3+4 não torna o ataque impossível — torna o ataque **dete
 | `questions` | `cycle_snapshot_questions` |
 | `templates` | `cycle_snapshot_templates` |
 | `template_sections` (junction) | `cycle_snapshot_template_sections` |
-| `section_questions` (junction) | `cycle_snapshot_section_questions` |
+
+(O vínculo pergunta→seção não precisa de junction própria: `cycle_snapshot_questions` carrega `snapshot_section_id` diretamente, espelhando `questions.section_id` do pool.)
 
 Quando um ciclo vira `active`, o sistema **copia** as rows relevantes do pool pras tabelas de snapshot, e popula `cycle_assignments.template_id` apontando pro snapshot do template do avaliado (não pro pool). `responses.question_snapshot_id` aponta pra `cycle_snapshot_questions.id` (não `questions.id`) — assim, mesmo se admin renomear a question no pool, a resposta histórica mantém o texto original.
 
@@ -504,7 +507,7 @@ Se um chefe coage subordinados a mostrarem suas respostas antes de submeter, o S
 
 O código fonte completo do Sonar está em [GitHub - link a definir]. Você pode:
 
-1. **Clonar o repositório** e ler o schema em `src/db/schema/` pra confirmar a separação descrita em §3.1 (`cycle_assignments`, `pending_submissions`, `responses`, `response_final_comments`, `cycle_snapshot_*`).
+1. **Clonar o repositório** e ler o schema em `src/db/schema/` pra confirmar a separação descrita em §3.1 (`cycle_assignments`, `pending_submissions`, `responses`, `cycle_snapshot_*`).
 2. **Ler os endpoints de submissão** em `src/app/api/responses/` (ou a server action equivalente) pra confirmar o logging mínimo descrito em §3.7 + o submit atômico descrito em §3.9.
 3. **Ler o worker de shuffle** em `src/lib/anonymity/shuffle.ts` (regra de agrupamento em `src/lib/anonymity/grouping.ts`) pra confirmar o embaralhamento + a aplicação do agrupamento descritos em §3.5 + §3.10.
 4. **Ler o trigger READ ONLY** das tabelas `cycle_snapshot_*` (migration de criação) pra confirmar a imutabilidade descrita em §3.12.
@@ -519,7 +522,9 @@ Se você encontrar uma falha que vaze anonimato, abra uma issue no GitHub — ou
 
 Cada mudança neste documento é registrada em commit no repositório público. Não há versão "interna" deste documento — o que está aqui é o que está no produto.
 
-**Última atualização** (2026-06-11): Mitigação 1 do §3.11 reescrita pro que **existe de fato** — a trilha de auditoria externa foi implementada (Better Stack, workspace separado; logger central tipado em `src/lib/logger.ts` cobrindo auth, escritas/drenagens do buffer em contagens, cron, encerramentos e exports) e o documento agora declara explicitamente o limite: queries ad-hoc de operador direto no banco **não** geram linha externa hoje (captura statement-level exige `pgaudit`/tier alto no Neon — compromisso de roadmap registrado), e "imutável" significa não-editável (deleção da fonte inteira é possível pelo dono da conta, porém detectável). §3.7 atualizado com o catálogo tipado; Mitigação 4 alinhada.
+**Última atualização** (2026-06-11, segunda revisão — auditoria completa do sistema): §3.1/§3.4/§3.9/§3.12/§6 corrigidos pra remover referências à tabela `response_final_comments` (descartada pelo modelo C1 **antes de existir** — o texto antigo a descrevia como viva) e à quinta tabela de snapshot `_section_questions` (não existe; `cycle_snapshot_questions` carrega o vínculo de seção diretamente). Mitigação 4 do §3.11 reescrita em duas camadas honestas: GRANTs revogados na M0034 (`UPDATE` no buffer; `UPDATE`/`DELETE` em `responses` — valem contra qualquer sessão da aplicação, inclusive session var `super_admin`) vs. policies por session var (protegem contra bugs, não contra roubo da connection string — limite agora explícito).
+
+**2026-06-11 (primeira revisão)**: Mitigação 1 do §3.11 reescrita pro que **existe de fato** — a trilha de auditoria externa foi implementada (Better Stack, workspace separado; logger central tipado em `src/lib/logger.ts` cobrindo auth, escritas/drenagens do buffer em contagens, cron, encerramentos e exports) e o documento agora declara explicitamente o limite: queries ad-hoc de operador direto no banco **não** geram linha externa hoje (captura statement-level exige `pgaudit`/tier alto no Neon — compromisso de roadmap registrado), e "imutável" significa não-editável (deleção da fonte inteira é possível pelo dono da conta, porém detectável). §3.7 atualizado com o catálogo tipado; Mitigação 4 alinhada.
 
 **2026-06-10**: composição dos buckets persistida no fechamento em `cycle_report_meta.buckets` (M0031) e exibida no relatório ("Você foi avaliado por…") — transparência de composição do §3.5 materializada na UI. Tempo de vida do buffer corrigido em §3.3/§3.11: vive até o **fechamento do ciclo** (não ~24h — consequência da decisão 2026-06-09 de agrupar uma única vez). Exceção de super_admin no trigger de imutabilidade documentada em §3.12 (existia no código desde a M0015; agora está explícita aqui). Decisão de produto: admin nunca vê quem respondeu/quem falta — só contagens agregadas; sem botão de lembrete manual (`PRODUCT.md` §2.3).
 
