@@ -1,14 +1,13 @@
-import { SonarCanvas, SonarProvider } from "@/components/SonarCanvas";
-
 import { AnchorLink } from "./AnchorLink";
 
 /**
  * Landing hero: the big Sonar identity — animated concentric-ring
  * mark (the TopbarBrand SVG scaled up via .logo-mark-hero) + the
- * wordmark at --wordmark-landing-fs — layered over the same
- * interactive pulse canvas the login screen uses. Clicking anywhere
- * in the hero ripples a pulse (the canvas's own listener; buttons
- * and links are excluded by its `closest()` guard).
+ * wordmark at --wordmark-landing-fs. The pulse canvas behind it is
+ * NOT here: it is the page-wide fixed backdrop mounted by
+ * src/app/page.tsx (Roberto, 2026-06-12 — the animation belongs to
+ * the whole page, not just the first fold), so this section stays
+ * transparent and the pulses show through.
  *
  * Tagline split per Roberto's spec: "Avaliação 360." on one line,
  * "Anonimato auditável." below it — the second line carries the
@@ -16,11 +15,8 @@ import { AnchorLink } from "./AnchorLink";
  */
 export function Hero() {
   return (
-    <SonarProvider>
-      <section className="relative flex min-h-[calc(100vh-67px)] items-center justify-center overflow-hidden bg-surface-shallow px-6">
-        <SonarCanvas />
-
-        <div className="pointer-events-none relative z-10 flex flex-col items-center gap-8 py-20 text-center">
+    <section className="relative flex min-h-[calc(100vh-67px)] items-center justify-center px-6">
+      <div className="pointer-events-none relative flex flex-col items-center gap-8 py-20 text-center">
           <svg
             className="logo-mark logo-mark-hero text-sonar-500"
             viewBox="0 0 32 32"
@@ -109,9 +105,8 @@ export function Hero() {
             >
               Como funciona
             </AnchorLink>
-          </div>
         </div>
-      </section>
-    </SonarProvider>
+      </div>
+    </section>
   );
 }

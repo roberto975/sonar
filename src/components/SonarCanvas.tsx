@@ -70,8 +70,18 @@ import {
  * RAF loop, the ambient start, and the visibility-resume. The
  * canvas mounts but draws nothing.
  *
- * Scope: lives only under `(auth)`. Post-login screens unmount it;
- * dashboards don't ripple.
+ * Scope: the `(auth)` split-screen and the public landing (/). Post-
+ * login screens unmount it; dashboards don't ripple.
+ *
+ * `clickTarget` (landing addition): the click-to-pulse listener
+ * normally lives on the container, which only works when the canvas
+ * wraps the content that gets clicked (the auth layout). The landing
+ * renders the canvas as a `position: fixed` backdrop BEHIND the page
+ * — clicks land on content in a different subtree and would never
+ * reach the container — so `clickTarget="document"` attaches the
+ * same listener (same interactive-element guard) to the document and
+ * maps coordinates through the container's rect (= the viewport for
+ * a fixed inset-0 host).
  */
 
 type PulseVariant = "default" | "success" | "danger";
@@ -142,7 +152,11 @@ type Pulse = {
 type Edge = "left" | "right" | "top" | "bottom";
 type FlagKey = "_b_left" | "_b_right" | "_b_top" | "_b_bottom";
 
-export function SonarCanvas() {
+export function SonarCanvas({
+  clickTarget = "container",
+}: {
+  clickTarget?: "container" | "document";
+} = {}) {
   const { handleRef } = useSonar();
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -479,9 +493,15 @@ export function SonarCanvas() {
       }
     }
 
+    // `handleClick` reads coordinates off the CONTAINER's rect either
+    // way — for the landing's fixed inset-0 host that rect IS the
+    // viewport, so document-level clientX/Y map 1:1.
+    const clickHost: HTMLElement | Document =
+      clickTarget === "document" ? document : container;
+
     startRendering();
     scheduleAmbientLoop();
-    container.addEventListener("click", handleClick, true);
+    clickHost.addEventListener("click", handleClick as EventListener, true);
     document.addEventListener("visibilitychange", handleVisibilityChange);
 
     handleRef.current = {
@@ -502,14 +522,18 @@ export function SonarCanvas() {
       stopRendering();
       clearPendingTimeouts();
       resizeObserver.disconnect();
-      container.removeEventListener("click", handleClick, true);
+      clickHost.removeEventListener(
+        "click",
+        handleClick as EventListener,
+        true,
+      );
       document.removeEventListener(
         "visibilitychange",
         handleVisibilityChange,
       );
       handleRef.current = null;
     };
-  }, [handleRef]);
+  }, [handleRef, clickTarget]);
 
   return (
     <div ref={containerRef} className="absolute inset-0" aria-hidden="true">

@@ -19,15 +19,14 @@ export function HowItWorks() {
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Reveal>
           <article className="glass-card flex h-full flex-col gap-3 p-7">
-            <h3 className="h4 text-text-primary">Código aberto, de verdade</h3>
+            <h3 className="h4 text-text-primary">Código aberto</h3>
             <p className="text-base text-text-secondary">
               Todo o código que recebe, embaralha e agrega as respostas é
-              público, sob licença AGPL-3.0. Colaborador cético, auditor
-              contratado ou jornalista: qualquer um pode clonar o
-              repositório, ler o schema do banco e conferir que a tabela de
-              respostas simplesmente não tem a coluna que diria quem
-              respondeu. Concorrentes pedem confiança; o Sonar mostra o
-              código.
+              público. Colaborador cético, auditoria contratada ou
+              jornalista: qualquer pessoa pode abrir o projeto e conferir
+              que o banco de dados não guarda quem respondeu — esse campo
+              simplesmente não existe. Concorrentes pedem confiança; o
+              Sonar mostra o código.
             </p>
           </article>
         </Reveal>
@@ -35,15 +34,16 @@ export function HowItWorks() {
         <Reveal delay={120}>
           <article className="glass-card flex h-full flex-col gap-3 p-7">
             <h3 className="h4 text-text-primary">
-              Pesquisas verificáveis em produção
+              Proteções que dá pra conferir
             </h3>
             <p className="text-base text-text-secondary">
-              Cada resposta entra num buffer temporário e só vira registro
-              definitivo no fechamento do ciclo — embaralhada e agregada com
-              as dos demais respondentes, sem horário preciso e com um piso
-              mínimo de participantes por recorte. E dá pra checar que é
-              esse código que está rodando: um endpoint público expõe o hash
-              do schema em produção pra comparação com o repositório.
+              As respostas não vão direto pro relatório: ficam guardadas até
+              o fim do ciclo, são embaralhadas e entram só na média do grupo
+              — nunca aparecem sozinhas, nem com data e hora exatas. Se o
+              grupo for pequeno demais pra esconder quem disse o quê, o
+              relatório nem é liberado. E nada disso é promessa: o sistema
+              publica uma assinatura que prova que o que está no ar é o
+              mesmo código do repositório público.
             </p>
           </article>
         </Reveal>

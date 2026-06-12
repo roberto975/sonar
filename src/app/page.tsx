@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
 import { auth } from "@/auth";
+import { SonarCanvas, SonarProvider } from "@/components/SonarCanvas";
 import { getThemeCookie } from "@/lib/theme/cookie";
 
 import { Contact } from "./landing/Contact";
@@ -43,23 +44,37 @@ export default async function RootPage() {
   const theme = await getThemeCookie();
 
   return (
-    <div className="flex min-h-screen flex-col">
-      <noscript>
-        <style>{`.landing-reveal{opacity:1;transform:none}`}</style>
-      </noscript>
+    <SonarProvider>
+      <div className="flex min-h-screen flex-col">
+        <noscript>
+          <style>{`.landing-reveal{opacity:1;transform:none}`}</style>
+        </noscript>
 
-      <LandingNav theme={theme} />
+        {/* Pulse field behind the WHOLE page (Roberto, 2026-06-12):
+            fixed viewport-sized backdrop, so ambient pulses ripple
+            wherever the visitor is in the scroll. clickTarget=
+            "document" keeps click-to-pulse alive even though content
+            sits in a different subtree; pointer-events-none so the
+            layer itself never swallows interaction. */}
+        <div className="pointer-events-none fixed inset-0 z-0" aria-hidden="true">
+          <SonarCanvas clickTarget="document" />
+        </div>
 
-      <main className="flex-1">
-        <Hero />
-        <HowItWorks />
-        <Reports />
-        <ForCompanies />
-        <Pricing />
-        <Contact />
-      </main>
+        <div className="relative z-10 flex min-h-screen flex-col">
+          <LandingNav theme={theme} />
 
-      <LandingFooter />
-    </div>
+          <main className="flex-1">
+            <Hero />
+            <HowItWorks />
+            <Reports />
+            <ForCompanies />
+            <Pricing />
+            <Contact />
+          </main>
+
+          <LandingFooter />
+        </div>
+      </div>
+    </SonarProvider>
   );
 }

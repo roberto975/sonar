@@ -28,8 +28,13 @@ export function Reports() {
       title="Relatórios"
       lead="O avaliado recebe um relatório que compara como o time o enxerga com como ele se enxerga — sempre agregado, nunca rastreável a um respondente."
     >
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-5">
-        <Reveal className="lg:col-span-3">
+      {/* 2×2 grid: the radar owns the left COLUMN (both rows); the two
+          right cards take one row each and stretch (grid default), so
+          the top card's top edge and the bottom card's bottom edge
+          align with the radar card (Roberto, 2026-06-12). The 1fr rows
+          split any extra height the tall radar forces. */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:grid-rows-[1fr_1fr]">
+        <Reveal className="lg:row-span-2">
           <article className="glass-card flex h-full flex-col gap-4 p-7">
             <header className="flex flex-col gap-1">
               <h3 className="h4 text-text-primary">Radar por seção</h3>
@@ -38,51 +43,50 @@ export function Reports() {
                 autoavaliação. Passe o mouse sobre cada eixo.
               </p>
             </header>
-            <Radar axes={DEMO_AXES} />
+            <div className="flex flex-1 items-center">
+              <Radar axes={DEMO_AXES} />
+            </div>
             <p className="text-xs text-text-tertiary">Dados ilustrativos.</p>
           </article>
         </Reveal>
 
-        <div className="flex flex-col gap-6 lg:col-span-2">
-          <Reveal delay={120}>
-            <article className="glass-card flex flex-col gap-4 p-7">
-              <header className="flex flex-col gap-1">
-                <h3 className="h4 text-text-primary">Escalas sob medida</h3>
-                <p className="text-sm text-text-secondary">
-                  Cada ciclo escolhe a escala de resposta — esta é a de
-                  concordância. Experimente:
-                </p>
-              </header>
-              <LikertDemo />
-            </article>
-          </Reveal>
+        <Reveal delay={120} className="h-full">
+          <article className="glass-card flex h-full flex-col gap-4 p-7">
+            <header className="flex flex-col gap-1">
+              <h3 className="h4 text-text-primary">Escalas sob medida</h3>
+              <p className="text-sm text-text-secondary">
+                Cada ciclo escolhe a escala de resposta. Experimente:
+              </p>
+            </header>
+            <LikertDemo />
+          </article>
+        </Reveal>
 
-          <Reveal delay={240}>
-            <article className="glass-card flex flex-col gap-4 p-7">
-              <header className="flex flex-col gap-1">
-                <h3 className="h4 text-text-primary">Leituras automáticas</h3>
-                <p className="text-sm text-text-secondary">
-                  Nota final, contraste com a autoavaliação e o rótulo de
-                  autopercepção saem prontos, sem planilha.
-                </p>
-              </header>
-              <div className="flex flex-wrap gap-3">
-                <DemoStat label="Nota final" value="78" hint="de 0 a 100" />
-                <DemoStat label="Autoavaliação" value="76" hint="de 0 a 100" />
-              </div>
-              <span
-                className="self-start rounded-full px-3 py-1 text-xs font-medium"
-                style={{
-                  background:
-                    "color-mix(in oklab, var(--color-success) 14%, transparent)",
-                  color: "var(--color-success)",
-                }}
-              >
-                Autopercepção alinhada
-              </span>
-            </article>
-          </Reveal>
-        </div>
+        <Reveal delay={240} className="h-full">
+          <article className="glass-card flex h-full flex-col gap-4 p-7">
+            <header className="flex flex-col gap-1">
+              <h3 className="h4 text-text-primary">Leituras automáticas</h3>
+              <p className="text-sm text-text-secondary">
+                Nota final, contraste com a autoavaliação e o rótulo de
+                autopercepção saem prontos, sem planilha.
+              </p>
+            </header>
+            <div className="flex flex-wrap gap-3">
+              <DemoStat label="Nota final" value="78" hint="de 0 a 100" />
+              <DemoStat label="Autoavaliação" value="76" hint="de 0 a 100" />
+            </div>
+            <span
+              className="self-start rounded-full px-3 py-1 text-xs font-medium"
+              style={{
+                background:
+                  "color-mix(in oklab, var(--color-success) 14%, transparent)",
+                color: "var(--color-success)",
+              }}
+            >
+              Autopercepção alinhada
+            </span>
+          </article>
+        </Reveal>
       </div>
     </SectionShell>
   );
