@@ -27,36 +27,30 @@ read-only quando pedir auditoria.
 
 ---
 
-## Pendências pré-repo-público
+## Pendências pré-repo-público — todas resolvidas (12/06/2026)
 
 Bloqueios de **abrir o repositório no GitHub** (Sprint 4 paralelas do
-ROADMAP). Diferente das dívidas técnicas abaixo, não podem ser
-empurrados — o repo não abre sem eles.
+ROADMAP). Mantidos como registro; nenhum aberto.
 
-### README real
+### README real — resolvido (PR #64)
 
-O README atual tem 8 linhas (e encoding quebrado — foi salvo sem
-UTF-8). O repo público precisa do README descrito no CLAUDE.md §2.4:
-o problema, o modelo de confiança (Serraggio como operadora terceira,
-contrato com cláusula penal), por que open source, como auditar
-(passo-a-passo do ANONYMITY.md §6), stack, como rodar local.
-Screenshots básicos (ROADMAP Sprint 4).
+README completo conforme CLAUDE.md §2.4: problema, modelo de
+confiança, por que open source, passo-a-passo de auditoria, stack,
+como rodar local.
 
-### LICENSE
+### LICENSE — resolvido (PR #64)
 
-Não existe arquivo LICENSE. Decisão pendente do CLAUDE.md §6
-(inclinação: AGPL-3.0 — força quem forka e roda como serviço a
-publicar mudanças). Decidir e commitar o texto da licença + campo
-`license` no package.json.
+AGPL-3.0 commitada (texto integral) + `"license": "AGPL-3.0-only"` no
+package.json. Decisão registrada no CLAUDE.md §6.
 
-### Varredura de segredos no histórico git
+### Varredura de segredos no histórico git — resolvida (12/06/2026)
 
-Antes de abrir: scan do histórico COMPLETO (não só working tree) por
-credenciais. Houve 2 incidentes registrados (12-13/05/2026 — senha do
-sonar_app em stderr; AUTH_SECRET exibido em chat). Ambos rotacionados,
-mas o que importa pro repo público é confirmar que nenhum valor real
-ficou em commit/diff. Ferramenta: gitleaks ou trufflehog no histórico
-completo.
+gitleaks 8.21.2 sobre o histórico COMPLETO da main pós-merges finais:
+**zero leaks**. Os 2 incidentes registrados (12-13/05/2026) foram
+rotacionados na época e confirmou-se que nenhum valor real ficou em
+commit/diff. Conhecido e aceito: `robertoserraglio@gmail.com` aparece
+no histórico (autoria de ~190 commits + README/landing) — é contato
+público, não credencial; decisão de Roberto em 12/06/2026.
 
 ---
 
@@ -278,6 +272,31 @@ de migrations local / CI), nunca em runtime de produção.
 
 Próxima ação: rodar `npm audit` quando o `drizzle-kit` liberar versão que
 substitua o `esbuild-kit` por `tsx`. Sem ação imediata.
+
+### Dependabot 12/06/2026: 3 advisories transitivas — triadas, nenhuma alcançável
+
+Avaliadas uma a uma contra o uso real do Sonar; nenhuma é executável
+no runtime de produção nem no fluxo de dev:
+
+- **uuid < 11.1.1** (via `exceljs`, prod): `v3()/v5()/v6()` não validam
+  bounds quando o caller passa buffer externo (escrita parcial
+  silenciosa). O Sonar nunca chama `uuid` diretamente (UUIDs nascem no
+  Postgres/`crypto`), e o exceljs usa `v4()` em forma string, sem
+  buffer externo — o caminho vulnerável é inalcançável daqui.
+- **postcss < 8.5.10** (via `next`, build-time): `</style>` não escapado
+  ao re-stringificar CSS. O ataque exige parsear CSS **de usuário** e
+  re-embutir em `<style>` em runtime; no Sonar o postcss roda só no
+  build do Tailwind sobre CSS nosso. Inalcançável.
+- **esbuild ≤ 0.24.2** (devDependencies — `drizzle-kit`/toolchain):
+  CORS `*` no dev server do **`esbuild --serve`**, que nunca usamos —
+  dev local é `next dev` (Turbopack); drizzle-kit/vitest usam esbuild
+  só como transformador, sem servidor. Máquina de dev apenas.
+
+Decisão: **não** forçar override de major no lockfile (risco de quebra
+real > risco teórico); as correções chegam pelos bumps upstream via
+Renovate (security advisories furam o cooldown de 30 dias). Re-avaliar
+se o uso mudar — ex.: chamar `uuid` com buffers, parsear CSS de
+usuário, ou servir via esbuild.
 
 ### `enforce_max_users` sem `FOR UPDATE` — race em ±1
 
