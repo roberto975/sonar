@@ -45,8 +45,13 @@ export function buildCycleResults(params: CycleResultsParams) {
     ? `O ciclo de avaliação 360 <strong>${escapeHtml(cycleName)}</strong> da <strong>${escapeHtml(companyName)}</strong> foi encerrado — e o seu relatório já está disponível no Sonar.`
     : `O ciclo de avaliação 360 <strong>${escapeHtml(cycleName)}</strong> da <strong>${escapeHtml(companyName)}</strong> foi encerrado.`;
 
+  // Deliberately does NOT enumerate report features (self-assessment
+  // contrast, evaluator comments): a cycle without self-assessment — or
+  // one where nobody commented — would get an email promising things its
+  // report doesn't have (smoke-test finding 2026-06-12). Section scores
+  // and the PDF exist in every report.
   const body = hasReport
-    ? `Acesse seu dashboard para ver as notas por seção, o contraste com a sua autoavaliação e os comentários dos seus avaliadores — tudo agregado de forma anônima. Você também pode baixar o relatório em PDF.`
+    ? `Acesse seu dashboard para ver as suas notas por seção — sempre agregadas de forma anônima. Você também pode baixar o relatório em PDF.`
     : `Desta vez não foi possível gerar o seu relatório: o número de avaliadores que responderam ficou abaixo do mínimo que o Sonar exige para preservar o anonimato de quem avalia. Essa é uma proteção deliberada — preferimos não entregar resultados a arriscar identificar respondentes. Fale com quem organizou o ciclo para que a próxima rodada conte com mais avaliadores.`;
 
   const cta = hasReport ? "Ver meu relatório" : "Acessar o Sonar";
@@ -136,7 +141,7 @@ function buildText(
   const middle = hasReport
     ? `O ciclo de avaliação 360 "${cycleName}" da ${companyName} foi encerrado — e o seu relatório já está disponível no Sonar.
 
-Acesse seu dashboard para ver as notas por seção, o contraste com a sua autoavaliação e os comentários dos seus avaliadores — tudo agregado de forma anônima. Você também pode baixar o relatório em PDF.`
+Acesse seu dashboard para ver as suas notas por seção — sempre agregadas de forma anônima. Você também pode baixar o relatório em PDF.`
     : `O ciclo de avaliação 360 "${cycleName}" da ${companyName} foi encerrado.
 
 Desta vez não foi possível gerar o seu relatório: o número de avaliadores que responderam ficou abaixo do mínimo que o Sonar exige para preservar o anonimato de quem avalia. Essa é uma proteção deliberada — preferimos não entregar resultados a arriscar identificar respondentes. Fale com quem organizou o ciclo para que a próxima rodada conte com mais avaliadores.`;

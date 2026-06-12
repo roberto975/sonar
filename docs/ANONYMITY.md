@@ -283,7 +283,7 @@ Auditor pode confirmar a ausência de RLS em `sessions` (e nas duas adapter-requ
 
 Rotas pré-autenticação (`/login`, `/onboarding?token=...`) e rotas de auditoria pública (`/audit/schema-hash`) não têm contexto de tenant. Elas usam um cliente separado `dbPublic` exportado de `src/db/index.ts`, documentado por comentário-âncora deixando explícito que **não tem acesso direto a tabelas com RLS habilitada** — pelo mecanismo fail-closed acima, qualquer `SELECT` direto retorna vazio.
 
-Quando uma dessas rotas precisa de fato ler dado em tabela RLS-protegida — o caso óbvio é o login, que precisa achar o usuário pelo email *antes* de saber a qual empresa ele pertence — o acesso passa por uma função `SECURITY DEFINER` específica e estreita. `dbPublic` por si só nunca lê dado tenant-scoped; toda exceção é nomeada, restrita em campos retornados, e auditável. A próxima subseção documenta a única exceção desse tipo prevista em V1.
+Quando uma dessas rotas precisa de fato ler dado em tabela RLS-protegida — o caso óbvio é o login, que precisa achar o usuário pelo email *antes* de saber a qual empresa ele pertence — o acesso passa por uma função `SECURITY DEFINER` específica e estreita. `dbPublic` por si só nunca lê dado tenant-scoped; toda exceção é nomeada, restrita em campos retornados, e auditável. As subseções seguintes documentam as cinco exceções desse tipo existentes em V1, todas no ciclo de autenticação/onboarding.
 
 **Login: bypass controlado via `SECURITY DEFINER`**
 
@@ -299,7 +299,7 @@ A saída é a função `find_user_for_login(p_email text)`, criada em migration 
 
 A função sempre retorna **exatamente uma linha**, mesmo quando o email não existe — propriedade necessária pra estratégia de timing-side-channel descrita na próxima subseção.
 
-Reforço: essa é a **primeira de quatro** portas de bypass de RLS previstas em V1, todas estritamente no núcleo de autenticação. A segunda (`find_session_user`) cobre a hidratação de sessão; a terceira (`consume_onboarding_token`, M0010, corrigida na M0012) consome o token e ativa a conta; a quarta (`create_onboarding_token`, M0012) emite o token — todas descritas abaixo. Toda outra rota autenticada passa por `withTenant`. As quatro estão documentadas e justificadas aqui; uma **quinta** `SECURITY DEFINER` aparecer no código exige discussão arquitetural explícita **antes** do commit (CLAUDE.md §7) — não pode ser commit casual. Cada porta dessas ignora RLS; quanto menos portas, mais o sistema é auditável.
+Reforço: essa é a **primeira de cinco** portas de bypass de RLS existentes em V1, todas estritamente no núcleo de autenticação. A segunda (`find_session_user`) cobre a hidratação de sessão; a terceira (`consume_onboarding_token`, M0010, corrigida na M0012) consome o token e ativa a conta; a quarta (`create_onboarding_token`, M0012) emite o token; a quinta (`peek_onboarding_token`, M0036, aprovada em revisão arquitetural 2026-06-12) valida o link **sem consumir**, antes do formulário — todas descritas abaixo. Toda outra rota autenticada passa por `withTenant`. As cinco estão documentadas e justificadas aqui; uma **sexta** `SECURITY DEFINER` aparecer no código exige discussão arquitetural explícita **antes** do commit (CLAUDE.md §7) — não pode ser commit casual. Cada porta dessas ignora RLS; quanto menos portas, mais o sistema é auditável.
 
 **Hidratação de sessão: segunda porta `SECURITY DEFINER`**
 
@@ -358,6 +358,18 @@ Consequências pra esta seção:
 *Reenvio supera o link antigo.* Ao reemitir (botão "Reenviar onboarding"), tokens anteriores ainda válidos e não consumidos do mesmo user recebem `consumed_at = NOW()` — aqui `consumed_at` significa "invalidado em", não "o user consumiu". As linhas anteriores ficam como trilha de auditoria das tentativas de reenvio. No máximo um link vivo por vez evita o user se confundir com dois links.
 
 *Modos de falha simétricos ao consume.* Uma linha sempre, `success=false` + `error_reason`: `invalid_ttl` (TTL ≤ 0, barrado antes do `INSERT` pra não estourar o CHECK `expires_after_created` feio), `user_not_found`, `already_onboarded` (não reemite pra quem já tem senha real), `user_inactive` (não manda link pra desativado). TTL default 72h, configurável por chamada.
+
+**Validação prévia do link: quinta porta `SECURITY DEFINER`**
+
+`peek_onboarding_token(p_token_raw)`, criada na M0036 (revisão arquitetural 2026-06-12, regra CLAUDE.md §7). É a checagem **read-only** que a página `/onboarding` faz antes de renderizar o formulário de senha.
+
+*Por que existe.* Achado de smoke test (2026-06-12): a página renderizava o formulário às cegas — um link consumido, expirado ou inexistente mostrava os campos de senha e só falhava depois que o usuário digitava e submetia. A correção exige perguntar "este link ainda é usável?" **antes** de renderizar. Pré-autenticação, essa pergunta é irrespondível sem porta: `onboarding_tokens` é RLS-forced sem policy de leitura pré-auth, e a empresa é desconhecida até o token resolver — o mesmo argumento estrutural das portas de consume/create.
+
+*Por que não reutilizar o `consume`.* Validar **sem consumir** é obrigatório: scanners de e-mail (Outlook Safe Links e afins) fazem GET preventivo em links — consumir no render queimaria todo convite antes do clique do usuário. Daí uma porta separada e estritamente read-only: `STABLE`, `LANGUAGE sql`, um único `EXISTS` — sem escrita, sem control flow, auditável de relance.
+
+*Boolean-only é o contrato anti-enumeração.* A função retorna um único boolean. Sem motivo, sem dado de usuário, sem metadado de token: quem sonda não distingue "nunca existiu" de "já usado" de "expirado" de "usuário desativado". É mais restrito que o `error_reason` do consume (que ao menos é visível pra aplicação como auditoria). O predicado de elegibilidade espelha exatamente o CASE de validação do consume — token existe, não consumido, não expirado (mesma fronteira `expires_at >= NOW()` do claim), usuário ativo e não-onboardado. Se os guards do consume mudarem, o peek muda na mesma migration.
+
+*UX-only, fail-open.* O peek decide só qual painel renderizar (formulário vs "este link não é mais válido"). O `consume_onboarding_token` no submit permanece a autoridade única — `peek=true` nunca é decisão de segurança (o token pode expirar entre o render e o submit). Se a chamada falhar (hiccup de banco), a página **renderiza o formulário** — degrada pro comportamento pré-M0036 em vez de assustar um usuário com link saudável. A página nunca loga o token bruto (invariante do TODO.md).
 
 **Timing-side-channel em login**
 

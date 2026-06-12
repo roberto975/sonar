@@ -17,13 +17,16 @@
  *      onboarding_tokens, only the rejection behavior is checked (no
  *      role has INSERT policy; seeding-and-asserting lands with the
  *      create primitive — see NOTE below). The block also exercises
- *      the three SECURITY DEFINER auth functions —
+ *      the SECURITY DEFINER auth functions —
  *      `find_user_for_login` (M0007) for the existing/nonexistent
  *      cases with shape equivalence, `find_session_user` (M0009) for
  *      the existing/nonexistent cases plus a structural assertion
  *      that the function does not leak `password_hash`, and
  *      `consume_onboarding_token` (M0010) for the invalid-token case
  *      (the only consume path with no fixture dependency). The
+ *      fixture-bearing create/consume tests (M0012, T1/T3-T8) and
+ *      the `peek_onboarding_token` tests (M0036, P1-P6) share one
+ *      fixture sub-block inside the same transaction. The
  *      transaction ends with ROLLBACK so sonar-dev stays untouched.
  *   5. Post-migration role state — confirms that DATABASE_URL connects
  *      as a role without BYPASSRLS, and that the GRANTs from
@@ -326,17 +329,18 @@ try {
       for (const f of functions.rows) {
         if (f.prosecdef !== false) {
           throw new Error(
-            `M0014: function '${f.proname}' has prosecdef=${f.prosecdef} (expected false / SECURITY INVOKER — see CLAUDE.md §7 "4 doors" invariant)`,
+            `M0014: function '${f.proname}' has prosecdef=${f.prosecdef} (expected false / SECURITY INVOKER — see CLAUDE.md §7 "5 doors" invariant)`,
           );
         }
       }
 
-      // ---------- The "4 doors" invariant (CLAUDE.md §7) ----------
-      //   The codebase MUST have exactly four SECURITY DEFINER functions:
+      // ---------- The "5 doors" invariant (CLAUDE.md §7) ----------
+      //   The codebase MUST have exactly five SECURITY DEFINER functions:
       //   find_user_for_login (M0007), find_session_user (M0009),
       //   consume_onboarding_token (M0010), create_onboarding_token
-      //   (M0012). A 5th appearing without architectural review is a
-      //   commit-time bug; this assertion catches it.
+      //   (M0012), peek_onboarding_token (M0036 — architectural review
+      //   2026-06-12). A 6th appearing without architectural review is
+      //   a commit-time bug; this assertion catches it.
       const definers = await client.query(
         `SELECT proname FROM pg_proc p
             JOIN pg_namespace n ON n.oid = p.pronamespace
@@ -348,6 +352,7 @@ try {
         "create_onboarding_token",
         "find_session_user",
         "find_user_for_login",
+        "peek_onboarding_token",
       ];
       const actualDefiners = definers.rows.map((r) => r.proname);
       if (
@@ -355,7 +360,7 @@ try {
         !EXPECTED_DEFINERS.every((d) => actualDefiners.includes(d))
       ) {
         throw new Error(
-          `CLAUDE.md §7 "4 doors" invariant broken: SECURITY DEFINER set is ${JSON.stringify(actualDefiners)}, expected ${JSON.stringify(EXPECTED_DEFINERS)}`,
+          `CLAUDE.md §7 "5 doors" invariant broken: SECURITY DEFINER set is ${JSON.stringify(actualDefiners)}, expected ${JSON.stringify(EXPECTED_DEFINERS)}`,
         );
       }
 
@@ -447,7 +452,7 @@ try {
           }
         }
         console.log(
-          `M0014/M0024 structural OK: 2 new tables, 4 new columns, ${expectedConstraints.length} new constraints, ${expectedIndexes.length} indexes, ${expectedTriggers.length} triggers, 3 SECURITY INVOKER functions, 6 policies, RLS forced; "4 doors" invariant intact; backfill = ${backfill.rows.length} companies × 5 system categories (self/subordinate/peer/leader/manager) at [0, 10, 20, 30, 40]`,
+          `M0014/M0024 structural OK: 2 new tables, 4 new columns, ${expectedConstraints.length} new constraints, ${expectedIndexes.length} indexes, ${expectedTriggers.length} triggers, 3 SECURITY INVOKER functions, 6 policies, RLS forced; "5 doors" invariant intact; backfill = ${backfill.rows.length} companies × 5 system categories (self/subordinate/peer/leader/manager) at [0, 10, 20, 30, 40]`,
         );
       } finally {
         await client.query("ROLLBACK");
@@ -460,7 +465,7 @@ try {
   // 3e. M0015 structural — cycles + 5 snapshot tables, 6 functions
   //     (all SECURITY INVOKER), 9 triggers (including numeric-prefix
   //     ordering on cycles BEFORE UPDATE), 18 policies, RLS forced,
-  //     "4 doors" invariant still 4.
+  //     "5 doors" invariant still 4.
   {
     const client = await pool.connect();
     try {
@@ -541,15 +546,15 @@ try {
         }
       }
 
-      // ---------- "4 doors" invariant still intact ----------
+      // ---------- "5 doors" invariant still intact ----------
       const definers = await client.query(
         `SELECT proname FROM pg_proc p
             JOIN pg_namespace n ON n.oid = p.pronamespace
            WHERE n.nspname = 'public' AND p.prosecdef = true`,
       );
-      if (definers.rows.length !== 4) {
+      if (definers.rows.length !== 5) {
         throw new Error(
-          `CLAUDE.md §7 "4 doors" invariant broken: ${definers.rows.length} SECURITY DEFINER functions (expected 4)`,
+          `CLAUDE.md §7 "5 doors" invariant broken: ${definers.rows.length} SECURITY DEFINER functions (expected 5)`,
         );
       }
 
@@ -618,7 +623,7 @@ try {
       }
 
       console.log(
-        `M0015 structural OK: 5 cycle/snapshot tables (post-M0019), ${cycleChecks.length} cycle CHECKs, ${newFunctions.length} SECURITY INVOKER functions, ${expectedTriggers.length} triggers, RLS forced on all 5, 15 policies; "4 doors" invariant intact`,
+        `M0015 structural OK: 5 cycle/snapshot tables (post-M0019), ${cycleChecks.length} cycle CHECKs, ${newFunctions.length} SECURITY INVOKER functions, ${expectedTriggers.length} triggers, RLS forced on all 5, 15 policies; "5 doors" invariant intact`,
       );
     } finally {
       client.release();
@@ -628,7 +633,7 @@ try {
   // 3f. M0016 structural — cycle_assignments table + has_self_assessment
   //     column on cycles, 5 INVOKER functions, 5 triggers (4 numeric
   //     BEFORE UPDATE/INSERT + 1 BEFORE DELETE), 3 policies, RLS forced,
-  //     "4 doors" invariant still 4.
+  //     "5 doors" invariant still 4.
   {
     const client = await pool.connect();
     try {
@@ -686,15 +691,15 @@ try {
         }
       }
 
-      // ---------- "4 doors" invariant still intact ----------
+      // ---------- "5 doors" invariant still intact ----------
       const def = await client.query(
         `SELECT count(*)::int AS n FROM pg_proc p
             JOIN pg_namespace n ON n.oid = p.pronamespace
            WHERE n.nspname='public' AND p.prosecdef=true`,
       );
-      if (def.rows[0].n !== 4) {
+      if (def.rows[0].n !== 5) {
         throw new Error(
-          `M0016: SECURITY DEFINER count=${def.rows[0].n} (expected 4 — CLAUDE.md §7 invariant)`,
+          `M0016: SECURITY DEFINER count=${def.rows[0].n} (expected 5 — CLAUDE.md §7 invariant)`,
         );
       }
 
@@ -742,7 +747,7 @@ try {
       }
 
       console.log(
-        `M0016 structural OK: cycle_assignments table + has_self_assessment col, ${m16Functions.length} SECURITY INVOKER functions, ${m16Triggers.length} triggers, RLS forced, 3 policies; "4 doors" invariant intact`,
+        `M0016 structural OK: cycle_assignments table + has_self_assessment col, ${m16Functions.length} SECURITY INVOKER functions, ${m16Triggers.length} triggers, RLS forced, 3 policies; "5 doors" invariant intact`,
       );
     } finally {
       client.release();
@@ -794,9 +799,9 @@ try {
             JOIN pg_namespace n ON n.oid = p.pronamespace
            WHERE n.nspname='public' AND p.prosecdef=true`,
       );
-      if (def.rows[0].n !== 4) {
+      if (def.rows[0].n !== 5) {
         throw new Error(
-          `M0017: SECURITY DEFINER count=${def.rows[0].n} (expected 4 — CLAUDE.md §7)`,
+          `M0017: SECURITY DEFINER count=${def.rows[0].n} (expected 5 — CLAUDE.md §7)`,
         );
       }
 
@@ -864,7 +869,7 @@ try {
       }
 
       console.log(
-        `M0017 structural OK: 2 new tables, 1 INVOKER function, 2 triggers, RLS forced, 3+3 policies (pending +M0030 admin INSERT); M0023 retired the SQL cascade/shuffle (now TS + worker); "4 doors" invariant intact`,
+        `M0017 structural OK: 2 new tables, 1 INVOKER function, 2 triggers, RLS forced, 3+3 policies (pending +M0030 admin INSERT); M0023 retired the SQL cascade/shuffle (now TS + worker); "5 doors" invariant intact`,
       );
     } finally {
       client.release();
@@ -916,14 +921,14 @@ try {
             JOIN pg_namespace n ON n.oid = p.pronamespace
            WHERE n.nspname='public' AND p.prosecdef=true`,
       );
-      if (def.rows[0].n !== 4) {
+      if (def.rows[0].n !== 5) {
         throw new Error(
-          `M0018: SECURITY DEFINER count=${def.rows[0].n} (expected 4 — CLAUDE.md §7)`,
+          `M0018: SECURITY DEFINER count=${def.rows[0].n} (expected 5 — CLAUDE.md §7)`,
         );
       }
 
       console.log(
-        `M0018 structural OK: questions.display_order DEFAULT 100 NOT NULL, questions_text_max_length CHECK, section_id+display_order index present; "4 doors" invariant intact`,
+        `M0018 structural OK: questions.display_order DEFAULT 100 NOT NULL, questions_text_max_length CHECK, section_id+display_order index present; "5 doors" invariant intact`,
       );
     } finally {
       client.release();
@@ -1021,20 +1026,20 @@ try {
       for (const f of functions.rows) {
         if (f.prosecdef !== false) {
           throw new Error(
-            `M0025: function '${f.proname}' prosecdef=${f.prosecdef} (expected false / SECURITY INVOKER — CLAUDE.md §7 "4 doors")`,
+            `M0025: function '${f.proname}' prosecdef=${f.prosecdef} (expected false / SECURITY INVOKER — CLAUDE.md §7 "5 doors")`,
           );
         }
       }
 
-      // ---------- "4 doors" invariant still intact ----------
+      // ---------- "5 doors" invariant still intact ----------
       const def = await client.query(
         `SELECT count(*)::int AS n FROM pg_proc p
             JOIN pg_namespace n ON n.oid = p.pronamespace
            WHERE n.nspname='public' AND p.prosecdef=true`,
       );
-      if (def.rows[0].n !== 4) {
+      if (def.rows[0].n !== 5) {
         throw new Error(
-          `M0025: SECURITY DEFINER count=${def.rows[0].n} (expected 4 — CLAUDE.md §7)`,
+          `M0025: SECURITY DEFINER count=${def.rows[0].n} (expected 5 — CLAUDE.md §7)`,
         );
       }
 
@@ -1196,7 +1201,7 @@ try {
         }
 
         console.log(
-          `M0025 structural OK: scales catalog, ${expectedConstraints.length} constraints (incl. function-based scales_labels_valid), ${expectedTriggers.length} triggers, ${expectedFunctions.length} SECURITY INVOKER functions, RLS forced, 2 policies (no member by design); "4 doors" invariant intact; backfill = ${backfill.rows.length} companies × 3 system scales (5 labels each); CHECK + system locks behaviorally rejected`,
+          `M0025 structural OK: scales catalog, ${expectedConstraints.length} constraints (incl. function-based scales_labels_valid), ${expectedTriggers.length} triggers, ${expectedFunctions.length} SECURITY INVOKER functions, RLS forced, 2 policies (no member by design); "5 doors" invariant intact; backfill = ${backfill.rows.length} companies × 3 system scales (5 labels each); CHECK + system locks behaviorally rejected`,
         );
       } finally {
         await client.query("ROLLBACK");
@@ -1282,15 +1287,15 @@ try {
         throw new Error("M0026: trigger trg_cycles_02b_freeze_scale missing");
       }
 
-      // ---------- "4 doors" invariant still intact ----------
+      // ---------- "5 doors" invariant still intact ----------
       const def = await client.query(
         `SELECT count(*)::int AS n FROM pg_proc p
             JOIN pg_namespace n ON n.oid=p.pronamespace
            WHERE n.nspname='public' AND p.prosecdef=true`,
       );
-      if (def.rows[0].n !== 4) {
+      if (def.rows[0].n !== 5) {
         throw new Error(
-          `M0026: SECURITY DEFINER count=${def.rows[0].n} (expected 4 — CLAUDE.md §7)`,
+          `M0026: SECURITY DEFINER count=${def.rows[0].n} (expected 5 — CLAUDE.md §7)`,
         );
       }
 
@@ -1368,11 +1373,11 @@ try {
           }
 
           console.log(
-            'M0026 structural OK: cycles.scale_id + frozen scale_name/scale_labels, FK + CHECK cycles_scale_frozen_when_active, freeze trigger (INVOKER); "4 doors" intact; behavioral: draft→active froze Concordância (5 labels), activation without a scale rejected',
+            'M0026 structural OK: cycles.scale_id + frozen scale_name/scale_labels, FK + CHECK cycles_scale_frozen_when_active, freeze trigger (INVOKER); "5 doors" intact; behavioral: draft→active froze Concordância (5 labels), activation without a scale rejected',
           );
         } else {
           console.log(
-            'M0026 structural OK: columns + FK + CHECK + freeze trigger present; "4 doors" intact (behavioral skipped — no company fixture)',
+            'M0026 structural OK: columns + FK + CHECK + freeze trigger present; "5 doors" intact (behavioral skipped — no company fixture)',
           );
         }
       } finally {
@@ -2404,6 +2409,86 @@ try {
       if (!row8b || row8b.consumed_at !== null) {
         throw new Error("T8 second token should be live (consumed_at null)");
       }
+
+      // ── M0036 — peek_onboarding_token (P1–P6) ─────────────────
+      //
+      // Reuses the M0012 fixtures above (the peek door reads the same
+      // onboarding_tokens rows the create/consume tests minted).
+      // Boolean-only contract: every assertion is on a bare
+      // true/false — there is nothing else the function may return,
+      // which is itself the anti-enumeration property under test.
+      const peek = async (raw) =>
+        (await client.query("SELECT peek_onboarding_token($1) AS ok", [raw]))
+          .rows[0].ok;
+
+      // P1 — nonexistent raw token → false.
+      if ((await peek(randomBytes(32).toString("hex"))) !== false) {
+        throw new Error("P1: peek(nonexistent) returned true, expected false");
+      }
+
+      // P2 — live token (raw8b, minted in T8, never consumed) → true.
+      if ((await peek(raw8b)) !== true) {
+        throw new Error("P2: peek(live token) returned false, expected true");
+      }
+
+      // P3 — consumed token (raw6, consumed in T3) → false.
+      if ((await peek(raw6)) !== false) {
+        throw new Error("P3: peek(consumed) returned true, expected false");
+      }
+
+      // P4 — resend-invalidated token (raw8a, superseded in T8) → false.
+      if ((await peek(raw8a)) !== false) {
+        throw new Error("P4: peek(invalidated) returned true, expected false");
+      }
+
+      // P5 — user deactivated AFTER the token was minted (ONB4/raw7,
+      // live from T7): peek flips to false, and back to true on
+      // reactivation — proves the predicate reads USER state, not just
+      // token state. The UPDATEs run as sonar_app under the
+      // super_admin session var (users_super_admin_all, M0001);
+      // RETURNING asserts the policy actually admitted the row instead
+      // of silently filtering it.
+      const p5off = await client.query(
+        "UPDATE users SET is_active = false WHERE id = $1 RETURNING id",
+        [ONB4],
+      );
+      if (p5off.rows.length !== 1) {
+        throw new Error("P5: fixture UPDATE (deactivate ONB4) hit 0 rows");
+      }
+      if ((await peek(raw7)) !== false) {
+        throw new Error(
+          "P5: peek(user inactive) returned true, expected false",
+        );
+      }
+      const p5on = await client.query(
+        "UPDATE users SET is_active = true WHERE id = $1 RETURNING id",
+        [ONB4],
+      );
+      if (p5on.rows.length !== 1) {
+        throw new Error("P5: fixture UPDATE (reactivate ONB4) hit 0 rows");
+      }
+      if ((await peek(raw7)) !== true) {
+        throw new Error(
+          "P5: peek(user reactivated) returned false, expected true",
+        );
+      }
+
+      // P6 — user already onboarded (flip onboarding_completed on
+      // ONB4) → false. Restored afterwards so the fixture ends in its
+      // T7 state.
+      await client.query(
+        "UPDATE users SET onboarding_completed = true WHERE id = $1",
+        [ONB4],
+      );
+      if ((await peek(raw7)) !== false) {
+        throw new Error(
+          "P6: peek(already onboarded) returned true, expected false",
+        );
+      }
+      await client.query(
+        "UPDATE users SET onboarding_completed = false WHERE id = $1",
+        [ONB4],
+      );
 
       // 4z. M0014 behavioral — AFTER INSERT trigger seeds new companies
       //     (proven by the fixture A/B inserted in 4b), BEFORE DELETE
@@ -4049,6 +4134,12 @@ try {
       console.log("  - T7 create success: 1 row, hash=sha256(raw), consumed_at null, expiry now+72h ±1min");
       console.log("  - T8 resend invalidates prior token, keeps it as audit trail (2 rows)");
       console.log("  - T2 expired: documentation-only by design (sonar_app cannot mint an expired token)");
+      console.log("");
+      console.log("M0036 peek_onboarding_token (pre-render link validation) OK:");
+      console.log("  - P1 nonexistent → false · P2 live → true · P3 consumed → false · P4 resend-invalidated → false");
+      console.log("  - P5 user deactivated → false, reactivated → true (predicate reads user state)");
+      console.log("  - P6 already onboarded → false (restored)");
+      console.log("  - boolean-only shape — no reason leaked (anti-enumeration contract)");
     } finally {
       client.release();
     }
