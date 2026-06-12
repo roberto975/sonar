@@ -74,14 +74,17 @@ import {
  * login screens unmount it; dashboards don't ripple.
  *
  * `clickTarget` (landing addition): the click-to-pulse listener
- * normally lives on the container, which only works when the canvas
- * wraps the content that gets clicked (the auth layout). The landing
- * renders the canvas as a `position: fixed` backdrop BEHIND the page
- * — clicks land on content in a different subtree and would never
- * reach the container — so `clickTarget="document"` attaches the
- * same listener (same interactive-element guard) to the document and
- * maps coordinates through the container's rect (= the viewport for
- * a fixed inset-0 host).
+ * normally lives on the container, which only works when clicked
+ * content sits INSIDE the container subtree (the auth layout's
+ * overlay is pointer-events-none, so clicks reach the container
+ * itself). The landing renders the canvas as a page-spanning
+ * backdrop BEHIND a sibling content layer — clicks target content in
+ * a different subtree and would never reach the container — so
+ * `clickTarget="document"` attaches the same listener (same
+ * interactive-element guard) to the document. Coordinates still map
+ * through the container's rect, which for a page-spanning host
+ * yields page-space x/y at any scroll position (rect.top goes
+ * negative as you scroll, exactly offsetting clientY).
  */
 
 type PulseVariant = "default" | "success" | "danger";
@@ -194,7 +197,16 @@ export function SonarCanvas({
       "(prefers-reduced-motion: reduce)",
     ).matches;
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    // Backing-store budget. The auth split-screen host is viewport-
+    // sized and never comes close; the landing host spans the WHOLE
+    // document (1920×6000+ is normal), where a flat dpr of 2 means a
+    // ~190MB bitmap — past iOS Safari's canvas area limit, which
+    // fails as a silently blank canvas. When the host is that large,
+    // trade pixel density for fitting the budget: thin stroked rings
+    // are visually indistinguishable at the reduced dpr. Floor 0.75
+    // keeps absurdly tall pages legible rather than strictly capped.
+    const MAX_BITMAP_PIXELS = 24_000_000;
+    let dpr = Math.min(window.devicePixelRatio || 1, 2);
     let W = 0;
     let H = 0;
     let pulseIdCounter = 0;
@@ -219,6 +231,12 @@ export function SonarCanvas({
     function resize() {
       W = container!.clientWidth;
       H = container!.clientHeight;
+      const raw = Math.min(window.devicePixelRatio || 1, 2);
+      const area = W * H;
+      dpr =
+        area * raw * raw > MAX_BITMAP_PIXELS
+          ? Math.max(0.75, Math.sqrt(MAX_BITMAP_PIXELS / area))
+          : raw;
       canvas!.width = W * dpr;
       canvas!.height = H * dpr;
       canvas!.style.width = W + "px";

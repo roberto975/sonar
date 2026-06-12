@@ -4,10 +4,10 @@ import { AnchorLink } from "./AnchorLink";
  * Landing hero: the big Sonar identity — animated concentric-ring
  * mark (the TopbarBrand SVG scaled up via .logo-mark-hero) + the
  * wordmark at --wordmark-landing-fs. The pulse canvas behind it is
- * NOT here: it is the page-wide fixed backdrop mounted by
+ * NOT here: it is the document-spanning backdrop mounted by
  * src/app/page.tsx (Roberto, 2026-06-12 — the animation belongs to
- * the whole page, not just the first fold), so this section stays
- * transparent and the pulses show through.
+ * the whole page, in page space, not just the first fold), so this
+ * section stays transparent and the pulses show through.
  *
  * Tagline split per Roberto's spec: "Avaliação 360." on one line,
  * "Anonimato auditável." below it — the second line carries the

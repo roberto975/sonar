@@ -45,20 +45,22 @@ export default async function RootPage() {
 
   return (
     <SonarProvider>
-      <div className="flex min-h-screen flex-col">
+      {/* Relative host = the WHOLE document. SonarCanvas's own
+          container is absolute inset-0, so the pulse field spans the
+          full page height (Roberto, 2026-06-12 — not a fixed viewport
+          layer: pulses live in page space and scroll with the
+          content, like the design-system showcase). Ambient pulses
+          spawn across the entire height; clickTarget="document" keeps
+          click-to-pulse working from the sibling content layer, with
+          coordinates mapped into page space via the container rect.
+          The canvas resize logic budgets the bitmap so a 6000px-tall
+          host stays within mobile canvas limits. */}
+      <div className="relative flex min-h-screen flex-col">
         <noscript>
           <style>{`.landing-reveal{opacity:1;transform:none}`}</style>
         </noscript>
 
-        {/* Pulse field behind the WHOLE page (Roberto, 2026-06-12):
-            fixed viewport-sized backdrop, so ambient pulses ripple
-            wherever the visitor is in the scroll. clickTarget=
-            "document" keeps click-to-pulse alive even though content
-            sits in a different subtree; pointer-events-none so the
-            layer itself never swallows interaction. */}
-        <div className="pointer-events-none fixed inset-0 z-0" aria-hidden="true">
-          <SonarCanvas clickTarget="document" />
-        </div>
+        <SonarCanvas clickTarget="document" />
 
         <div className="relative z-10 flex min-h-screen flex-col">
           <LandingNav theme={theme} />
