@@ -22,6 +22,19 @@ function todayYMD(): string {
   return `${y}-${m}-${day}`;
 }
 
+/** The evaluated period is retrospective by definition (you reflect on
+ *  work that already happened — PRODUCT.md §3.10), so its pickers cap at
+ *  YESTERDAY (smoke-test finding 2026-06-12), mirroring how the response
+ *  window caps at today-or-later in the opposite direction. */
+function yesterdayYMD(): string {
+  const d = new Date();
+  d.setDate(d.getDate() - 1);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
 /**
  * Tela 1 — nome, descrição, datas e toggles. Submits to
  * `updateCycleStep1`; on success the shell navigates to Tela 2.
@@ -127,6 +140,7 @@ export function Step1Basics({
             name="evaluationPeriodStart"
             required
             defaultValue={toDateInput(cycle.evaluationPeriodStart)}
+            max={yesterdayYMD()}
             ariaLabel="Início do período avaliado"
           />
         </Field>
@@ -135,6 +149,7 @@ export function Step1Basics({
             name="evaluationPeriodEnd"
             required
             defaultValue={toDateInput(cycle.evaluationPeriodEnd)}
+            max={yesterdayYMD()}
             ariaLabel="Fim do período avaliado"
           />
         </Field>

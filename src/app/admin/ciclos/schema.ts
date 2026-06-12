@@ -88,6 +88,28 @@ export const Step1Schema = z
         message: "O fim do período avaliado deve ser após o início.",
       });
     }
+    // The evaluated period is retrospective by definition — you reflect on
+    // work that already happened (PRODUCT.md §3.10; smoke-test finding
+    // 2026-06-12). The UI caps the pickers at yesterday; this is the
+    // server-side mirror. dateField parses the form's YYYY-MM-DD as UTC
+    // midnight, so "today" is built the same way from the server's local
+    // date — the end is valid only if strictly before it. Also surfaces on
+    // Tela 1 what the DB CHECK chain would only reject at activation
+    // (window opens at now() and must be ≥ the evaluated end).
+    {
+      const now = new Date();
+      const todayUtcMidnight = new Date(
+        Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()),
+      );
+      if (v.evaluationPeriodEnd >= todayUtcMidnight) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["evaluationPeriodEnd"],
+          message:
+            "O período avaliado precisa já ter terminado — escolha datas anteriores a hoje.",
+        });
+      }
+    }
     if (v.responseWindowStart >= v.responseWindowEnd) {
       ctx.addIssue({
         code: "custom",
