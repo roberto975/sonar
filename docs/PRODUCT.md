@@ -256,8 +256,8 @@ Botão "Próximo".
 
 ## 3. Regras de negócio críticas
 
-### 3.1 Cadastro lazy
-Usuários cadastrados pelo admin **não recebem e-mail imediatamente**. Só recebem o primeiro e-mail quando incluídos em algum ciclo (como respondentes ou como avaliados). Isso evita ruído e mantém o cadastro como ato administrativo silencioso.
+### 3.1 Cadastro e primeiro contato
+**(Reescrito 2026-06-12 — o "cadastro lazy" original foi suplantado pelo M0012-app.)** Cadastrar um colaborador **envia imediatamente o e-mail de onboarding** (link de definição de senha, token single-use com TTL de 72h). Razão da mudança: a conta só fica utilizável após o onboarding, e adiar o convite só empurrava a fricção pro momento do primeiro ciclo; o envio é não-fatal (falha de e-mail não desfaz o cadastro — o admin reenvia pelo botão "Reenviar onboarding"). O e-mail de **ciclo** continua sendo disparado apenas quando o usuário é incluído num ciclo ativado (§3.10).
 
 ### 3.2 E-mail unificado pra onboarding e login
 O e-mail de notificação de ciclo tem **conteúdo idêntico** pra novos e já cadastrados. O link contém um token que o servidor inspeciona pra decidir o redirecionamento (`/onboarding` ou `/login`). Razão: ver `ANONYMITY.md` §5 — evita vazamento de metadata via observação de padrões de e-mail.
@@ -349,14 +349,14 @@ UI no admin mostra ambos os períodos explícitos: "Você está criando ciclo Q1
 **Ativação é explícita, pelo wizard ("Iniciar ciclo")**: o ciclo vira `active` na hora — expande os assignments, congela snapshot + escala, abre a janela em `now()` e dispara o e-mail inicial. O cron **não auto-ativa drafts** (decisão 2026-06-09, M0029): como um `draft` é sempre wizard-incompleto, auto-ativá-lo ou quebrava o cron (viola `cycles_draft_state_empty_when_active`) ou criava um ciclo `active` sem assignments. A auto-ativação pelo cron existia para janelas de resposta com **início em data futura** (o cron ativava o ciclo quando a data chegava); quando o início passou a ser **travado em "hoje"** na ativação, essa capacidade saiu e a auto-ativação ficou órfã — removida na M0029.
 
 **Cron diário (1×/dia, 03:00 UTC) só fecha:**
-- Ciclos `active` com `response_window_end ≤ NOW()` → vira `closed` (dispara e-mail final); o shuffle de fechamento drena o buffer logo após, na mesma transação.
+- Ciclos `active` com `response_window_end ≤ NOW()` → vira `closed`; o shuffle de fechamento drena o buffer logo após, na mesma transação, e o e-mail de resultados sai pros avaliados em seguida (fora da transação).
 - O admin não precisa clicar "fechar".
 
-**Pipeline de e-mail pros respondentes** (cron usa Resend, ver `M0012-app`):
-- **E-mail inicial**: quando ciclo vira `active`. "A empresa X criou uma avaliação. Você tem N pesquisas pra responder até DD/MM."
-- **Lembretes a cada 3 dias**: só pra members com pesquisa(s) ainda pendente(s). "Você ainda tem N pesquisas pendentes."
-- **E-mail final**: 24h antes do `response_window_end`. "A pesquisa fecha amanhã. Você ainda tem N pesquisas pendentes."
-- **E-mail "ciclo fechado"**: quando ciclo vira `closed`. "Os resultados da pesquisa Q1 2026 estão disponíveis no seu dashboard."
+**Pipeline de e-mail** (Resend; estado real confirmado na auditoria de 2026-06-11/12):
+- **Convite do ciclo** (pros avaliadores): quando o ciclo vira `active`. Um e-mail por avaliador distinto, conteúdo idêntico pra novos e existentes.
+- **Lembretes a cada 3 dias** (pros avaliadores com pendência): throttle por ciclo via `last_reminded_at` (M0027).
+- **Resultados do ciclo** (pros AVALIADOS): quando o ciclo vira `closed` (M0035, 2026-06-12). Duas variantes, decididas pelo quórum de anonimato do §3.4 (≥2 respondentes não-self, a mesma fonte do relatório): "seus resultados estão disponíveis" ou, sem quórum, a versão honesta — ciclo encerrado **sem** relatório, por proteção deliberada do anonimato. Idempotente entre encerramento manual (envia na hora) e cron (retry/backstop) via `cycles.results_notified_at`. O e-mail nunca diz quem nem quantos responderam.
+- ~~**E-mail final 24h antes do fim**~~ — **cortado do V1** (decisão 2026-06-12): os lembretes de 3 dias cobrem a cadência; um aviso de véspera entra em V1.1 se o uso real mostrar necessidade.
 
 E-mails **não contêm link de login direto** (token-in-link só pro fluxo de onboarding, M0012). O botão CTA leva pra `/login` → member loga normal → dashboard.
 
