@@ -1,42 +1,65 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
 import { auth } from "@/auth";
+import { getThemeCookie } from "@/lib/theme/cookie";
+
+import { Contact } from "./landing/Contact";
+import { LandingFooter } from "./landing/Footer";
+import { ForCompanies } from "./landing/ForCompanies";
+import { Hero } from "./landing/Hero";
+import { HowItWorks } from "./landing/HowItWorks";
+import { LandingNav } from "./landing/LandingNav";
+import { Pricing } from "./landing/Pricing";
+import { Reports } from "./landing/Reports";
 
 /**
- * Root route is a server-side router, not a rendered page.
- *   - No session                 → /login
- *   - member                     → /dashboard
- *   - admin | super_admin        → /admin
+ * Root route — the public landing page (Sprint 4).
  *
- * Role-aware so admins reaching / directly land on their home
- * namespace with no extra hop — same role-routing the proxy
- * enforces (src/proxy.ts rule 3). Here `auth()` runs on a real
- * request so the session/role is reliably available (unlike inside
- * loginAction — see the proxy comment).
+ * Authenticated users still get the role-aware bounce this route
+ * always did (member → /dashboard, admin/super_admin → /admin):
+ * app.usesonar.com.br is the app's own domain, and someone with a
+ * session typing the bare URL wants their dashboard, not marketing.
+ * Anonymous visitors get the landing — `/` is excluded from the
+ * proxy matcher (src/proxy.ts) exactly for this.
  *
- * The proxy (src/proxy.ts) already redirects unauthenticated
- * requests to /login for protected routes, but a user reaching
- * / directly (typed URL, bookmark, search-engine result) still
- * needs explicit handling here — `/` is intentionally outside
- * the proxy's matcher because it isn't a "protected" path; it's
- * the entry point. This file never renders any HTML; it always
- * throws a NEXT_REDIRECT signal.
- *
- * Future: if a public landing page eventually moves onto
- * usesonar.com.br (root domain), this file stays as the
- * app.usesonar.com.br subdomain entry. The marketing surface
- * lives elsewhere.
+ * Everything below the fold reveals on scroll (Reveal.tsx). The
+ * <noscript> style un-hides the reveal-wrapped content when JS is
+ * off — a marketing page must never be blank for a crawler or a
+ * hardened browser.
  */
+export const metadata: Metadata = {
+  title: "Sonar — Avaliação 360 com anonimato auditável",
+  description:
+    "Plataforma open source de avaliação 360 operada por terceira parte independente. As respostas não têm dono: qualquer pessoa pode auditar o código, o schema e o pipeline de anonimato.",
+};
+
 export default async function RootPage() {
   const session = await auth();
-
-  if (!session?.user) {
-    redirect("/login");
+  if (session?.user) {
+    redirect(session.user.role === "member" ? "/dashboard" : "/admin");
   }
 
-  if (session.user.role === "member") {
-    redirect("/dashboard");
-  }
+  const theme = await getThemeCookie();
 
-  redirect("/admin");
+  return (
+    <div className="flex min-h-screen flex-col">
+      <noscript>
+        <style>{`.landing-reveal{opacity:1;transform:none}`}</style>
+      </noscript>
+
+      <LandingNav theme={theme} />
+
+      <main className="flex-1">
+        <Hero />
+        <HowItWorks />
+        <Reports />
+        <ForCompanies />
+        <Pricing />
+        <Contact />
+      </main>
+
+      <LandingFooter />
+    </div>
+  );
 }

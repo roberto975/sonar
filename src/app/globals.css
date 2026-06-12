@@ -115,6 +115,10 @@
      the impact on large monitors so the form panel doesn't feel
      dwarfed. 6vw is the preferred value across the middle range. */
   --wordmark-hero-fs: clamp(36px, 6vw, 56px);
+  /* Landing (/) hero wordmark — one size up from the login splash:
+     the landing hero owns the whole viewport (no form panel to
+     respect), so the wordmark is the page's anchor element. */
+  --wordmark-landing-fs: clamp(56px, 10vw, 112px);
 }
 
 /* Dark theme — applies when EITHER the user explicitly opts in via
@@ -624,5 +628,47 @@ select:not(:disabled) {
 }
 *::-webkit-scrollbar-corner {
   background: transparent;
+}
+
+/* ─── Landing page (/) ───────────────────────────────────────────────────
+ *
+ * Same additive "mirror, don't approximate" precedent as .topnav /
+ * .sonar-canvas above. Nothing here invents a new visual language:
+ *
+ *   - .glass-card reuses the .topnav glass recipe verbatim
+ *     (--surface-translucent + saturate/blur backdrop + subtle border)
+ *     on a card geometry (--radius-xl + --shadow-md). Both themes work
+ *     for free because every value is a token.
+ *   - .logo-mark-hero is a size modifier for the TopbarBrand mark SVG —
+ *     same .lr / logoPulse animation, scaled up for the hero.
+ *   - .landing-reveal is the scroll-reveal primitive (driven by an
+ *     IntersectionObserver in src/app/landing/Reveal.tsx). The global
+ *     prefers-reduced-motion rule above zeroes the transition, so
+ *     reduced-motion users see content appear instantly, never sliding.
+ */
+.glass-card {
+  background: var(--surface-translucent);
+  backdrop-filter: saturate(140%) blur(14px);
+  -webkit-backdrop-filter: saturate(140%) blur(14px);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-md);
+}
+
+.logo-mark-hero {
+  width: clamp(72px, 11vw, 120px);
+  height: clamp(72px, 11vw, 120px);
+}
+
+.landing-reveal {
+  opacity: 0;
+  transform: translateY(24px);
+  transition:
+    opacity var(--duration-slow) var(--ease-out-water),
+    transform var(--duration-slow) var(--ease-out-water);
+}
+.landing-reveal[data-revealed="true"] {
+  opacity: 1;
+  transform: none;
 }
 
