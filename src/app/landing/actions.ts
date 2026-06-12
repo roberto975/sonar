@@ -17,12 +17,13 @@ import { LandingIntentSchema } from "./schema";
  *     login/onboarding; fail-open by design — a Redis outage must
  *     not kill the lead form).
  *
- * The notification goes to the operator inbox with Reply-To set to
- * the visitor, so answering the e-mail answers the lead. Logging is
+ * The notification goes to the operator inbox (LANDING_INTENT_RECIPIENT
+ * — env, not hardcoded: the repo is public and a literal address would
+ * be spam-harvested; forks plug their own) with Reply-To set to the
+ * visitor, so answering the e-mail answers the lead. Logging is
  * count-only — the lead's name/e-mail live in the e-mail, not in
  * the application logs.
  */
-const INTENT_RECIPIENT = "robertoserraglio@gmail.com";
 
 export interface LandingIntentState {
   ok?: boolean;
@@ -69,9 +70,20 @@ export async function submitLandingIntent(
     };
   }
 
+  const recipient = process.env.LANDING_INTENT_RECIPIENT;
+  if (!recipient) {
+    // Misconfiguration, not a visitor problem — but swallowing it
+    // would silently lose the lead, so surface the generic error.
+    console.error("[landing] LANDING_INTENT_RECIPIENT not set — intent lost");
+    return {
+      error:
+        "Não conseguimos registrar agora. Tente novamente em alguns instantes.",
+    };
+  }
+
   const { subject, html, text } = buildLandingIntent(parsed.data);
   const result = await sendEmail({
-    to: INTENT_RECIPIENT,
+    to: recipient,
     replyTo: parsed.data.responsibleEmail,
     subject,
     html,

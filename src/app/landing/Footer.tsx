@@ -5,13 +5,17 @@ import { GITHUB_URL } from "./constants";
 /**
  * "Sobre" bar — legal identity + the two links that matter for trust
  * (the anonymity explainer and the repository).
+ *
+ * The operator's legal identity comes from env (LANDING_OPERATOR_NAME
+ * / LANDING_OPERATOR_CNPJ), not from source: the repo is public and
+ * forks must not ship Serraggio's identity in their footer. Absent
+ * vars simply don't render their line — a fork without them shows a
+ * neutral footer instead of a wrong one.
  */
-// TODO(roberto, pré-launch): preencher o CNPJ real da Serraggio. Com
-// null o rótulo simplesmente não renderiza — nunca publicar um CNPJ
-// inventado.
-const SERRAGGIO_CNPJ: string | null = null;
-
 export function LandingFooter() {
+  const operatorName = process.env.LANDING_OPERATOR_NAME || null;
+  const operatorCnpj = process.env.LANDING_OPERATOR_CNPJ || null;
+
   return (
     <footer
       id="sobre"
@@ -40,10 +44,10 @@ export function LandingFooter() {
 
         <div className="flex flex-col gap-1.5 text-sm text-text-secondary">
           <span className="caption">Sobre</span>
-          <span className="text-text-primary">
-            Serraggio Consultoria e Serviços Ltda
-          </span>
-          {SERRAGGIO_CNPJ && <span>CNPJ {SERRAGGIO_CNPJ}</span>}
+          {operatorName && (
+            <span className="text-text-primary">{operatorName}</span>
+          )}
+          {operatorCnpj && <span>CNPJ {operatorCnpj}</span>}
           <span>Caxias do Sul, RS — Brasil</span>
         </div>
 
@@ -74,8 +78,8 @@ export function LandingFooter() {
 
       <div className="mx-auto mt-10 max-w-5xl border-t border-border-subtle pt-6">
         <p className="text-xs text-text-tertiary">
-          © {new Date().getFullYear()} Serraggio Consultoria e Serviços
-          Ltda. Código sob licença AGPL-3.0.
+          © {new Date().getFullYear()} {operatorName ?? "Sonar"}. Código sob
+          licença AGPL-3.0.
         </p>
       </div>
     </footer>
