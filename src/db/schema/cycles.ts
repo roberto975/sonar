@@ -177,6 +177,17 @@ export const cycles = pgTable(
     // so it fires no cycles status trigger.
     lastRemindedAt: timestamp("last_reminded_at", { withTimezone: true }),
 
+    // Results-email idempotency (M0035). NULL until the "ciclo encerrado /
+    // resultados" email batch for this cycle's EVALUATEES has been
+    // dispatched; then set to now(). Both close paths converge on the same
+    // picker (status='closed' AND results_notified_at IS NULL): the manual
+    // close dispatches immediately, and the daily cron is the retry/backstop
+    // — a cycle whose dispatch crashed mid-way is picked up again next run.
+    // Marked after the attempt (partial send failures are logged as counts,
+    // not retried per-recipient — same philosophy as invitations). Plain
+    // non-status UPDATE, fires no status trigger.
+    resultsNotifiedAt: timestamp("results_notified_at", { withTimezone: true }),
+
     // Wizard scratch space (M0020). While status='draft', the admin
     // wizard incrementally writes evaluatees / participating
     // categories / template-per-evaluatee / respondents-per-evaluatee

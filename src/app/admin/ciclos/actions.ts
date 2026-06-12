@@ -22,6 +22,7 @@ import {
 import { getCompanyContext, type CompanyContext } from "@/lib/auth/context";
 import { SYSTEM_CONTEXT } from "@/lib/auth/system-context";
 import { dispatchCycleInvitations } from "@/lib/cycles/dispatch-invitations";
+import { dispatchCycleResults } from "@/lib/cycles/dispatch-results";
 import { audit } from "@/lib/logger";
 
 import {
@@ -1148,6 +1149,15 @@ export async function closeCycle(formData: FormData): Promise<ActionResult> {
     });
   } catch (err) {
     console.error(`[closeCycle] finalize threw for cycle ${cycleId}:`, err);
+  }
+
+  // Results email to the evaluatees, right away (PRODUCT §3.10; M0035).
+  // Outside any transaction; a throw never undoes the close — the daily
+  // cron retries whatever still has results_notified_at IS NULL.
+  try {
+    await dispatchCycleResults(ctx, "admin_close");
+  } catch (err) {
+    console.error(`[closeCycle] results dispatch threw for ${cycleId}:`, err);
   }
 
   revalidatePath(LIST_PATH);

@@ -12,3 +12,7 @@ export {
   buildCycleReminder,
   type CycleReminderParams,
 } from "./templates/cycle-reminder";
+export {
+  buildCycleResults,
+  type CycleResultsParams,
+} from "./templates/cycle-results";

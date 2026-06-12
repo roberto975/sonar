@@ -156,6 +156,18 @@ export const audit = {
     dispatchAuditLine("cron", "daily_run", "info", p);
   },
 
+  /** The cycle-results email batch went out to a cycle's evaluatees
+   *  (PRODUCT §3.10; M0035 idempotency). Counts only — recipients never
+   *  appear in the trail. */
+  resultsDispatched(p: {
+    trigger: "cron" | "admin_close";
+    cycles: number;
+    sent: number;
+    failed: number;
+  }): void {
+    dispatchAuditLine("cycle", "results_dispatched", "info", p);
+  },
+
   /** Someone downloaded a report artifact. Legitimate-access trail —
    *  aggregated, post-grouping content only, but WHO pulled WHAT is
    *  exactly what an auditor asks first. */

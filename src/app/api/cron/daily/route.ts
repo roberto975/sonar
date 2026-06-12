@@ -6,6 +6,7 @@ import { withTenant } from "@/db";
 import { runClosingShuffle } from "@/lib/anonymity/shuffle";
 import { SYSTEM_CONTEXT } from "@/lib/auth/system-context";
 import { dispatchCycleReminders } from "@/lib/cycles/dispatch-reminders";
+import { dispatchCycleResults } from "@/lib/cycles/dispatch-results";
 import { audit } from "@/lib/logger";
 
 /**
@@ -70,6 +71,17 @@ export async function GET(request: Request): Promise<Response> {
       reminders = { cyclesReminded: 0, sent: 0, failed: 0 };
     }
 
+    // Results email to evaluatees of cycles that just closed (or whose
+    // manual-close dispatch crashed — M0035 picker makes this the retry
+    // backstop). External IO, isolated like the reminders.
+    let results;
+    try {
+      results = await dispatchCycleResults(SYSTEM_CONTEXT, "cron");
+    } catch (err) {
+      console.error("[cron] results dispatch failed:", err);
+      results = { cycles: 0, sent: 0, failed: 0 };
+    }
+
     // §3.11 external trail: the daily run and its counts (never content).
     audit.cronRun({
       shuffled: shuffle.shuffled,
@@ -80,7 +92,7 @@ export async function GET(request: Request): Promise<Response> {
       remindersFailed: reminders.failed,
     });
 
-    return Response.json({ ok: true, shuffle, reminders });
+    return Response.json({ ok: true, shuffle, reminders, results });
   } catch {
     // No detail leaked; the failure is observable via the 500 + platform logs.
     return new Response("cron run failed", { status: 500 });
