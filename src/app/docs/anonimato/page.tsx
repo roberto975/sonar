@@ -8,10 +8,10 @@ import Link from "next/link";
  * stated, not hidden. Content summarizes docs/ANONYMITY.md (the source of
  * truth) for a non-technical reader.
  *
- * Authenticated for now (the proxy gates everything not in its allowlist).
- * TODO(roberto, SEO): once the repo/site is public, move this to a public
- * route + sitemap so it can be indexed (it doubles as a trust/SEO page).
- * The metadata below is already in place for that.
+ * PUBLIC since the landing page shipped: /docs/* is allowlisted in the
+ * proxy matcher (src/proxy.ts) because the landing footer links here and
+ * a trust page behind a login wall defeats its purpose. No session is
+ * read anywhere in it. The metadata below makes it indexable.
  */
 
 export const metadata: Metadata = {
