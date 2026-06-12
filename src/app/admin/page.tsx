@@ -99,7 +99,15 @@ export default async function AdminHomePage() {
         <MyReports items={reports} />
       </ExpandableSection>
 
-      <ExpandableSection title="Avaliações pendentes" count={pending.length}>
+      {/* Open whenever there is work waiting (smoke-test finding
+          2026-06-12) — admins are evaluators too (M0030), and their
+          pending list deserves the same prominence the member dash
+          gives it. */}
+      <ExpandableSection
+        title="Avaliações pendentes"
+        count={pending.length}
+        defaultOpen={pending.length > 0}
+      >
         <PendingEvaluations items={pending} />
       </ExpandableSection>
 
