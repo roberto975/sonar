@@ -229,6 +229,13 @@ export async function toggleSectionActive(formData: FormData): Promise<void> {
     redirect(`${LIST_PATH}?error=unknown`);
   }
 
+  // Invalidate the list's cached render BEFORE redirecting. The toggle only
+  // changes the query string (?deactivated ↔ ?reactivated), not the
+  // pathname, so without this the client Router Cache serves the stale
+  // pre-toggle table while the flash banner is up (smoke-test finding
+  // 2026-06-12 — same bug escalas fixed; now propagated).
+  revalidatePath(LIST_PATH);
+
   const flag = isActive ? "deactivated" : "reactivated";
   redirect(`${LIST_PATH}?${flag}=true`);
 }
@@ -313,6 +320,11 @@ async function moveSection(
     console.error("moveSection failed:", err);
     redirect(`${LIST_PATH}?error=unknown`);
   }
+
+  // Same Router Cache pitfall as the toggle: consecutive reorders keep the
+  // ?reordered=true query string, so the redirect alone would serve the
+  // stale order while the flash is up.
+  revalidatePath(LIST_PATH);
 
   redirect(`${LIST_PATH}?reordered=true`);
 }
