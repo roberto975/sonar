@@ -39,6 +39,10 @@ export interface SendEmailParams {
   html: string;
   /** Plain-text fallback — accessibility + lower spam score. */
   text: string;
+  /** Optional Reply-To. Used by internal notifications (e.g. the
+   *  landing intent) so replying goes straight to the person who
+   *  filled the form instead of the no-reply sender. */
+  replyTo?: string;
 }
 
 export type SendEmailResult =
@@ -61,6 +65,7 @@ export async function sendEmail(
       subject: params.subject,
       html: params.html,
       text: params.text,
+      ...(params.replyTo ? { replyTo: params.replyTo } : {}),
     });
 
     if (error) {

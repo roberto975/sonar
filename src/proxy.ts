@@ -160,14 +160,23 @@ export default auth((req) => {
  * Adding new metadata conventions (e.g., apple-touch-icon.png in
  * Sprint 4): add to the matcher AND update this comment.
  *
- * Still identity-gated on purpose, to be allowlisted only when it
- * exists as a public route:
- *   - `/` (Sprint 4): public landing page; currently protected and
- *     redirects to /login, but once the landing exists it should be
- *     public.
+ * Public-by-design page routes (Sprint 4 landing):
+ *   - `/` — the landing page. Excluded via the `.+` quantifier (the
+ *     group must match at least one character after the slash, so the
+ *     bare root never enters the proxy). The page itself still calls
+ *     `auth()` to bounce authenticated users to their namespace —
+ *     identical to what RootPage always did — so the only behavior
+ *     change is that ANONYMOUS visitors now get the landing instead
+ *     of a /login redirect.
+ *   - `docs` — the transparency explainers (/docs/anonimato,
+ *     /docs/comments-risk, /docs/uso-administrativo). They are static
+ *     trust/SEO pages with no session dependency, summarizing public
+ *     repository documents; the landing footer links to them, and
+ *     gating them behind /login defeated their purpose (the
+ *     anonimato page carried a TODO for exactly this move).
  */
 export const config = {
   matcher: [
-    "/((?!api|_next/static|_next/image|_next/data|favicon\\.ico|icon\\.svg|icon\\.png|icon\\.jpg|icon\\.jpeg|apple-icon\\.png|apple-icon\\.jpg|apple-icon\\.jpeg|opengraph-image\\.png|opengraph-image\\.jpg|opengraph-image\\.jpeg|twitter-image\\.png|twitter-image\\.jpg|twitter-image\\.jpeg|sitemap\\.xml|robots\\.txt|manifest\\.json|manifest\\.webmanifest|login|onboarding).*)",
+    "/((?!api|_next/static|_next/image|_next/data|favicon\\.ico|icon\\.svg|icon\\.png|icon\\.jpg|icon\\.jpeg|apple-icon\\.png|apple-icon\\.jpg|apple-icon\\.jpeg|opengraph-image\\.png|opengraph-image\\.jpg|opengraph-image\\.jpeg|twitter-image\\.png|twitter-image\\.jpg|twitter-image\\.jpeg|sitemap\\.xml|robots\\.txt|manifest\\.json|manifest\\.webmanifest|login|onboarding|docs).+)",
   ],
 };
