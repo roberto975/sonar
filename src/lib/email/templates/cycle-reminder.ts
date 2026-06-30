@@ -1,3 +1,4 @@
+import { formatDateBRT } from "@/lib/dates";
 import { firstName } from "@/lib/format/names";
 
 import { APP_URL } from "../resend";
@@ -148,11 +149,7 @@ function escapeHtml(text: string): string {
     .replace(/'/g, "&#039;");
 }
 
-function formatDate(d: Date): string {
-  // pt-BR DD/MM/YYYY. Manual format avoids locale-data assumptions on the
-  // Node runtime that ships in Vercel functions.
-  const dd = String(d.getDate()).padStart(2, "0");
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const yyyy = d.getFullYear();
-  return `${dd}/${mm}/${yyyy}`;
-}
+// pt-BR DD/MM/YYYY in Brasília time. formatDateBRT is fixed-offset math (no
+// locale/ICU dependency), safe on the Vercel Node runtime, and renders the
+// inclusive end date as the day the admin actually picked.
+const formatDate = formatDateBRT;

@@ -3,6 +3,8 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 
+import { formatDateBRT } from "@/lib/dates";
+
 import { EmpresaFilter } from "../../colaboradores/components/EmpresaFilter";
 import { deleteCycleDraft } from "../actions";
 import type { CycleRow, CycleStatus, PreconditionResult } from "../queries";
@@ -25,13 +27,7 @@ const STATUS_TOKEN: Record<CycleStatus, string> = {
 
 type StatusFilter = "all" | CycleStatus;
 
-function formatDate(d: Date) {
-  return d.toLocaleDateString("pt-BR", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
-}
+const formatDate = formatDateBRT;
 
 export function CyclesList({
   cycles,
