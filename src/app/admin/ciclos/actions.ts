@@ -23,6 +23,11 @@ import { getCompanyContext, type CompanyContext } from "@/lib/auth/context";
 import { SYSTEM_CONTEXT } from "@/lib/auth/system-context";
 import { dispatchCycleInvitations } from "@/lib/cycles/dispatch-invitations";
 import { dispatchCycleResults } from "@/lib/cycles/dispatch-results";
+import {
+  parseEndDateBRT,
+  parseStartDateBRT,
+  toDateInputBRT,
+} from "@/lib/dates";
 import { audit } from "@/lib/logger";
 
 import {
@@ -189,28 +194,28 @@ function initialCycleDates(): {
   responseWindowStart: Date;
   responseWindowEnd: Date;
 } {
+  // Placeholders (overwritten in Step 1) but they must satisfy the same
+  // BRT-anchored, inclusive-end semantics the form enforces — see
+  // src/lib/dates.ts. Derive the semester from the calendar day in BRT.
   const today = new Date();
-  const y = today.getFullYear();
-  const m = today.getMonth(); // 0-indexed
+  const [yStr, mStr] = toDateInputBRT(today).split("-");
+  const y = Number(yStr);
+  const m = Number(mStr) - 1; // 0-indexed
   // last semester:
   //   - if today is Jan-Jun (m 0..5), last semester is H2 of y-1 (Jul..Dec)
   //   - if today is Jul-Dec (m 6..11), last semester is H1 of y (Jan..Jun)
   const isFirstHalf = m <= 5;
-  const evalStart = isFirstHalf
-    ? new Date(y - 1, 6, 1) // Jul 1, y-1
-    : new Date(y, 0, 1); // Jan 1, y
-  const evalEnd = isFirstHalf
-    ? new Date(y - 1, 11, 31) // Dec 31, y-1
-    : new Date(y, 5, 30); // Jun 30, y
+  const evalStartYmd = isFirstHalf ? `${y - 1}-07-01` : `${y}-01-01`;
+  const evalEndYmd = isFirstHalf ? `${y - 1}-12-31` : `${y}-06-30`;
 
-  const respStart = new Date(y, m, today.getDate());
-  const respEnd = new Date(respStart.getTime() + 30 * 24 * 60 * 60 * 1000);
+  const respStart = parseStartDateBRT(toDateInputBRT(today));
+  const respEndDay = new Date(respStart.getTime() + 30 * 24 * 60 * 60 * 1000);
 
   return {
-    evaluationPeriodStart: evalStart,
-    evaluationPeriodEnd: evalEnd,
+    evaluationPeriodStart: parseStartDateBRT(evalStartYmd),
+    evaluationPeriodEnd: parseEndDateBRT(evalEndYmd),
     responseWindowStart: respStart,
-    responseWindowEnd: respEnd,
+    responseWindowEnd: parseEndDateBRT(toDateInputBRT(respEndDay)),
   };
 }
 
