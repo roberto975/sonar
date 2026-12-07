@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { getCompanyContext } from "@/lib/auth/context";
+import { formatDateBRT } from "@/lib/dates";
 import { canExportPdf } from "@/lib/reports/status";
 import { getEvaluateeReport, type ReportView } from "@/lib/reports/query";
 
@@ -151,9 +152,5 @@ function ReportBody({ view }: { view: ReportView }) {
 }
 
 function formatDate(date: Date): string {
-  return new Date(date).toLocaleDateString("pt-BR", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
+  return formatDateBRT(new Date(date));
 }

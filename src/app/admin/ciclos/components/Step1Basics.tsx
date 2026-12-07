@@ -4,22 +4,22 @@ import { useState, useTransition } from "react";
 import Link from "next/link";
 
 import { Likert } from "@/components/ui/Likert";
+import { toDateInputBRT } from "@/lib/dates";
 
 import { updateCycleStep1 } from "../actions";
 import type { AvailableScaleRow } from "../queries";
 import { DatePicker } from "./DatePicker";
 import type { WizardCycle } from "./WizardShell";
 
+// Stored instants are BRT-anchored (src/lib/dates.ts); render the picker's
+// calendar day in BRT too, or a next-day-midnight end would slice to the
+// wrong day.
 function toDateInput(iso: string) {
-  return iso.slice(0, 10);
+  return toDateInputBRT(new Date(iso));
 }
 
 function todayYMD(): string {
-  const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
+  return toDateInputBRT(new Date());
 }
 
 /** The evaluated period is retrospective by definition (you reflect on
@@ -28,11 +28,8 @@ function todayYMD(): string {
  *  window caps at today-or-later in the opposite direction. */
 function yesterdayYMD(): string {
   const d = new Date();
-  d.setDate(d.getDate() - 1);
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
+  d.setUTCDate(d.getUTCDate() - 1);
+  return toDateInputBRT(d);
 }
 
 /**

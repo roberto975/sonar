@@ -1,5 +1,11 @@
 import { z } from "zod";
 
+import {
+  parseEndDateBRT,
+  parseStartDateBRT,
+  startOfTodayBRT,
+} from "@/lib/dates";
+
 /**
  * Validation for the cycle creation wizard at /admin/ciclos.
  *
@@ -42,15 +48,22 @@ const descriptionField = z.preprocess(
   z.string().max(500, "Máximo 500 caracteres.").nullable().optional(),
 );
 
-const dateField = z.preprocess(
-  (v) => {
+// The form submits calendar dates as YYYY-MM-DD. Parse them in Brasília time,
+// NOT as UTC midnight — see src/lib/dates.ts for the bug this fixes. START
+// dates land at 00:00 BRT; END dates at 23:59:59.999 BRT so the selected day
+// is fully inclusive ("fim 30/06" = open through all of 30/06 in Brasília).
+function brtDateField(boundary: "start" | "end") {
+  const parse = boundary === "start" ? parseStartDateBRT : parseEndDateBRT;
+  return z.preprocess((v) => {
     if (v instanceof Date) return v;
     if (typeof v !== "string" || v.trim() === "") return undefined;
-    const parsed = new Date(v);
+    const parsed = parse(v.trim());
     return Number.isNaN(parsed.getTime()) ? undefined : parsed;
-  },
-  z.date({ message: "Data inválida." }),
-);
+  }, z.date({ message: "Data inválida." }));
+}
+
+const startDateField = brtDateField("start");
+const endDateField = brtDateField("end");
 
 const boolField = z.preprocess((v) => {
   if (typeof v === "boolean") return v;
@@ -72,10 +85,10 @@ export const Step1Schema = z
   .object({
     name: nameField,
     description: descriptionField,
-    evaluationPeriodStart: dateField,
-    evaluationPeriodEnd: dateField,
-    responseWindowStart: dateField,
-    responseWindowEnd: dateField,
+    evaluationPeriodStart: startDateField,
+    evaluationPeriodEnd: endDateField,
+    responseWindowStart: startDateField,
+    responseWindowEnd: endDateField,
     commentsRequired: boolField,
     hasSelfAssessment: boolField,
     scaleId: z.uuid("Selecione uma escala válida."),
@@ -91,17 +104,14 @@ export const Step1Schema = z
     // The evaluated period is retrospective by definition — you reflect on
     // work that already happened (PRODUCT.md §3.10; smoke-test finding
     // 2026-06-12). The UI caps the pickers at yesterday; this is the
-    // server-side mirror. dateField parses the form's YYYY-MM-DD as UTC
-    // midnight, so "today" is built the same way from the server's local
-    // date — the end is valid only if strictly before it. Also surfaces on
-    // Tela 1 what the DB CHECK chain would only reject at activation
-    // (window opens at now() and must be ≥ the evaluated end).
+    // server-side mirror. endDateField parses the form's YYYY-MM-DD as the
+    // last instant of that day in BRT, so the period is invalid only if it
+    // includes today — i.e. its end is at-or-after the start of today in BRT.
+    // Also surfaces on Tela 1 what the DB CHECK chain would only reject at
+    // activation (window opens at now() and must be ≥ the evaluated end).
     {
-      const now = new Date();
-      const todayUtcMidnight = new Date(
-        Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()),
-      );
-      if (v.evaluationPeriodEnd >= todayUtcMidnight) {
+      const startOfToday = startOfTodayBRT();
+      if (v.evaluationPeriodEnd >= startOfToday) {
         ctx.addIssue({
           code: "custom",
           path: ["evaluationPeriodEnd"],

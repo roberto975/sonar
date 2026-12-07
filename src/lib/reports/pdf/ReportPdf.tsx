@@ -16,6 +16,7 @@ import {
 import { Text as SvgText } from "@react-pdf/renderer";
 
 import { type ReportBucketMeta } from "@/lib/anonymity/response-planning";
+import { formatDateBRT, formatLongDateBRT } from "@/lib/dates";
 import {
   type QuestionReport,
   type RadarAxis,
@@ -981,17 +982,9 @@ function formatMean1(value: number | null): string {
 }
 
 function formatDate(date: Date): string {
-  return new Date(date).toLocaleDateString("pt-BR", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
+  return formatDateBRT(new Date(date));
 }
 
 function formatLongDate(date: Date): string {
-  return new Date(date).toLocaleDateString("pt-BR", {
-    day: "2-digit",
-    month: "long",
-    year: "numeric",
-  });
+  return formatLongDateBRT(new Date(date));
 }
