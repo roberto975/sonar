@@ -2,6 +2,8 @@
 
 > Itens que apareceram durante o desenvolvimento e não bloqueiam o roadmap.
 > Cada um tem contexto suficiente pra retomada futura.
+>
+> **Trabalho em andamento** (pedido da diretoria, 07/12/2026): a fila de PRs, o escopo e as decisões vivem em [`docs/PLANO-DIRETORIA.md`](docs/PLANO-DIRETORIA.md) — este arquivo continua só com as dívidas que não estão naquela fila.
 
 ---
 
@@ -72,16 +74,6 @@ público, não credencial; decisão de Roberto em 12/06/2026.
   server action que consome). Smoke real ponta-a-ponta.
 - **M0013** = threading de `user.name` pelo auth path (separado —
   concern distinto; ver entry própria abaixo).
-
-### "Esqueci minha senha" (pós-MVP)
-
-Não existe fluxo de reset por e-mail. Desde 2026-06-10 o usuário
-logado troca a própria senha em `/configuracoes` (M0032); o que falta
-é o reset PRÉ-login (esqueceu a senha → link por e-mail). Precisa de
-um token análogo ao de onboarding (provável reuso da mesma máquina:
-token hashed + SECURITY DEFINER de consumo — atenção: seria uma 5ª
-porta, exige a discussão arquitetural do CLAUDE.md §7). Não bloqueia
-MVP: admin reenvia onboarding como workaround manual.
 
 ### Latência do createMember sob pipeline de e-mail (M0012-app)
 

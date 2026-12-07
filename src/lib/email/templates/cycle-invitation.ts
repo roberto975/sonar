@@ -7,10 +7,11 @@ import { APP_URL } from "../resend";
  * Cycle-invitation email (HTML + plain-text).
  *
  * Sent at cycle activation to every distinct evaluator of the cycle —
- * including self-rows when has_self_assessment is on. Recipients are
- * always already onboarded (the wizard filters
- * onboarding_completed=true on Tela 2 and Tela 5), so the CTA goes to
- * /login, not /onboarding.
+ * including self-rows when has_self_assessment is on. The CTA goes to
+ * /login, not /onboarding. Recipients may still be pending onboarding
+ * (the wizard deliberately lets them participate — they show a
+ * "Pendente" badge); they finish through the onboarding email sent at
+ * registration, which the admin can resend.
  *
  * Privacy posture:
  *   - The body says "you have evaluations pending" without naming who

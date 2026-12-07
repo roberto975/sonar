@@ -2,18 +2,19 @@
  * Sonar — evaluator_role_categories table.
  *
  * Per-company catalog of "kinds of respondent" used in 360 cycles:
- * `self`, `peer`, `leader`, `manager` are system defaults seeded into
- * every new company by trigger (`companies_seed_evaluator_role_categories`,
- * defined in migration 0013). Admins may add custom categories — e.g.
- * a "skip-level peer" between leader and manager — via the deferred
- * admin sub-screen (PRODUCT.md §2.3 "Categorias de avaliadores",
- * Sprint 1 dia 4-5+).
+ * `self`, `subordinate`, `peer`, `leader`, `manager` are system defaults
+ * seeded into every new company by trigger
+ * (`companies_seed_evaluator_role_categories`, M0013; `subordinate` added
+ * in M0024). Admins may add custom categories — e.g. a "skip-level peer"
+ * between leader and manager — via /admin/evaluator-role-categories
+ * (PRODUCT.md §2.3 "Categorias de avaliadores").
  *
- * `hierarchy_level` orders the categories along the cascade axis used
- * by the daily shuffle worker (docs/ANONYMITY.md §3.5, hybrid cascade).
- * System defaults are spaced by gaps of 5 (self=0, peer=5, leader=10,
- * manager=15) so admins can insert customs in between (e.g. 7 for
- * "skip-level peer") without renumbering. The level is per-company —
+ * `hierarchy_level` orders the categories along the grouping axis used
+ * by the closing shuffle worker (docs/ANONYMITY.md §3.5, contiguous
+ * partition). System defaults are spaced by gaps of 10 (self=0,
+ * subordinate=10, peer=20, leader=30, manager=40 — re-leveled in M0024)
+ * so admins can insert customs in between (e.g. 25 between peer and
+ * leader) without renumbering. The level is per-company —
  * different companies may end up with overlapping numeric ranges; the
  * worker never compares across tenants.
  *

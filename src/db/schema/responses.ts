@@ -1,20 +1,24 @@
 /**
  * Sonar — responses table.
  *
- * Immutable destination for shuffled responses. The shuffle worker
- * (M0017 `shuffle_pending_to_responses`) takes rows from
- * `pending_submissions`, applies the cascade algorithm
- * (`compute_cascade_for_evaluatee`), and INSERTs the result here
- * with the post-cascade `evaluator_role` slug. Pending is cleared
- * in the same transaction.
+ * Immutable destination for shuffled responses. The closing shuffle
+ * worker (`runClosingShuffle`, src/lib/anonymity/shuffle.ts — the Node
+ * worker that replaced the M0017 SQL shuffle, retired in M0023) takes
+ * rows from `pending_submissions` once the cycle has CLOSED, applies the
+ * grouping rule once over the final respondent set (`simulateGrouping`),
+ * and INSERTs the result here with the post-grouping `evaluator_role`
+ * slug. Pending is cleared in the same transaction.
  *
  * Immutability:
  *   - BEFORE UPDATE / BEFORE DELETE trigger `reject_responses_mutation`
  *     rejects any mutation for non-super_admin callers. Super_admin
  *     bypass allows ON DELETE CASCADE when a cycle is removed for
  *     cleanup (same shape as M0015 snapshot tables).
- *   - GRANT SELECT/INSERT/UPDATE/DELETE is preserved to sonar_app
- *     so the cascade FK can fire; the trigger does the gating.
+ *   - sonar_app holds SELECT/INSERT only: UPDATE and DELETE were
+ *     REVOKEd in M0034 (no code path uses them), so even a session
+ *     claiming super_admin through the application connection cannot
+ *     rewrite or delete a stored response. The cycle-cleanup CASCADE
+ *     runs as the table owner.
  *   - Admin/member RLS policies are SELECT-only. Any UPDATE/DELETE
  *     attempt fails silently at RLS (no policy admits), the
  *     trigger never gets a row to reject. This is the same RLS

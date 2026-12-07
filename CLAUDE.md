@@ -131,26 +131,26 @@ sonar/
 └── ...
 ```
 
-Isso é planejado, **não existe ainda**. Hoje só temos a pasta + `design-system/` baixado.
+A árvore acima é o desenho original; a estrutura real segue esse espírito com algumas diferenças de nome (ex.: a área admin é `src/app/admin/`, não um route group `(admin)`; as rotas autenticadas de participante ficam em `src/app/(app)/`).
 
 ---
 
-## 5. Estado atual (10/06/2026)
+## 5. Estado atual (07/12/2026)
 
-- ✅ Sprints 0–3 entregues: auth completo (login + onboarding + JWT Plano B), multi-tenancy (RLS forçada + `sonar_app`), CRUDs admin (colaboradores, seções, perguntas, modelos, escalas, categorias), wizard de ciclo (6 telas), pipeline anônimo completo (submit single-session → `pending_submissions` → shuffle de fechamento → `responses`), e-mails (Resend: onboarding, convite, lembrete 3 dias), cron diário (Vercel, 03:00 UTC).
-- ✅ Sprint 4 em curso: relatório do avaliado (cards de destaque + label de autopercepção, radar com tooltip, buckets com composição persistida — M0031, filtro client-side, comentários embaralhados), botão "Encerrar ciclo" com finalização imediata.
-- ✅ 31 migrations; testes vitest (anonimato + agregação + nota final) no CI (lint/typecheck/test/build).
-- ⬜ Sprint 4 restante: headers de segurança, rate limit, `/audit/schema-hash`, `/configuracoes`, PDF do relatório, logging externo, README/LICENSE (pré-repo-público).
+- ✅ V1 entregue e em uso pela Jobin: auth (login + onboarding + JWT Plano B), multi-tenancy (RLS forçada + `sonar_app`), CRUDs admin, wizard de ciclo (6 telas), pipeline anônimo completo (submit single-session → `pending_submissions` → shuffle de fechamento → `responses`), relatório + PDF do avaliado, exports do admin (PDF por avaliado + planilha de notas), e-mails (onboarding, convite, lembrete, resultados), headers de segurança, rate limit, `/api/audit/schema-hash`, `/configuracoes`, trilha externa (Better Stack), README + LICENSE.
+- ✅ 37 migrations (M0000–M0036); testes vitest no CI (lint/typecheck/test/build).
+- ✅ Repositório **público** no GitHub.
+- ⚠️ Cron diário (`/api/cron/daily`) sem execução bem-sucedida registrada — ciclos estão sendo encerrados manualmente. Correção em andamento (`docs/PLANO-DIRETORIA.md`, PR 4).
+- 🔄 **Em andamento:** mudanças pedidas pela diretoria em 07/12/2026 (relatório com liberação posterior e responsável pelo feedback, interpretação das perguntas, cargo e líder direto, filtro de comentários, autoavaliação identificada, relatório orientado a desenvolvimento, reset de senha). Fila de PRs, escopo e decisões em **`docs/PLANO-DIRETORIA.md`**.
 - ⬜ Cláusula contratual com Jobin não revisada juridicamente.
-- ⬜ Repositório ainda privado — abre antes do lançamento oficial.
 
-**Meta**: começar testes com 5–10 pessoas em **15/06/2026**, lançamento oficial pra Jobin em **01/07/2026** (com margem até ~15/07 se necessário). Detalhes em `docs/ROADMAP.md`.
+**Próximo marco**: ciclo de teste da Jobin com as funcionalidades novas em **09/12/2026**.
 
 ---
 
 ## 6. Decisões pendentes
 
-Nenhuma aberta hoje. As quatro originais foram decididas (registro mantido pra rastreabilidade; decisão nova que afete arquitetura entra aqui antes de virar código):
+Nenhuma aberta hoje. As decisões de arquitetura do pedido da diretoria (07/12/2026) estão registradas em `docs/PLANO-DIRETORIA.md` §4 e migram para esta seção, `PRODUCT.md` e `ANONYMITY.md` conforme cada PR é mergeado. As quatro originais foram decididas (registro mantido pra rastreabilidade; decisão nova que afete arquitetura entra aqui antes de virar código):
 
 1. **Serviço de logging externo** → **Better Stack** (2026-06-11). Logger central em `src/lib/logger.ts`; workspace separado; detalhes e limites em `ANONYMITY.md` §3.11.
 2. **Hash do schema em produção** → **runtime** (2026-06-10). `GET /api/audit/schema-hash` lê o catálogo na hora — hash commitado poderia envelhecer; o catálogo não.
@@ -199,8 +199,8 @@ Nenhuma aberta hoje. As quatro originais foram decididas (registro mantido pra r
 - Funções `SECURITY DEFINER` são bypass deliberado de RLS e pertencem ao núcleo de auth. Toda função desse tipo exige justificativa explícita em `docs/ANONYMITY.md` §3.8.1. Hoje existem **cinco**, todas estritamente necessárias pro ciclo de autenticação: `find_user_for_login` (M0007, lookup pré-login com defesa de timing), `find_session_user` (M0009, hidratação de sessão por token), `consume_onboarding_token` (M0010, reescrita na M0012 — consome o token e ativa a conta; single-use race-safe; guards alinhados ao modelo M0011 de pendente), `create_onboarding_token` (M0012, emissão de token controlada — raw gerado no Node, só o sha256 persiste) e `peek_onboarding_token` (M0036, validação read-only do link antes de renderizar o formulário — boolean-only, sem consumir; revisão arquitetural aprovada 2026-06-12). Uma sexta aparecer no codebase exige discussão arquitetural **antes** do commit — não pode ser commit casual. A regra existe porque cada `SECURITY DEFINER` é uma porta que ignora RLS; quanto menos portas, mais o sistema é auditável.
 
 ### Logging
-- Logger central em `src/lib/logger.ts` que **filtra automaticamente** rotas sensíveis.
-- Em rotas de submissão de resposta: log apenas `{ event: "response_submitted", cycle_id, evaluatee_role }` — nunca evaluator_id ou conteúdo.
+- Logger central em `src/lib/logger.ts` só aceita **eventos tipados** (cada evento declara exatamente os campos que saem; não existe payload livre).
+- Em rotas de submissão de resposta: só o evento `buffer_write` com `{ cycleId, rows }` — nunca avaliador, avaliado, notas ou comentários.
 - Em rotas admin: log normal, mas nunca incluindo respostas individuais.
 
 ### Credenciais e segredos
@@ -230,7 +230,7 @@ Este projeto é open source. O código será lido por colaboradores céticos, cl
 - **Funções curtas**: idealmente <50 linhas, raramente >80. Se passar disso, refatora.
 - **Nomes descritivos**: variáveis e funções explicam o que são (`evaluatorRole`, não `role`; `pendingSubmissions`, não `data`; `shuffleAndPersist`, não `process`). Sem abreviações ambíguas.
 - **Comentários explicam *por quê***, não *o quê*. Código já explica o quê.
-- **Comentários-âncora em rotas sensíveis**: arquivos relacionados a anonimato (`src/lib/anonymity/*`, `src/app/api/responses/*`, `src/db/schema.ts`) devem ter um comentário no topo explicando a decisão de privacidade que aquele código implementa e referenciando a seção correspondente em `docs/ANONYMITY.md`.
+- **Comentários-âncora em rotas sensíveis**: arquivos relacionados a anonimato (`src/lib/anonymity/*`, `src/app/(app)/avaliar/actions.ts`, `src/db/schema/*`) devem ter um comentário no topo explicando a decisão de privacidade que aquele código implementa e referenciando a seção correspondente em `docs/ANONYMITY.md`.
 - **Zero código morto**: sem funções não-usadas, sem imports não-usados, sem `// commented out` esquecido.
 - **TODOs com responsável e contexto**: `// TODO(roberto, v1.1): suportar rascunho de avaliação` — não TODOs órfãos.
 - **Tipos exportados de forma central**: tipos de domínio em `src/lib/types.ts` ou inferidos do Drizzle schema. Evita duplicação e divergência.

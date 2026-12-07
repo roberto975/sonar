@@ -15,10 +15,12 @@
 | 25/05/2026 | Fim Sprint 1 — Cadastros e admin core | ✅ |
 | 01/06/2026 | Fim Sprint 2 — Wizard de criação de ciclo | ✅ |
 | 08/06/2026 | Fim Sprint 3 — Resposta anônima e submissão | ✅ |
-| 14/06/2026 | Fim Sprint 4 — Relatórios e polimento | ⬜ |
-| **15/06/2026** | **Início dos testes internos com 5-10 pessoas** | 🎯 |
-| 22/06/2026 | Fim dos testes internos, ajustes finais | ⬜ |
-| 01/07/2026 | **Lançamento oficial pra Jobin (1º semestre)** | 🎯 |
+| 14/06/2026 | Fim Sprint 4 — Relatórios e polimento | ✅ |
+| **15/06/2026** | **Início dos testes internos com 5-10 pessoas** | ✅ |
+| 22/06/2026 | Fim dos testes internos, ajustes finais | ✅ |
+| 01/07/2026 | **Lançamento oficial pra Jobin (1º semestre)** | ✅ |
+| 07/12/2026 | Pedido de mudanças da diretoria após o primeiro ciclo real — fila em `PLANO-DIRETORIA.md` | 🔄 |
+| **09/12/2026** | **Ciclo de teste da Jobin com as funcionalidades novas** | 🎯 |
 
 Margem de flexibilidade: 1-2 semanas. Roberto confirmou que o lançamento oficial pode ser adiado até ~15/07 se necessário, sem prejuízo significativo com a Jobin.
 
