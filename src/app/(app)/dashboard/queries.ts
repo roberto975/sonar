@@ -33,8 +33,7 @@ import { getReportStatus, type ReportStatus } from "@/lib/reports/status";
  *     cycle Q2"). The evaluator already knows who they evaluated; the
  *     join here is not a leak.
  *
- *   - We never read from `responses` or `response_final_comments` from
- *     this module. The dashboard surfaces assignments and cycle state
+ *   - We never read from `responses` from this module. The dashboard surfaces assignments and cycle state
  *     only — answer content lives on a separate path (Sprint 3,
  *     `/relatorio/[cycleId]`).
  */

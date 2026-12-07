@@ -1,8 +1,9 @@
 /**
  * Sonar — pending_submissions table.
  *
- * Temporary buffer for member-submitted responses, lifetime ≤ 24h
- * (cleared by the daily shuffle worker). This is the only table
+ * Temporary buffer for submitted responses. Rows live until the cycle
+ * CLOSES — the closing shuffle drains them once, over the final
+ * respondent set (decision 2026-06-09; docs/ANONYMITY.md §3.3, §3.10). This is the only table
  * where member writes go directly during a cycle's response window;
  * everything else (responses, audit) is downstream and immutable.
  *

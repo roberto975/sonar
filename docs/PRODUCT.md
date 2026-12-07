@@ -88,7 +88,7 @@ Seções:
 - Sem opção de auto-cadastro — usuários são criados pelo admin.
 
 #### Onboarding (`/onboarding?token=...`)
-- Acessada via link enviado por e-mail quando o usuário é incluído pela primeira vez numa pesquisa.
+- Acessada via link enviado por e-mail no cadastro do colaborador (§3.1); o admin pode reenviar pelo botão "Reenviar onboarding". Quem ainda não concluiu o onboarding pode participar de ciclos normalmente (como avaliado ou avaliador) — só não consegue entrar até definir a senha.
 - Mostra: nome e email pré-preenchidos (do token), campo "criar senha", campo "confirmar senha".
 - Após submeter, é redirecionado pra `/login` com banner "Senha definida. Faça login com sua nova senha." **Sem auto-login** (decisão M0012-app B): o member redigita a nova senha na tela real de login, o que (a) deixa a senha gravada no password manager do navegador, (b) reforça o hábito de uso da própria credencial, (c) evita 1 caminho de redirecionamento extra que dobraria a complexidade da auth pré-sessão.
 - Mesmo link/fluxo se o usuário **já tem** conta (apenas vai direto pro login) — sem revelar status de cadastro pra observadores de e-mail.
@@ -96,20 +96,13 @@ Seções:
 ### 2.2 Área autenticada (todos os usuários)
 
 #### Dashboard (`/dashboard`)
-A tela inicial após login. Mostra:
+A tela inicial do member após login (admins chegam em `/admin`, cuja home mostra as mesmas seções de participante — admin também avalia e é avaliado). Três seções colapsáveis, cada uma com contador no título:
 
-- **Cabeçalho** com nome + e-mail do member + **botão olho** (padrão Itaú/Nubank): toggle que esconde dados sensíveis visualmente (notas, comentários, nomes de avaliados) sem precisar deslogar — útil quando o member abre o dashboard em tela compartilhada/reunião.
-- **Suas pesquisas em aberto**: tabela com **1 linha por avaliação** que o member precisa responder. Colunas:
-  - **Nome avaliado** + **e-mail** (e-mail discrimina homônimos — "Roberto Souza" vs "Roberto Serraggio")
-  - **Tipo** (auto/par/líder/gestor + customizadas)
-  - **Etapa** (não iniciada / em andamento / concluída) — "em andamento" só faz sentido com auto-save, que **não existe** no Sonar (single-session, §3.11); portanto na prática rola apenas "não iniciada" ↔ "concluída". Mantido na coluna pra simetria caso o produto evolua.
-  - **Deadline** (data do `response_window_end` do ciclo)
-  - **Nome do template** aplicado ao avaliado (ex.: "Template Líder")
-  - **Ação**: botão "Responder" (vai pra `/avaliar/[assignment_id]`)
-- **Suas avaliações** (ciclos onde o member foi avaliado): lista de ciclos `closed` com link pra cada relatório (`/relatorio/[cycle_id]`).
-- **Score geral atual**: agregado das avaliações concluídas do ciclo `closed` mais recente. Se nenhum ciclo fechado: "Sem dados ainda."
+- **Meus relatórios** (aberta por padrão): ciclos em que o member é avaliado, com status qualitativo — "Em andamento" (ciclo aberto, ainda sem relatório), "Relatório disponível" (encerrado com quórum; link pra `/relatorio/[cycle_id]`) ou "Quórum insuficiente" (encerrado sem o mínimo de respondentes — por design, sem relatório). Nunca mostra contagem de quem respondeu.
+- **Avaliações pendentes** (aberta quando há pendência): uma linha por avaliação a responder dentro da janela — avaliado (ou "Autoavaliação"), ciclo, prazo (`response_window_end`) e botão "Responder" (`/avaliar/[assignment_id]`).
+- **Histórico de avaliações**: o que o member já respondeu, agrupado por ciclo.
 
-V1 **sem gráfico de linha temporal**. Comparação ano-sobre-ano fica pra Sprint 2+ (depende do segundo ciclo existir).
+V1 **sem gráfico de linha temporal** nem comparação entre ciclos (§4).
 
 #### Responder pesquisa (`/avaliar/[assignment_id]`)
 - **Aviso de single-session no topo** (banner informativo, semantic neutral/info): "Esta pesquisa tem **N perguntas** e leva cerca de **M minutos**. Responda em uma sessão — **não é possível salvar para continuar depois**. Se você fechar o navegador antes de enviar, o progresso é perdido." Ver §3.11 pra arquitetura.
@@ -123,7 +116,7 @@ V1 **sem gráfico de linha temporal**. Comparação ano-sobre-ano fica pra Sprin
   2. **Botão "Copiar prompt de normalização"**: copia pro clipboard um prompt pronto pra o usuário levar ao Claude/ChatGPT dele e normalizar o próprio texto antes de colar. Texto do prompt:
      > "Reescreva o texto a seguir preservando o feedback factual, mas removendo: bordões pessoais, referências a eventos específicos identificáveis, expressões idiomáticas regionais, e qualquer detalhe que possa identificar o autor. Mantenha o conteúdo objetivo. Texto: [texto do usuário]"
   Esta escolha é deliberada: a plataforma não chama IA por conta própria (custo + dependência no caminho crítico de submissão), mas empodera o usuário a fazer isso por si.
-- **Quando comentários são obrigatórios** (qualquer um dos dois tipos): exibir banner em destaque no topo da página com cor de alerta (semantic warning/danger), texto explícito ("Comentários obrigatórios neste ciclo aumentam o risco de identificação por estilo de escrita. Saiba mais."), e link pra `docs/COMMENTS_RISK.md` no repositório.
+- **Quando comentários são obrigatórios**: exibir banner em destaque no topo da página com cor de alerta (semantic warning/danger), texto explícito ("Comentários obrigatórios neste ciclo aumentam o risco de identificação por estilo de escrita. Saiba mais."), e link pra `docs/COMMENTS_RISK.md` no repositório.
 - Botão "Enviar avaliação" — submete tudo de uma vez. Sem salvar rascunho na V1 (V1.1 considera).
 - Após enviar, redireciona pra dashboard com toast "Avaliação enviada com sucesso. Obrigado."
 
@@ -137,8 +130,7 @@ Aparece apenas quando o ciclo terminou e há respondentes suficientes (ver `ANON
   - Notas por categoria (liderado/par/líder/gestor + customizadas) **conforme regra de agrupamento** (§3.6 + `ANONYMITY.md` §3.5). Categorias com <3 respondentes são agrupadas com vizinhas na hierarquia; o bucket exibe a **composição completa** do pool (ex.: "Líderes + Gestores"), ordenada por `hierarchy_level`.
   - Autoavaliação (`self`) sempre destacada separadamente, mesmo com 1 respondente (exceção estrutural — o avaliado já sabe o que respondeu).
 - **Por pergunta**: detalhamento por pergunta individual com nota média e distribuição.
-- **Comentários por pergunta** (se o ciclo teve `enable_per_question_comments`): lista de comentários textuais embaralhados (ver `ANONYMITY.md` §3.4), exibidos dentro do bloco da pergunta correspondente. Agrupados pela mesma regra das notas.
-- **Comentários finais** (se o ciclo teve `enable_final_comment`): lista de comentários gerais sobre o avaliado, em seção separada ao fim do relatório, embaralhados. Agrupados pela mesma regra.
+- **Comentários por pergunta** (nas perguntas com `supports_comment`, modelo C1): comentários textuais embaralhados (ver `ANONYMITY.md` §3.4), exibidos dentro do bloco da pergunta correspondente, rotulados pelo bucket de origem (mesma regra de agrupamento das notas). Não existe comentário final.
 - Botão "Baixar PDF": gera versão imprimível do relatório.
 
 #### Configurações (`/configuracoes`)
@@ -150,16 +142,15 @@ Aparece apenas quando o ciclo terminou e há respondentes suficientes (ver `ANON
 Acesso via item de menu visível apenas pra usuários com papel `admin`.
 
 #### Cadastro de colaboradores (`/admin/colaboradores`)
-- Lista de colaboradores cadastrados (nome, email, papel).
-- Botão "Cadastrar novo": modal com nome, email, papel. Após salvar, o usuário **não recebe e-mail imediatamente** — apenas é registrado.
-- Botão "Importar CSV": upload de arquivo com colunas `nome,email,papel`. Sistema valida e cria em lote.
+- Lista de colaboradores cadastrados (nome, email, papel, status de onboarding), com busca e filtro de inativos.
+- Botão "Cadastrar novo": nome + email. O colaborador é criado como `member` (promoção a admin não existe na UI — é operação de banco) e **recebe o e-mail de onboarding na hora** (§3.1).
+- Botão "Importar": upload de planilha Excel (`.xlsx`, modelo baixável com as colunas Nome e E-mail). O sistema valida e cria em lote, respeitando o limite de usuários (§3.9).
 - Cada colaborador tem ação "Editar" e "Desativar" (não deletar — preserva histórico).
 
-#### Categorias de avaliadores (`/admin/categorias`) — Sprint 1 dia 4-5+
+#### Categorias de avaliadores (`/admin/evaluator-role-categories`)
 
 CRUD das `evaluator_role_categories` da empresa. As 5 system (`self`/`subordinate`/`peer`/`leader`/`manager`) aparecem como read-only — admin pode renomear o `display_name` (tradução, ajuste vocabular), mas não pode deletar nem alterar `slug`/`hierarchy_level`. Admin pode criar categorias customizadas inserindo no espaço entre os defaults (level=15 entre subordinate e peer, level=25 entre peer e leader, etc) ou acima do topo (level=50). Customizadas podem ser soft-deletadas (`is_deleted=true`); ciclos antigos preservam o `display_name`. UI: tabela ordenada por `hierarchy_level` com indicador visual do gap disponível pra inserção.
 
-Tela é **deferida** — entra na Sprint 1 dia 4-5+; até lá, super_admin pode adicionar customizadas via SQL se um cliente precisar.
 
 #### Escalas (`/admin/escalas`)
 
@@ -191,21 +182,9 @@ Wizard de **6 telas**, navegação linear com indicador de progresso (stepper do
 - Apenas as categorias marcadas aparecem como opção de papel na Tela 5.
 - Botão "Próximo"
 
-**Tela 4 — Criar perguntas e templates**
-
-Sub-passo A — perguntas:
-- Lista de seções já cadastradas (com botão "Nova seção").
-- Dentro de cada seção, lista de perguntas (com botão "Nova pergunta").
-- CRUD inline simples.
-
-Sub-passo B — templates:
-- Lista de templates já criados pra este ciclo (com botão "Novo template").
-- Ao criar template: nome + checkboxes pra selecionar quais perguntas (de quais seções) entram nele.
-- Exemplo: template "Liderança completa" inclui todas as 5 seções; template "Colaborador operacional" inclui só 3 seções.
-
-Sub-passo C — atribuir template a cada avaliado:
-- Lista dos colaboradores selecionados na Tela 2.
-- Para cada um, select com os templates criados.
+**Tela 4 — Modelo por avaliado**
+- Para cada avaliado da Tela 2, um select com os modelos (templates) ativos da empresa. Com um único modelo, ele já vem selecionado; há atalho para aplicar o mesmo modelo a todos.
+- Perguntas, seções e modelos **não** são criados dentro do wizard: vivem nas telas próprias de cadastro (`/admin/questions`, `/admin/sections`, `/admin/modelos`) e são congelados no snapshot na ativação.
 
 Botão "Próximo".
 

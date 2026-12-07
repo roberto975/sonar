@@ -52,7 +52,7 @@ Todos os IDs de `responses` são **UUID v4** (aleatórios), não inteiros sequen
 
 Quando um avaliador submete suas respostas, elas **não vão direto pra `responses`**. O fluxo é:
 
-1. As respostas (notas + comentários por pergunta + comentário final) vão pra `pending_submissions` no Postgres (Neon, mesmo banco das tabelas de avaliação). O schema dessa tabela **não carrega `evaluator_id` nem `assignment_id` nem timestamp preciso** (ver §3.1).
+1. As respostas (notas + comentário por pergunta, quando houver) vão pra `pending_submissions` no Postgres (Neon, mesmo banco das tabelas de avaliação). O schema dessa tabela **não carrega `evaluator_id` nem `assignment_id` nem timestamp preciso** (ver §3.1).
 2. O `cycle_assignment` correspondente é marcado como concluído imediatamente — `is_completed = true`, único bit (sem progresso parcial). Atualiza o dashboard do avaliador.
 3. **Quando o ciclo encerra**, o cron diário (§3.10 — checa transições 1×/dia, 03:00 UTC) pega as respostas de `pending_submissions` **daquele ciclo já fechado**, **embaralha** a ordem (Fisher-Yates), **aplica a regra de agrupamento** (§3.5) **sobre o conjunto final de respondentes** gravando `evaluator_role` pós-agrupamento, grava em batch em `responses` (com `inserted_at_day = NOW()::date`), e **remove as rows processadas** — tudo em **uma única transação ACID**. Enquanto o ciclo está **ativo**, as respostas ficam intactas no buffer (sem agrupamento, sem `responses`, **sem relatório**): o agrupamento roda **uma única vez, no fechamento** (decisão 2026-06-09), pra ser função limpa de quem efetivamente respondeu — nunca incremental.
 
@@ -165,7 +165,7 @@ Esta regra é **codificada e fixa** — não é configurável pelo administrador
 
 ### 3.6 Transparência da regra de agrupamento durante a configuração
 
-Pra não esconder a regra do admin que cria o ciclo, a UI mostra em tempo real, na Tela 4 do wizard de criação, uma **simulação do agrupamento** baseada nas atribuições configuradas:
+Pra não esconder a regra do admin que cria o ciclo, a UI mostra em tempo real, na Tela 5 (Respondentes) do wizard de criação — com o resumo repetido na Tela 6 (Revisão) —, uma **simulação do agrupamento** baseada nas atribuições configuradas:
 
 - Cada categoria que **será agrupada** (por ter <3 respondentes) recebe borda amarela e mostra o bucket combinado em que cai: "1 gestor → entra no bucket **Líderes + Gestores**".
 - Quando o total de respondentes não-self é exatamente 2 (não dá pra formar trecho ≥3), eles caem em **Geral**, com borda laranja e o aviso "se ficar <2, será omitido do relatório".
@@ -404,13 +404,13 @@ Falha em qualquer etapa = nada persistido. Não existe estado meio-submetido ent
 
 ### 3.10 Shuffle de fechamento (cron diário)
 
-**Quando roda (1×/dia, meia-noite Brasil → 03:00 UTC):** o cron faz duas coisas, nesta ordem, numa única transação — (1) `cycle_run_daily()` ativa drafts vencidos e **fecha** ciclos cujo `response_window_end` passou; (2) o worker `runClosingShuffle` drena `pending_submissions` **apenas dos ciclos já `closed`** pra `responses`. Um ciclo que fecha hoje é finalizado no mesmo run. Madrugada local = menos submissões em curso = menos race entre submit e shuffle.
+**Quando roda (1×/dia, meia-noite Brasil → 03:00 UTC):** o cron faz duas coisas, nesta ordem, numa única transação — (1) `cycle_run_daily()` **fecha** ciclos cujo `response_window_end` passou (desde a M0029 ele não ativa mais drafts — ativação é só pelo wizard); (2) o worker `runClosingShuffle` drena `pending_submissions` **apenas dos ciclos já `closed`** pra `responses`. Um ciclo que fecha hoje é finalizado no mesmo run. Madrugada local = menos submissões em curso = menos race entre submit e shuffle.
 
 **Por que só no fechamento (decisão 2026-06-09):** o agrupamento (§3.5) tem que ser função do conjunto **final** de respondentes. O design anterior drenava o buffer todo dia e gravava `evaluator_role` pós-agrupamento de forma **imutável** sobre contagens parciais; como `is_completed` só cresce, uma categoria que cruzava 2→3 no meio da janela deixava no `responses` final um bucket de **contagem 1** — furando o piso ≥3 (§3.5) na leitura. Finalizar **uma única vez, no fechamento**, elimina isso: nenhuma resposta é carimbada sobre contagem parcial e o resultado é estável. Custo deliberado: enquanto ativo, **não há relatório** (tela nem PDF) — uma vista parcial só mostraria agrupamento provisório, exatamente o que se elimina.
 
 **Processo (uma única transação):**
 
-1. `cycle_run_daily()`: ativa drafts vencidos, **fecha** actives vencidos.
+1. `cycle_run_daily()`: **fecha** actives vencidos (M0029: não ativa drafts).
 2. Lê as rows de `pending_submissions` cujos ciclos estão `closed` (join em `cycles.status`).
 3. Embaralha em memória (Fisher-Yates, global).
 4. **Para cada `evaluatee`**, conta respondentes por categoria via `cycle_assignments.is_completed` (contagens **finais** — o ciclo já fechou) e **aplica o algoritmo de agrupamento (§3.5)** — produz o `evaluator_role` final por response (original / receptor do trecho agrupado / `'general'`). Respostas de categorias abaixo do piso são omitidas (§3.5).
@@ -520,7 +520,7 @@ Se um chefe coage subordinados a mostrarem suas respostas antes de submeter, o S
 O código fonte completo do Sonar está em [GitHub - link a definir]. Você pode:
 
 1. **Clonar o repositório** e ler o schema em `src/db/schema/` pra confirmar a separação descrita em §3.1 (`cycle_assignments`, `pending_submissions`, `responses`, `cycle_snapshot_*`).
-2. **Ler os endpoints de submissão** em `src/app/api/responses/` (ou a server action equivalente) pra confirmar o logging mínimo descrito em §3.7 + o submit atômico descrito em §3.9.
+2. **Ler a server action de submissão** em `src/app/(app)/avaliar/actions.ts` pra confirmar o logging mínimo descrito em §3.7 + o submit atômico descrito em §3.9.
 3. **Ler o worker de shuffle** em `src/lib/anonymity/shuffle.ts` (regra de agrupamento em `src/lib/anonymity/grouping.ts`) pra confirmar o embaralhamento + a aplicação do agrupamento descritos em §3.5 + §3.10.
 4. **Ler o trigger READ ONLY** das tabelas `cycle_snapshot_*` (migration de criação) pra confirmar a imutabilidade descrita em §3.12.
 5. **Comparar o hash do schema em produção** (`GET /api/audit/schema-hash`) com o do repositório. Reprodução: aplique as migrations de `src/db/migrations` em ordem num Postgres limpo (mesma major do Neon), rode as três queries de catálogo que estão em `src/app/api/audit/schema-hash/route.ts` (colunas + posture de RLS + nomes/comandos de policies, tudo em ordem alfabética), monte o mesmo JSON e calcule `sha256(JSON.stringify(...))`. O endpoint devolve o hash, o algoritmo e as contagens; ele lê **apenas catálogo** (nunca dados de linha) e roda sob o role da aplicação, sujeito a RLS fail-closed.
@@ -534,7 +534,9 @@ Se você encontrar uma falha que vaze anonimato, abra uma issue no GitHub — ou
 
 Cada mudança neste documento é registrada em commit no repositório público. Não há versão "interna" deste documento — o que está aqui é o que está no produto.
 
-**Última atualização** (2026-06-11, segunda revisão — auditoria completa do sistema): §3.1/§3.4/§3.9/§3.12/§6 corrigidos pra remover referências à tabela `response_final_comments` (descartada pelo modelo C1 **antes de existir** — o texto antigo a descrevia como viva) e à quinta tabela de snapshot `_section_questions` (não existe; `cycle_snapshot_questions` carrega o vínculo de seção diretamente). Mitigação 4 do §3.11 reescrita em duas camadas honestas: GRANTs revogados na M0034 (`UPDATE` no buffer; `UPDATE`/`DELETE` em `responses` — valem contra qualquer sessão da aplicação, inclusive session var `super_admin`) vs. policies por session var (protegem contra bugs, não contra roubo da connection string — limite agora explícito).
+**Última atualização** (2026-12-07): correções de texto sem mudança de comportamento — §3.3 não cita mais comentário final; §3.6 aponta a simulação de agrupamento para a Tela 5 (e o resumo na Tela 6), onde ela de fato está; §3.10 registra que `cycle_run_daily()` só fecha ciclos desde a M0029; §6 aponta a server action de submissão real.
+
+**2026-06-11** (segunda revisão — auditoria completa do sistema): §3.1/§3.4/§3.9/§3.12/§6 corrigidos pra remover referências à tabela `response_final_comments` (descartada pelo modelo C1 **antes de existir** — o texto antigo a descrevia como viva) e à quinta tabela de snapshot `_section_questions` (não existe; `cycle_snapshot_questions` carrega o vínculo de seção diretamente). Mitigação 4 do §3.11 reescrita em duas camadas honestas: GRANTs revogados na M0034 (`UPDATE` no buffer; `UPDATE`/`DELETE` em `responses` — valem contra qualquer sessão da aplicação, inclusive session var `super_admin`) vs. policies por session var (protegem contra bugs, não contra roubo da connection string — limite agora explícito).
 
 **2026-06-11 (primeira revisão)**: Mitigação 1 do §3.11 reescrita pro que **existe de fato** — a trilha de auditoria externa foi implementada (Better Stack, workspace separado; logger central tipado em `src/lib/logger.ts` cobrindo auth, escritas/drenagens do buffer em contagens, cron, encerramentos e exports) e o documento agora declara explicitamente o limite: queries ad-hoc de operador direto no banco **não** geram linha externa hoje (captura statement-level exige `pgaudit`/tier alto no Neon — compromisso de roadmap registrado), e "imutável" significa não-editável (deleção da fonte inteira é possível pelo dono da conta, porém detectável). §3.7 atualizado com o catálogo tipado; Mitigação 4 alinhada.
 
