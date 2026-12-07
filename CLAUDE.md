@@ -140,7 +140,7 @@ A árvore acima é o desenho original; a estrutura real segue esse espírito com
 - ✅ V1 entregue e em uso pela Jobin: auth (login + onboarding + JWT Plano B), multi-tenancy (RLS forçada + `sonar_app`), CRUDs admin, wizard de ciclo (6 telas), pipeline anônimo completo (submit single-session → `pending_submissions` → shuffle de fechamento → `responses`), relatório + PDF do avaliado, exports do admin (PDF por avaliado + planilha de notas), e-mails (onboarding, convite, lembrete, resultados), headers de segurança, rate limit, `/api/audit/schema-hash`, `/configuracoes`, trilha externa (Better Stack), README + LICENSE.
 - ✅ 37 migrations (M0000–M0036); testes vitest no CI (lint/typecheck/test/build).
 - ✅ Repositório **público** no GitHub.
-- ⚠️ Cron diário (`/api/cron/daily`) sem execução bem-sucedida registrada — ciclos estão sendo encerrados manualmente. Correção em andamento (`docs/PLANO-DIRETORIA.md`, PR 4).
+- ⚠️ Cron diário (`/api/cron/daily`) sem execução bem-sucedida registrada — ciclos estão sendo encerrados manualmente. Correção em andamento (`docs/PLANO-DIRETORIA.md`, PR 5).
 - 🔄 **Em andamento:** mudanças pedidas pela diretoria em 07/12/2026 (relatório com liberação posterior e responsável pelo feedback, interpretação das perguntas, cargo e líder direto, filtro de comentários, autoavaliação identificada, relatório orientado a desenvolvimento, reset de senha). Fila de PRs, escopo e decisões em **`docs/PLANO-DIRETORIA.md`**.
 - ⬜ Cláusula contratual com Jobin não revisada juridicamente.
 
