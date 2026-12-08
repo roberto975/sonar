@@ -78,7 +78,7 @@ function loadDevTarget() {
   );
   if (appRole === ownerRole) {
     fail(
-      `DATABASE_URL and DATABASE_URL_UNPOOLED in ${DEV_ENV_FILE} use the same role. DATABASE_URL must connect as the app role (sonar_app).`,
+      `DATABASE_URL and DATABASE_URL_UNPOOLED in ${DEV_ENV_FILE} use the same role. DATABASE_URL must connect as the app role (sonar_app) and DATABASE_URL_UNPOOLED as the owner role (neondb_owner).`,
     );
   }
 
