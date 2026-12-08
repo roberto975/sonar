@@ -476,6 +476,26 @@ Quando um ciclo vira `active`, o sistema **copia** as rows relevantes do pool pr
 
 **Decisão arquitetural: tabelas separadas vs flag.** Considerada a alternativa de manter `sections`/`questions`/`templates` com uma flag `is_snapshot` e `cycle_id` opcional, mas rejeitada: (a) torna toda query do CRUD do pool ter que filtrar `is_snapshot = false`, fácil esquecer e vazar snapshot pra UI de edição; (b) torna toda query de pesquisa filtrar por `cycle_id` e `is_snapshot = true`, idem; (c) READ ONLY via trigger fica mais complicado (precisa diferenciar UPDATE em snapshot vs pool). Tabelas separadas mantêm os dois contextos (pool/CRUD vs pesquisa/snapshot) com queries naturalmente disjuntas e schema mais legível.
 
+### 3.13 Quem avaliou não lê o relatório de quem avaliou (ataque de subtração)
+
+**O problema.** O admin participa de ciclos como avaliador (M0030) e lê os relatórios da empresa (M0033). Quem avaliou uma pessoa conhece as próprias respostas, então, ao ler o relatório dela, consegue **subtraí-las** dos agregados:
+- com exatamente **2 avaliadores não-self** (bucket "Geral"), o que sobra **são** as respostas do outro avaliador, notas e comentários. O admin ainda sabe quem é essa pessoa, porque lê `cycle_assignments`;
+- com **3 ou mais**, o que sobra é a média dos outros, o mesmo nível de agregação que o relatório já mostra.
+
+A nota final tem a mesma propriedade, porque é linear nas notas: com 2 avaliadores, `2 × nota final − a própria nota` = a nota do outro (o teste `src/lib/reports/rater-access.test.ts` demonstra a conta).
+
+**A regra (M0037, decisão 2026-12-07).** "Avaliou" = atribuição **concluída**, com o admin como avaliador e outra pessoa como avaliada. A autoavaliação nunca bloqueia (o admin lê o próprio relatório) e uma atribuição não respondida não colocou nada nos dados.
+- **Relatório (PDF):** fechado para o admin que avaliou a pessoa, com qualquer número de avaliadores. A página do ciclo mostra "Você avaliou" no lugar do botão.
+- **Planilha de notas:** continua com a nota final quando houve 3 ou mais avaliadores (a subtração só revela a média dos outros). Quando houve exatamente 2, a linha da pessoa sai com as notas em branco e a situação "Nota oculta: você avaliou esta pessoa".
+
+**Onde é aplicada.** Duas camadas, com a mesma definição:
+- **RLS:** a policy de admin em `responses` não devolve nenhuma linha sobre quem o admin avaliou no ciclo, e a policy de admin em `cycle_report_meta` esconde a linha no caso de exatamente 2 avaliadores. As duas falham fechado se `app.current_user_id` não estiver definido. Testes no `db:check` (M0037 R1–R5, M1–M4, F1–F2).
+- **Aplicação:** `src/lib/reports/rater-access.ts` aplica a regra antes do banco, para o admin receber uma mensagem clara em vez de um relatório vazio.
+
+**Limites honestos.**
+- **A regra vale por pessoa.** Outro admin que não avaliou a pessoa baixa o relatório normalmente e pode repassá-lo a quem avaliou. O sistema não impede essa troca fora dele; isso fica com o contrato (§2) e com a trilha de exports (§3.11), que registra quem baixou cada PDF e planilha.
+- **Com 3 ou mais avaliadores, quem avaliou ainda deduz a média dos outros pela nota final.** É o nível de agregação que o produto já aceita para todo leitor.
+
 ---
 
 ## 4. O que cada parte precisa confiar
@@ -534,7 +554,9 @@ Se você encontrar uma falha que vaze anonimato, abra uma issue no GitHub — ou
 
 Cada mudança neste documento é registrada em commit no repositório público. Não há versão "interna" deste documento — o que está aqui é o que está no produto.
 
-**Última atualização** (2026-12-07): correções de texto sem mudança de comportamento — §3.3 não cita mais comentário final; §3.6 aponta a simulação de agrupamento para a Tela 5 (e o resumo na Tela 6), onde ela de fato está; §3.10 registra que `cycle_run_daily()` só fecha ciclos desde a M0029; §6 aponta a server action de submissão real.
+**Última atualização** (2026-12-08): nova §3.13. O admin que avaliou uma pessoa num ciclo não baixa o relatório dela e, quando foi um de exatamente 2 avaliadores, não vê a nota final dela na planilha. A regra fecha o ataque de subtração aberto desde a M0030 + M0033 e é aplicada em RLS (M0037) e na aplicação.
+
+**2026-12-07**: correções de texto sem mudança de comportamento — §3.3 não cita mais comentário final; §3.6 aponta a simulação de agrupamento para a Tela 5 (e o resumo na Tela 6), onde ela de fato está; §3.10 registra que `cycle_run_daily()` só fecha ciclos desde a M0029; §6 aponta a server action de submissão real.
 
 **2026-06-11** (segunda revisão — auditoria completa do sistema): §3.1/§3.4/§3.9/§3.12/§6 corrigidos pra remover referências à tabela `response_final_comments` (descartada pelo modelo C1 **antes de existir** — o texto antigo a descrevia como viva) e à quinta tabela de snapshot `_section_questions` (não existe; `cycle_snapshot_questions` carrega o vínculo de seção diretamente). Mitigação 4 do §3.11 reescrita em duas camadas honestas: GRANTs revogados na M0034 (`UPDATE` no buffer; `UPDATE`/`DELETE` em `responses` — valem contra qualquer sessão da aplicação, inclusive session var `super_admin`) vs. policies por session var (protegem contra bugs, não contra roubo da connection string — limite agora explícito).
 

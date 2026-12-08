@@ -33,7 +33,8 @@
  *      migrations 0003 and 0004 survived the REVOKE PUBLIC and any
  *      intentional withholdings.
  *
- * Loads .env.local through Node's --env-file flag.
+ * Loads .env.local through Node's --env-file flag; `npm run db:check:dev`
+ * runs it against the Neon dev branch instead (scripts/db-dev.mjs).
  *
  * Usage: `npm run db:check`
  */
@@ -4010,6 +4011,95 @@ try {
         );
       }
 
+      // ============================================================
+      // M0037 — an admin does not read the report of someone they rated
+      // (docs/ANONYMITY.md §3.13). Admin A1 completes peer assignments
+      // for USERS[0] (5 non-self raters) and USERS[3] (2 raters), leaves
+      // one for USERS[4] unanswered, and completes a self-assessment.
+      // USERS[6] (2 raters) was not rated by A1.
+      // ============================================================
+      await client.query("SELECT set_config('app.current_user_role', 'super_admin', true)");
+      const m37Assign = async (evaluatorId, evaluateeId, categoryId, completed) => {
+        await client.query(
+          `INSERT INTO cycle_assignments (
+             cycle_id, evaluator_id, evaluatee_id,
+             evaluator_role_category_id, template_id
+           ) VALUES ($1, $2, $3, $4, $5)`,
+          [M17_CYCLE_ACTIVE, evaluatorId, evaluateeId, categoryId, TEMPLATE_A],
+        );
+        if (completed) {
+          await client.query(
+            `UPDATE cycle_assignments SET is_completed = true
+              WHERE cycle_id = $1 AND evaluator_id = $2 AND evaluatee_id = $3`,
+            [M17_CYCLE_ACTIVE, evaluatorId, evaluateeId],
+          );
+        }
+      };
+      await m37Assign(A1_ID, M17_USERS[0], CAT.peer, true);
+      await m37Assign(A1_ID, M17_USERS[3], CAT.peer, true);
+      await m37Assign(A1_ID, M17_USERS[4], CAT.peer, false);
+      await m37Assign(A1_ID, A1_ID, CAT.self, true);
+
+      for (const [evaluateeId, role] of [
+        [M17_USERS[3], "general"],
+        [M17_USERS[4], "peer"],
+        [M17_USERS[6], "general"],
+        [A1_ID, "self"],
+      ]) {
+        await client.query(
+          `INSERT INTO responses (
+             cycle_id, evaluatee_id, snapshot_question_id,
+             evaluator_role, score
+           ) VALUES ($1, $2, $3, $4, 4)`,
+          [M17_CYCLE_ACTIVE, evaluateeId, SNAP_Q, role],
+        );
+      }
+      for (const [evaluateeId, count] of [
+        [M17_USERS[0], 5],
+        [M17_USERS[3], 2],
+        [M17_USERS[6], 2],
+        [A1_ID, 3],
+      ]) {
+        await client.query(
+          `INSERT INTO cycle_report_meta (
+             cycle_id, evaluatee_id, non_self_respondent_count, final_score
+           ) VALUES ($1, $2, $3, 80)`,
+          [M17_CYCLE_ACTIVE, evaluateeId, count],
+        );
+      }
+
+      await client.query("SELECT set_config('app.current_user_role', 'admin', true)");
+      await client.query("SELECT set_config('app.current_company_id', $1, true)", [COMPANY_A]);
+      await client.query("SELECT set_config('app.current_user_id', $1, true)", [A1_ID]);
+      const m37Count = async (table, evaluateeId) => {
+        const res = await client.query(
+          `SELECT count(*)::int AS n FROM ${table}
+            WHERE cycle_id = $1 AND evaluatee_id = $2`,
+          [M17_CYCLE_ACTIVE, evaluateeId],
+        );
+        return res.rows[0].n;
+      };
+      const m37Expect = async (label, table, evaluateeId, expected) => {
+        const n = await m37Count(table, evaluateeId);
+        if (expected === "some" ? n < 1 : n !== expected) {
+          throw new Error(`M0037 ${label}: got ${n} rows (expected ${expected})`);
+        }
+      };
+      await m37Expect("R1 responses of a rated evaluatee (5 raters)", "responses", M17_USERS[0], 0);
+      await m37Expect("R2 responses of a rated evaluatee (2 raters)", "responses", M17_USERS[3], 0);
+      await m37Expect("R3 responses behind an unanswered assignment", "responses", M17_USERS[4], "some");
+      await m37Expect("R4 responses of an evaluatee the admin did not rate", "responses", M17_USERS[6], "some");
+      await m37Expect("R5 the admin's own responses (self never blocks)", "responses", A1_ID, "some");
+      await m37Expect("M1 meta of a rated evaluatee with 5 raters", "cycle_report_meta", M17_USERS[0], 1);
+      await m37Expect("M2 meta of a rated evaluatee with exactly 2 raters", "cycle_report_meta", M17_USERS[3], 0);
+      await m37Expect("M3 meta of a 2-rater evaluatee the admin did not rate", "cycle_report_meta", M17_USERS[6], 1);
+      await m37Expect("M4 the admin's own meta", "cycle_report_meta", A1_ID, 1);
+
+      // Fail-closed: an admin context without a user id reads nothing.
+      await client.query("SELECT set_config('app.current_user_id', '', true)");
+      await m37Expect("F1 responses without a user id", "responses", M17_USERS[6], 0);
+      await m37Expect("F2 meta without a user id", "cycle_report_meta", M17_USERS[6], 0);
+
       // Tests 13 + 25: super_admin DELETE cycle cascades to responses
       await client.query("SELECT set_config('app.current_user_role', 'super_admin', true)");
       const beforeDelete = await client.query(
@@ -4035,6 +4125,7 @@ try {
       console.log("M0017 behavioral OK:");
       console.log("  - pending RLS asymmetric (1,2,5,6,7): own INSERT OK; cross-evaluator RLS WITH CHECK loud reject; admin/member zero SELECT; super_admin all");
       console.log("  - responses RLS SELECT-only (8,9,10,11,12): admin/member UPDATE/DELETE silent; member sees own as evaluatee; admin sees company");
+      console.log("  - M0037 (R1-R5, M1-M4, F1-F2): admin reads no responses about someone they rated; meta hidden only at exactly 2 raters; unanswered/self never block; fail-closed without user id");
       console.log("  - cascade DELETE (13,25): super_admin cycle DELETE propagates to responses");
       console.log("  - cascade/shuffle behavior retired from SQL in M0023; now covered by vitest (simulateGrouping) + the Node shuffle worker");
 

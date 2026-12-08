@@ -15,6 +15,7 @@ import {
   users,
 } from "@/db/schema";
 import type { CompanyContext } from "@/lib/auth/context";
+import { getEvaluateesRatedBy } from "@/lib/reports/rater-access";
 
 /**
  * Reads + shared types for /admin/ciclos. `server-only`: touches the
@@ -610,6 +611,21 @@ export async function getCycleSummary(
       totals,
     };
   });
+}
+
+/**
+ * The evaluatees the signed-in admin rated in this cycle. Their report
+ * download is replaced by a notice (docs/ANONYMITY.md §3.13). Always empty
+ * for super_admin, who never takes part in a cycle.
+ */
+export async function listEvaluateesRatedByViewer(
+  ctx: CompanyContext,
+  cycleId: string,
+): Promise<Set<string>> {
+  if (ctx.role !== "admin") return new Set();
+  return withTenant(ctx, (tx) =>
+    getEvaluateesRatedBy(tx, cycleId, ctx.userId),
+  );
 }
 
 /** Companies for the super_admin EmpresaFilter. Empty for non-super

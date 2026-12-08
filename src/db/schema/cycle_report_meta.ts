@@ -29,7 +29,10 @@
  *     content now. The content is the POST-grouping aggregate (identical to
  *     the evaluatee's view) — evaluator anonymity is untouched. This
  *     reversed the M0028/M0030 "completion status only" stance; see the
- *     M0033 migration header for the rationale. Fail-closed for everyone
+ *     M0033 migration header for the rationale. M0037 carves one exception:
+ *     the row is hidden from an admin who was one of exactly 2 non-self
+ *     raters of that evaluatee (2 × final score − own score = the other
+ *     rater's score; docs/ANONYMITY.md §3.13). Fail-closed for everyone
  *     else.
  * Regenerable (the worker upserts on re-run) — no immutability trigger, unlike
  * `responses`.
