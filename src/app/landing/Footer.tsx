@@ -1,5 +1,7 @@
 import Link from "next/link";
 
+import { toDateInputBRT } from "@/lib/dates";
+
 import { GITHUB_URL } from "./constants";
 
 /**
@@ -78,7 +80,7 @@ export function LandingFooter() {
 
       <div className="mx-auto mt-10 max-w-5xl border-t border-border-subtle pt-6">
         <p className="text-xs text-text-tertiary">
-          © {new Date().getFullYear()} {operatorName ?? "Sonar"}. Código sob
+          © {toDateInputBRT(new Date()).slice(0, 4)} {operatorName ?? "Sonar"}. Código sob
           licença AGPL-3.0.
         </p>
       </div>
