@@ -14,6 +14,22 @@ A arquitetura do Sonar garante anonimato no plano técnico (ver [ANONYMITY.md](.
 
 O risco é maior em **ciclos pequenos** (3–5 respondentes por avaliado), onde reconhecer dois ou três estilos já ajuda a deduzir o resto.
 
+## Como escrever um comentário útil
+
+Um comentário útil tem três partes:
+
+1. **O comportamento** que você observou, como um padrão (não um episódio com data).
+2. **O impacto** dele no trabalho ou no time.
+3. **Uma sugestão** do que manter ou mudar.
+
+Exemplo: “Costuma avisar dos atrasos só no dia da entrega, o que deixa o time sem tempo de replanejar. Avisar assim que perceber o risco ajudaria muito.”
+
+Falar do padrão, e não de um episódio específico, também protege o seu anonimato (veja abaixo).
+
+### O filtro de comentários
+
+Ao responder, o Sonar recusa comentários que não passam numa verificação de qualidade: menos de 20 caracteres, letra ou trecho repetido, sequência de teclado, texto sem palavras de verdade ou igual ao de outra pergunta. O aviso aparece no próprio campo, e o envio fica bloqueado até a correção; as outras respostas continuam na tela. **O texto recusado não é guardado em lugar nenhum**: nem no banco, nem em log, nem na trilha de auditoria. A mesma verificação roda no servidor (`src/lib/evaluations/comment-quality.ts`).
+
 ## Como escrever um comentário anônimo
 
 1. **Normalize o texto com uma IA.** Escreva o que quer dizer e peça a uma IA (ChatGPT, Claude…) que reescreva em linguagem neutra e impessoal. É a forma mais simples de apagar o estilo sem perder o conteúdo (prompt abaixo).
@@ -46,10 +62,14 @@ Tornar comentários obrigatórios é um trade-off legítimo:
 - **Ganho**: mais material qualitativo no relatório, sem "comentários vazios" porque era opcional.
 - **Custo**: em respostas curtas e obrigatórias, o estilo pessoal fica mais visível — especialmente em ciclos com poucos respondentes por classe.
 
-Se ativar a obrigatoriedade, **comunique à equipe com antecedência** e **aponte estas orientações**. Em ciclos grandes (10+ respondentes por avaliado) ou em feedback de desenvolvimento, o trade-off costuma valer; em ciclos pequenos com peso na carreira, considere manter os comentários **opcionais**, reforçando que ajudam muito o avaliado.
+Se ativar a obrigatoriedade, **comunique à equipe com antecedência** e **aponte estas orientações**.
+
+**O filtro e o estilo de escrita (decisão 07/12/2026).** O filtro exige um mínimo de texto, e texto mais longo dá mais material de estilo, o que aumenta o risco de identificação. A estrutura comum do guia (comportamento → impacto → sugestão) puxa no sentido contrário: comentários escritos no mesmo formato se parecem mais entre si. Por isso o guia pede o comportamento como padrão, sem episódio datado, e a normalização com IA continua recomendada. Em ciclos grandes (10+ respondentes por avaliado) ou em feedback de desenvolvimento, o trade-off costuma valer; em ciclos pequenos com peso na carreira, considere manter os comentários **opcionais**, reforçando que ajudam muito o avaliado.
 
 ---
 
 ## Última atualização
+
+08/12/2026: guia "comportamento → impacto → sugestão", filtro de comentários e o trade-off com o estilo de escrita.
 
 02/06/2026.

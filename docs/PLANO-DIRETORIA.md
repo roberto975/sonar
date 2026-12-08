@@ -25,7 +25,6 @@ O próximo ciclo da Jobin é um **teste das funcionalidades novas**. A ordem da 
 
 | # | PR | Migration | Necessário até |
 |---|---|---|---|
-| 15 | Item 5 — filtro de comentários | — | quarta |
 | 16 | Item 8b — comunicação pré-ciclo | — | quarta |
 | 17 | Reset de senha por e-mail | M0044 | quarta (ideal) |
 | 18 | Item 8a — relatório orientado a desenvolvimento | — | data de liberação |
@@ -35,19 +34,6 @@ Os números das migrations seguem a ordem acima e mudam se a ordem mudar. Toda m
 ---
 
 ## 3. Escopo de cada PR
-
-### PR 15 — Item 5: filtro de comentários
-- **Função pura, com testes, igual no cliente e no servidor:** se passa no cliente, passa no servidor.
-- **Restritivo e ao vivo:** alerta no campo e envio bloqueado enquanto houver comentário reprovado.
-- **Checks:**
-  - mínimo de caracteres em todo comentário preenchido;
-  - tecla repetida e padrão repetido;
-  - diversidade de caracteres;
-  - compressibilidade (complexidade Lempel-Ziv em TypeScript puro);
-  - repetição entre perguntas e seções;
-  - texto aleatório de teclado, com exceção para siglas.
-- **O conteúdo rejeitado não é registrado em lugar nenhum:** nem log, nem auditoria, nem banco.
-- **Âncoras de qualidade:** guia "comportamento observável → impacto → sugestão", conciliado com a orientação de anonimato (comportamento geral, sem episódio datado). O trade-off com estilo de escrita é registrado no `COMMENTS_RISK.md`.
 
 ### PR 16 — Item 8b: comunicação pré-ciclo
 - O convite ganha propósito (a descrição do ciclo, renomeada para "Propósito" no wizard), período avaliado, escopo e dicas de comentário. Continua sem nomear avaliados.
@@ -83,7 +69,6 @@ Os números das migrations seguem a ordem acima e mudam se a ordem mudar. Toda m
 
 ## 4. Decisões registradas em 07/12/2026
 
-- **Item 5:** filtro restritivo e ao vivo, com o critério de aceite do envio (§6, "Envio da avaliação").
 - **Item 8:** "como ler" sempre aberto ao abrir o relatório.
 - **Reset de senha:** opção R1; `super_admin` só via SQL.
 - **Planilha de notas do admin:** continua aberta. Exceção: quando o admin foi um de exatamente 2 avaliadores de uma pessoa, a nota final dela sai em branco para ele (M0037, `ANONYMITY.md` §3.13).
@@ -123,6 +108,11 @@ Preenchidos à medida que cada PR entra; viram o roteiro da rodada de teste com 
 - **Cron:** o ciclo de teste fecha sozinho na primeira execução do cron (03:00 UTC) depois do fim da janela, com `cron.daily_run` e `cyclesClosed: 1` no Better Stack.
 - **Ciclo com prazo vencido e ainda aberto:** na lista de ciclos e na home do admin ele aparece como "Aguardando encerramento". Nos detalhes, um aviso diz quando o prazo terminou e traz o botão "Encerrar ciclo" em destaque; encerrar por ali libera os relatórios na hora. As datas da página de detalhes seguem o horário de Brasília (o prazo "até 09/12" não aparece mais como 10/12).
 - **Admin que avaliou alguém (M0037):** na página do ciclo encerrado, a pessoa que ele avaliou aparece com "Você avaliou" no lugar de "Baixar PDF", e o link direto do PDF responde com a mesma explicação. Na planilha, a linha dela vem completa se houve 3 ou mais avaliadores; com exatamente 2, as notas vêm em branco com "Nota oculta: você avaliou esta pessoa". Os demais PDFs e notas continuam disponíveis, e o admin continua lendo o próprio relatório.
+- **Filtro de comentários (item 5):**
+  - ao digitar "kkkkk", "asdfasdf", "bom bom bom bom", "nada a declarar nada a declarar nada a declarar", menos de 20 caracteres ou o mesmo texto de outra pergunta, o campo fica vermelho com o motivo e o envio não passa; corrigir libera;
+  - siglas em maiúsculas ("CRM", "KPI") e comentários normais passam;
+  - nenhuma resposta some ao bloquear;
+  - o "?" ao lado do comentário e a página /docs/comments-risk mostram o guia "comportamento → impacto → sugestão".
 - **Sugestões do organograma (item 7):**
   - com "Liderados" marcada na Tela 3, a Tela 5 de um ciclo novo já traz os liderados diretos de cada avaliado em "Liderados", e o líder direto como responsável pelo feedback;
   - tirar um liderado da avaliação do líder mostra "Liderados diretos fora desta avaliação: …" no card e um resumo na Tela 6, sem impedir de seguir;

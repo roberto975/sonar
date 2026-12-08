@@ -209,7 +209,7 @@ Nenhuma aberta hoje. As decisões de arquitetura do pedido da diretoria (07/12/2
 
 ### Logging
 - Logger central em `src/lib/logger.ts` só aceita **eventos tipados** (cada evento declara exatamente os campos que saem; não existe payload livre).
-- Em rotas de submissão de resposta: só o evento `buffer_write` com `{ cycleId, rows }` — nunca avaliador, avaliado, notas ou comentários.
+- Em rotas de submissão de resposta: só o evento `buffer_write` com `{ cycleId, rows }` — nunca avaliador, avaliado, notas ou comentários. Comentário recusado pelo filtro de qualidade (`src/lib/evaluations/comment-quality.ts`) não é registrado em lugar nenhum.
 - Em rotas admin: log normal, mas nunca incluindo respostas individuais.
 - **Erro em caminho que toca respostas é logado com `summarizeError` (`src/lib/error-summary.ts`): nome + código, nunca a mensagem nem o objeto do erro.** O Drizzle põe a query e os parâmetros na mensagem, então `console.error(err)` numa falha do shuffle imprime comentários e notas.
 

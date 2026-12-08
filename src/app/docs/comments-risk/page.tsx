@@ -74,6 +74,38 @@ export default function CommentsRiskPage() {
 
         <section className="flex flex-col gap-3">
           <h2 className="text-xl font-semibold text-text-primary">
+            Como escrever um comentário útil
+          </h2>
+          <ol className="flex list-decimal flex-col gap-2 pl-6">
+            <li>
+              <strong className="text-text-primary">O comportamento</strong>{" "}
+              que você observou, como um padrão (não um episódio com data).
+            </li>
+            <li>
+              <strong className="text-text-primary">O impacto</strong> dele no
+              trabalho ou no time.
+            </li>
+            <li>
+              <strong className="text-text-primary">Uma sugestão</strong> do
+              que manter ou mudar.
+            </li>
+          </ol>
+          <p>
+            Exemplo: “Costuma avisar dos atrasos só no dia da entrega, o que
+            deixa o time sem tempo de replanejar. Avisar assim que perceber o
+            risco ajudaria muito.”
+          </p>
+          <p>
+            Ao responder, o Sonar recusa comentários com menos de 20
+            caracteres, com letra ou trecho repetido, sequência de teclado,
+            texto sem palavras ou igual ao de outra pergunta. O aviso aparece
+            no campo e as outras respostas continuam na tela. O texto recusado
+            não é guardado em lugar nenhum.
+          </p>
+        </section>
+
+        <section className="flex flex-col gap-3">
+          <h2 className="text-xl font-semibold text-text-primary">
             Como escrever um comentário anônimo
           </h2>
           <ol className="flex list-decimal flex-col gap-2 pl-6">
