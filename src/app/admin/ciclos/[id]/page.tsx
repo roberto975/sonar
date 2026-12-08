@@ -2,6 +2,8 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { getCompanyContext } from "@/lib/auth/context";
+import { isAwaitingClose } from "@/lib/cycles/awaiting-close";
+import { formatDateBRT } from "@/lib/dates";
 
 import {
   getCycleAnyCompany,
@@ -38,8 +40,8 @@ export default async function CycleDetailsPage(props: {
       ? await listEvaluateesRatedByViewer(ctx, id)
       : new Set<string>();
 
-  const statusLabel =
-    summary.cycle.status === "active" ? "Ativo" : "Encerrado";
+  const awaitingClose = isAwaitingClose(summary.cycle, new Date());
+  const status = statusPill(summary.cycle.status, awaitingClose);
   const progressPct =
     summary.totals.assignmentCount === 0
       ? 0
@@ -74,10 +76,10 @@ export default async function CycleDetailsPage(props: {
               Baixar notas (Excel)
             </a>
           )}
-          {summary.cycle.status === "active" && (
+          {summary.cycle.status === "active" && !awaitingClose && (
             <CloseCycleButton cycleId={id} />
           )}
-          <StatusPill status={summary.cycle.status} label={statusLabel} />
+          <StatusPill label={status.label} tone={status.tone} />
         </div>
       </div>
 
@@ -91,6 +93,13 @@ export default async function CycleDetailsPage(props: {
           </p>
         )}
       </header>
+
+      {awaitingClose && (
+        <AwaitingCloseNotice
+          cycleId={id}
+          deadline={formatDate(summary.cycle.responseWindowEnd)}
+        />
+      )}
 
       <Section title="Dados básicos">
         <dl className="grid grid-cols-1 gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
@@ -228,12 +237,60 @@ export default async function CycleDetailsPage(props: {
   );
 }
 
-function formatDate(d: Date) {
-  return new Date(d).toLocaleDateString("pt-BR", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
+// Brasília calendar day, like the cycle list: the server runs in UTC, and a
+// window ending 23:59 BRT is already the next day there (src/lib/dates.ts).
+const formatDate = formatDateBRT;
+
+/**
+ * The deadline passed and the cycle is still open
+ * (src/lib/cycles/awaiting-close.ts). The cron closes it right after
+ * midnight, so seeing this during the day means the cron did not run: the
+ * admin closes it here, which also releases the reports.
+ */
+function AwaitingCloseNotice({
+  cycleId,
+  deadline,
+}: {
+  cycleId: string;
+  deadline: string;
+}) {
+  return (
+    <section
+      className="flex flex-col gap-3 rounded-[var(--radius-md)] border px-4 py-3"
+      style={{
+        background: "color-mix(in oklab, var(--color-warning) 8%, transparent)",
+        borderColor:
+          "color-mix(in oklab, var(--color-warning) 40%, transparent)",
+      }}
+    >
+      <div className="flex flex-col gap-1">
+        <h2 className="text-sm font-semibold text-text-primary">
+          O prazo para responder terminou em {deadline}, mas o ciclo ainda não
+          foi encerrado.
+        </h2>
+        <p className="text-sm text-text-secondary">
+          Ninguém consegue mais responder, e os relatórios só ficam disponíveis
+          depois do encerramento. O encerramento automático roda todos os dias
+          logo depois da meia-noite (horário de Brasília). Se você está vendo
+          este aviso depois disso, ele não rodou: encerre o ciclo agora.
+        </p>
+      </div>
+      <CloseCycleButton cycleId={cycleId} emphasized />
+    </section>
+  );
+}
+
+function statusPill(
+  status: "active" | "closed" | "draft",
+  awaitingClose: boolean,
+): { label: string; tone: string } {
+  if (awaitingClose) {
+    return { label: "Aguardando encerramento", tone: "var(--color-warning)" };
+  }
+  // Drafts never get here: the page redirects them to the wizard.
+  return status === "active"
+    ? { label: "Ativo", tone: "var(--color-success)" }
+    : { label: "Encerrado", tone: "var(--text-secondary)" };
 }
 
 function Section({
@@ -266,19 +323,7 @@ function Item({
   );
 }
 
-function StatusPill({
-  status,
-  label,
-}: {
-  status: "active" | "closed" | "draft";
-  label: string;
-}) {
-  const tone =
-    status === "active"
-      ? "var(--color-success)"
-      : status === "closed"
-        ? "var(--text-secondary)"
-        : "var(--color-warning)";
+function StatusPill({ label, tone }: { label: string; tone: string }) {
   return (
     <span
       className="rounded-full px-3 py-1 text-xs font-medium"

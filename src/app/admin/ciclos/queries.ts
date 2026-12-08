@@ -15,6 +15,7 @@ import {
   users,
 } from "@/db/schema";
 import type { CompanyContext } from "@/lib/auth/context";
+import { isAwaitingClose } from "@/lib/cycles/awaiting-close";
 import { getEvaluateesRatedBy } from "@/lib/reports/rater-access";
 
 /**
@@ -48,6 +49,9 @@ export interface CycleRow {
   // active/closed → distinct evaluatee_id in cycle_assignments. Lets
   // the list show "3 avaliados" without an N+1.
   evaluateeCount: number;
+  /** Active with the response window over: waiting for the cron or the
+   *  admin to close it (src/lib/cycles/awaiting-close.ts). */
+  awaitingClose: boolean;
 }
 
 /** Discriminated result returned by every server action in this CRUD,
@@ -130,6 +134,7 @@ export async function listCycles(
     for (const c of counts) countByCycle.set(c.cycleId, c.n);
   }
 
+  const now = new Date();
   return rows.map(({ draftEvaluateeCount, ...rest }) => ({
     ...rest,
     status: rest.status as CycleStatus,
@@ -137,6 +142,7 @@ export async function listCycles(
       rest.status === "draft"
         ? draftEvaluateeCount
         : (countByCycle.get(rest.id) ?? 0),
+    awaitingClose: isAwaitingClose(rest, now),
   }));
 }
 

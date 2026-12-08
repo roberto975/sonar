@@ -224,7 +224,7 @@ Botão "Próximo".
   - Para cada avaliado: status agregado ("3 de 5 respostas").
   - O admin **não consegue caracterizar** quais avaliadores já responderam e quais faltam — nem por nome, nem por categoria. Saber quem falta enviesaria o admin (ex.: encerrar o ciclo antes de um avaliador específico responder, ou pressionar alguém individualmente), o que fere o anonimato na prática mesmo sem acesso a conteúdo.
 - Ações:
-  - "Encerrar ciclo" (manualmente, antes do prazo). O encerramento roda o shuffle de fechamento imediatamente — relatórios ficam disponíveis na hora.
+  - "Encerrar ciclo" (manualmente, antes do prazo, ou depois dele se o cron não fechou o ciclo — estado "Aguardando encerramento", §3.10). O encerramento roda o shuffle de fechamento imediatamente — relatórios ficam disponíveis na hora.
   - **Sem "Disparar lembrete agora"** (decisão 2026-06-10): um disparo manual confirmaria ao admin que existe alguém pendente *agora* e o incentivaria a cruzar com observação social. Lembretes são exclusivamente automáticos (cron, a cada 3 dias — §3.10), com o sistema sabendo quem está pendente sem nunca contar ao admin.
   - **Ciclo encerrado** (decisão 2026-06-10, M0033 — reverte o "admin nunca vê conteúdo de relatório" do V1 original):
     - **"Baixar PDF" por avaliado**: o mesmo documento pós-agrupamento que o avaliado baixa (buckets com rótulo + contagem, nunca nomes de avaliadores — o anonimato do avaliador não depende de quem lê o relatório). Indisponível sem quórum (≥2 não-self), mesma regra do relatório.
@@ -317,6 +317,7 @@ Ciclos têm 3 estados: **`draft` → `active` → `closed`**, transições **irr
 
 - **`draft`**: admin montando o ciclo. Pode editar tudo — lista de avaliados, atribuições, templates aplicados. Snapshot **ainda não existe**. Admin pode descartar o ciclo (delete) enquanto estiver em `draft`.
 - **`active`**: pesquisa em curso. Snapshot foi criado (imutável — `cycle_snapshot_*`, ver `ANONYMITY.md` §3.12). Respondentes podem submeter. Admin **não pode mais** editar a estrutura do ciclo.
+  - **Aguardando encerramento** (estado de exibição, não de banco): a janela de resposta terminou, mas o ciclo continua `active` até o cron (logo depois da meia-noite de Brasília) ou o admin encerrá-lo. Ninguém responde mais e ainda não há relatório. O admin vê "Aguardando encerramento" na lista, na home e nos detalhes do ciclo; nos detalhes, um aviso explica que ver esse estado durante o dia significa que o cron não rodou e traz o botão "Encerrar ciclo" em destaque. A comparação é a mesma do `cycle_run_daily()` (`response_window_end <= now()`).
 - **`closed`**: pesquisa fechada. Ninguém mais responde. O shuffle de fechamento drena `pending_submissions` → `responses` (no encerramento manual, imediatamente; no fechamento pelo cron, na mesma transação) e cada avaliado passa a ver o próprio relatório.
 
 **Dois períodos distintos** (entidade `Ciclo`, §1):

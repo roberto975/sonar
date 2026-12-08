@@ -4,21 +4,36 @@ import { useState, useTransition } from "react";
 
 import { closeCycle } from "../actions";
 
+const BUTTON_STYLE = {
+  default:
+    "border border-border-default text-text-primary hover:bg-surface-shallow",
+  emphasized: "bg-sonar-500 text-text-on-accent hover:bg-sonar-700",
+};
+
 /**
  * "Encerrar ciclo" — closes an active cycle now (active → closed) and
  * finalizes it (drains responses + writes the report meta), so the report is
  * available immediately instead of at the next daily cron. Irreversible, so it
  * confirms first.
+ *
+ * `emphasized`: the primary style, for a cycle past its deadline that the
+ * cron has not closed (src/lib/cycles/awaiting-close.ts).
  */
-export function CloseCycleButton({ cycleId }: { cycleId: string }) {
+export function CloseCycleButton({
+  cycleId,
+  emphasized = false,
+}: {
+  cycleId: string;
+  emphasized?: boolean;
+}) {
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
 
   function onClick() {
     if (
       !window.confirm(
-        "Encerrar o ciclo agora? Isso é irreversível: a janela de resposta " +
-          "fecha, as respostas são finalizadas e o relatório fica disponível.",
+        "Encerrar o ciclo agora? Isso é irreversível: ninguém mais consegue " +
+          "responder, as respostas são finalizadas e o relatório fica disponível.",
       )
     ) {
       return;
@@ -33,12 +48,16 @@ export function CloseCycleButton({ cycleId }: { cycleId: string }) {
   }
 
   return (
-    <div className="flex flex-col items-end gap-1">
+    <div
+      className={`flex flex-col gap-1 ${emphasized ? "items-start" : "items-end"}`}
+    >
       <button
         type="button"
         onClick={onClick}
         disabled={pending}
-        className="rounded-[var(--radius-md)] border border-border-default px-3 py-1.5 text-sm font-medium text-text-primary hover:bg-surface-shallow disabled:cursor-not-allowed disabled:opacity-50"
+        className={`rounded-[var(--radius-md)] px-3 py-1.5 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50 ${
+          emphasized ? BUTTON_STYLE.emphasized : BUTTON_STYLE.default
+        }`}
       >
         {pending ? "Encerrando…" : "Encerrar ciclo"}
       </button>

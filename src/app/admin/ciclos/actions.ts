@@ -28,6 +28,7 @@ import {
   parseStartDateBRT,
   toDateInputBRT,
 } from "@/lib/dates";
+import { summarizeError } from "@/lib/error-summary";
 import { audit } from "@/lib/logger";
 
 import {
@@ -1153,7 +1154,12 @@ export async function closeCycle(formData: FormData): Promise<ActionResult> {
       metaWritten: drained.metaWritten,
     });
   } catch (err) {
-    console.error(`[closeCycle] finalize threw for cycle ${cycleId}:`, err);
+    // Name and code only: a failed shuffle insert carries comments in the
+    // error message (src/lib/error-summary.ts).
+    console.error(
+      `[closeCycle] finalize threw for cycle ${cycleId}:`,
+      summarizeError(err),
+    );
   }
 
   // Results email to the evaluatees, right away (PRODUCT §3.10; M0035).

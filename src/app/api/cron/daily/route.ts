@@ -1,100 +1,139 @@
-import { timingSafeEqual } from "node:crypto";
-
 import { sql } from "drizzle-orm";
 
 import { withTenant } from "@/db";
-import { runClosingShuffle } from "@/lib/anonymity/shuffle";
+import { runClosingShuffle, type ShuffleResult } from "@/lib/anonymity/shuffle";
 import { SYSTEM_CONTEXT } from "@/lib/auth/system-context";
+import { checkCronAuthorization } from "@/lib/cron/authorization";
 import { dispatchCycleReminders } from "@/lib/cycles/dispatch-reminders";
 import { dispatchCycleResults } from "@/lib/cycles/dispatch-results";
-import { audit } from "@/lib/logger";
+import { summarizeError } from "@/lib/error-summary";
+import { audit, type CronStep } from "@/lib/logger";
 
 /**
  * Sonar — daily cron (Vercel Scheduled Function). PRIVACY-CRITICAL path.
  *
  * Closes due cycles (cycle_run_daily) and drains the just-closed cycles'
  * pending_submissions → responses (the Node closing shuffle), in ONE
- * super_admin transaction. M0029: the cron no longer activates drafts —
- * activation is the wizard's "Iniciar ciclo" (activateCycle) only. Auth: Vercel sends
- * `Authorization: Bearer ${CRON_SECRET}` to scheduled functions when the env
- * var is set on the project; anything else is rejected. `/api/*` is outside
- * the proxy matcher, so this handler gates itself (CLAUDE.md §7).
+ * super_admin transaction, then sends reminders and results e-mails. M0029:
+ * the cron no longer activates drafts; activation is the wizard's "Iniciar
+ * ciclo" (activateCycle) only. Auth: src/lib/cron/authorization.ts. `/api/*`
+ * is outside the proxy matcher, so this handler gates itself (CLAUDE.md §7).
  *
- * Logs counts only — never evaluator identity or answer content (§7).
+ * Every outcome leaves a line in the audit trail (docs/PLANO-DIRETORIA.md
+ * PR 5; until 08/12/2026 the route failed without a trace):
+ *   - cron.request_rejected: the 401, with the reason;
+ *   - cron.step_failed: a step threw, with the step and the error's name and
+ *     code. Never the message: it can carry query parameters, such as
+ *     comments in a failed shuffle insert (src/lib/error-summary.ts);
+ *   - cron.daily_run: the run finished, with counts.
+ * No line at all means Vercel did not call the route.
  */
 
-/**
- * Constant-time string comparison (2026-06-11 audit). A plain !== leaks
- * how many leading bytes matched through response timing; with a 32-byte
- * hex secret that is not realistically exploitable over HTTP, but
- * timingSafeEqual costs nothing. Length is compared first (timingSafeEqual
- * throws on length mismatch) — length itself is not secret here.
- */
-function timingSafeEquals(a: string, b: string): boolean {
-  const bufferA = Buffer.from(a, "utf8");
-  const bufferB = Buffer.from(b, "utf8");
-  if (bufferA.length !== bufferB.length) return false;
-  return timingSafeEqual(bufferA, bufferB);
-}
+const NO_REMINDERS = { cyclesReminded: 0, sent: 0, failed: 0 };
+const NO_RESULTS = { cycles: 0, sent: 0, failed: 0 };
 
 export async function GET(request: Request): Promise<Response> {
-  const secret = process.env.CRON_SECRET;
-  const authorization = request.headers.get("authorization");
-  if (!secret || !timingSafeEquals(authorization ?? "", `Bearer ${secret}`)) {
+  const rejection = checkCronAuthorization(
+    process.env.CRON_SECRET,
+    request.headers.get("authorization"),
+  );
+  if (rejection) {
+    audit.cronRejected({ reason: rejection });
     return new Response("Unauthorized", { status: 401 });
   }
 
+  // The step in progress, so a failure says where it happened.
+  const progress: { step: CronStep } = { step: "close_cycles" };
+  let lifecycle: LifecycleResult;
   try {
-    const shuffle = await withTenant(SYSTEM_CONTEXT, async (tx) => {
-      // Close due cycles FIRST (cycle_run_daily — M0029: it no longer
-      // activates drafts, only closes), so a cycle whose response window ended
-      // today is already 'closed' before the shuffle runs — the closing
-      // shuffle then finalizes its buffer in this same transaction.
-      await tx.execute(sql`SELECT cycle_run_daily()`);
-      // Drain pending → responses for CLOSED cycles only: grouping is applied
-      // once over the final respondent set (see runClosingShuffle). Active
-      // cycles' buffers are left untouched until they close.
-      return await runClosingShuffle(tx);
+    lifecycle = await closeAndFinalize(progress);
+  } catch (err) {
+    audit.cronStepFailed({
+      step: progress.step,
+      ...summarizeError(err),
+      fatal: true,
     });
-
-    // Reminders run AFTER the shuffle/lifecycle transaction commits: they
-    // send e-mail (external IO must not hold a DB transaction open) and act on
-    // cycles the lifecycle step may have just activated. Internally robust
-    // (per-cycle try/catch + Promise.allSettled), and wrapped here so a
-    // reminder failure never masks a successful shuffle/lifecycle run. Logs
-    // counts only (§7).
-    let reminders;
-    try {
-      reminders = await dispatchCycleReminders(SYSTEM_CONTEXT);
-    } catch (err) {
-      console.error("[cron] reminder dispatch failed:", err);
-      reminders = { cyclesReminded: 0, sent: 0, failed: 0 };
-    }
-
-    // Results email to evaluatees of cycles that just closed (or whose
-    // manual-close dispatch crashed — M0035 picker makes this the retry
-    // backstop). External IO, isolated like the reminders.
-    let results;
-    try {
-      results = await dispatchCycleResults(SYSTEM_CONTEXT, "cron");
-    } catch (err) {
-      console.error("[cron] results dispatch failed:", err);
-      results = { cycles: 0, sent: 0, failed: 0 };
-    }
-
-    // §3.11 external trail: the daily run and its counts (never content).
-    audit.cronRun({
-      shuffled: shuffle.shuffled,
-      omitted: shuffle.omitted,
-      evaluatees: shuffle.evaluatees,
-      metaWritten: shuffle.metaWritten,
-      remindersSent: reminders.sent,
-      remindersFailed: reminders.failed,
-    });
-
-    return Response.json({ ok: true, shuffle, reminders, results });
-  } catch {
-    // No detail leaked; the failure is observable via the 500 + platform logs.
     return new Response("cron run failed", { status: 500 });
+  }
+
+  // E-mail steps run AFTER the lifecycle transaction commits (external IO
+  // must not hold a DB transaction open). Each is isolated: a failure is
+  // logged and never masks the closes and the shuffle that already happened.
+  // Results also retries a manual close whose dispatch crashed (M0035).
+  const reminders = await runIsolatedStep(
+    "reminders",
+    () => dispatchCycleReminders(SYSTEM_CONTEXT),
+    NO_REMINDERS,
+  );
+  const results = await runIsolatedStep(
+    "results",
+    () => dispatchCycleResults(SYSTEM_CONTEXT, "cron"),
+    NO_RESULTS,
+  );
+
+  // §3.11 external trail: the daily run and its counts (never content).
+  const { cyclesClosed, shuffle } = lifecycle;
+  audit.cronRun({
+    cyclesClosed,
+    shuffled: shuffle.shuffled,
+    omitted: shuffle.omitted,
+    evaluatees: shuffle.evaluatees,
+    metaWritten: shuffle.metaWritten,
+    remindersSent: reminders.sent,
+    remindersFailed: reminders.failed,
+  });
+
+  return Response.json({ ok: true, cyclesClosed, shuffle, reminders, results });
+}
+
+interface LifecycleResult {
+  /** Cycles closed by this run; null if cycle_run_daily's reply had an
+   *  unexpected shape (logged as unknown rather than failing the run). */
+  cyclesClosed: number | null;
+  shuffle: ShuffleResult;
+}
+
+/**
+ * Closes due cycles, then drains the closed cycles' buffers, in one
+ * transaction. Closing comes FIRST, so a cycle whose response window ended
+ * today is already 'closed' when the shuffle runs and is finalized in this
+ * same run. The shuffle drains CLOSED cycles only: grouping is applied once,
+ * over the final respondent set, and active cycles' buffers stay untouched.
+ */
+async function closeAndFinalize(progress: {
+  step: CronStep;
+}): Promise<LifecycleResult> {
+  return withTenant(SYSTEM_CONTEXT, async (tx) => {
+    progress.step = "close_cycles";
+    const lifecycle = await tx.execute(
+      sql`SELECT cycle_run_daily() AS result`,
+    );
+    progress.step = "closing_shuffle";
+    const shuffle = await runClosingShuffle(tx);
+    return { cyclesClosed: readClosedCount(lifecycle.rows[0]), shuffle };
+  });
+}
+
+/** cycle_run_daily() returns json {timestamp, closed_cycles} (M0029). */
+function readClosedCount(row: unknown): number | null {
+  const result = (row as { result?: { closed_cycles?: unknown } } | undefined)
+    ?.result;
+  return typeof result?.closed_cycles === "number"
+    ? result.closed_cycles
+    : null;
+}
+
+/** Runs a step whose failure must not stop the cron: logs it and returns
+ *  `fallback` so the run still reports what it did. */
+async function runIsolatedStep<T>(
+  step: CronStep,
+  run: () => Promise<T>,
+  fallback: T,
+): Promise<T> {
+  try {
+    return await run();
+  } catch (err) {
+    audit.cronStepFailed({ step, ...summarizeError(err), fatal: false });
+    return fallback;
   }
 }

@@ -3,6 +3,7 @@ import { and, asc, count, desc, eq, inArray, sql } from "drizzle-orm";
 import { withTenant } from "@/db";
 import { cycleAssignments, cycles, users } from "@/db/schema";
 import { type CompanyContext } from "@/lib/auth/context";
+import { isAwaitingClose } from "@/lib/cycles/awaiting-close";
 import { getReportStatus, type ReportStatus } from "@/lib/reports/status";
 
 /**
@@ -47,6 +48,8 @@ export interface CycleOverview {
   cycleName: string;
   cycleStatus: "active" | "closed";
   responseWindowEnd: Date;
+  /** Active with the response window over (src/lib/cycles/awaiting-close.ts). */
+  awaitingClose: boolean;
   evaluatees: CycleEvaluateeProgress[];
 }
 
@@ -160,11 +163,13 @@ export async function listCompanyCyclesOverview(
       byCycle.set(row.cycleId, list);
     }
 
+    const now = new Date();
     return cycleRows.map((c) => ({
       cycleId: c.id,
       cycleName: c.name,
       cycleStatus: c.status as "active" | "closed",
       responseWindowEnd: c.responseWindowEnd,
+      awaitingClose: isAwaitingClose(c, now),
       evaluatees: byCycle.get(c.id) ?? [],
     }));
   });

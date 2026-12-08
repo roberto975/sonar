@@ -144,7 +144,7 @@ A árvore acima é o desenho original; a estrutura real segue esse espírito com
 - ✅ V1 entregue e em uso pela Jobin: auth (login + onboarding + JWT Plano B), multi-tenancy (RLS forçada + `sonar_app`), CRUDs admin, wizard de ciclo (6 telas), pipeline anônimo completo (submit single-session → `pending_submissions` → shuffle de fechamento → `responses`), relatório + PDF do avaliado, exports do admin (PDF por avaliado + planilha de notas), e-mails (onboarding, convite, lembrete, resultados), headers de segurança, rate limit, `/api/audit/schema-hash`, `/configuracoes`, trilha externa (Better Stack), README + LICENSE.
 - ✅ 38 migrations (M0000–M0037); testes vitest no CI (lint/typecheck/test/build).
 - ✅ Repositório **público** no GitHub.
-- ✅ Cron diário (`/api/cron/daily`) rodando desde 08/12/2026. Até então nunca tinha rodado com sucesso: o `CRON_SECRET` estava ausente ou divergente no ambiente Production da Vercel, e a rota respondia 401 sem log. O PR 5 de `docs/PLANO-DIRETORIA.md` faz a rota registrar o motivo de recusas e falhas.
+- ✅ Cron diário (`/api/cron/daily`) rodando desde 08/12/2026. Até então nunca tinha rodado com sucesso: o `CRON_SECRET` estava ausente ou divergente no ambiente Production da Vercel, e a rota respondia 401 sem log. Agora toda execução deixa uma linha na trilha: `cron.daily_run` (com `cyclesClosed`), `cron.request_rejected` (motivo do 401) ou `cron.step_failed` (etapa + nome/código do erro). Se o cron falhar, o admin vê o ciclo como "Aguardando encerramento" e encerra pelo botão.
 - ✅ Dependências atualizadas em 08/12/2026 (Next 16.4.5, Auth.js beta.32, zod, ws e as indiretas). Os alertas restantes estão triados em `TODO.md`.
 - 🔄 **Em andamento:** mudanças pedidas pela diretoria em 07/12/2026 (relatório com liberação posterior e responsável pelo feedback, interpretação das perguntas, cargo e líder direto, filtro de comentários, autoavaliação identificada, relatório orientado a desenvolvimento, reset de senha). Fila de PRs, escopo e decisões em **`docs/PLANO-DIRETORIA.md`**.
 - ⬜ Cláusula contratual com Jobin não revisada juridicamente.
@@ -208,6 +208,7 @@ Nenhuma aberta hoje. As decisões de arquitetura do pedido da diretoria (07/12/2
 - Logger central em `src/lib/logger.ts` só aceita **eventos tipados** (cada evento declara exatamente os campos que saem; não existe payload livre).
 - Em rotas de submissão de resposta: só o evento `buffer_write` com `{ cycleId, rows }` — nunca avaliador, avaliado, notas ou comentários.
 - Em rotas admin: log normal, mas nunca incluindo respostas individuais.
+- **Erro em caminho que toca respostas é logado com `summarizeError` (`src/lib/error-summary.ts`): nome + código, nunca a mensagem nem o objeto do erro.** O Drizzle põe a query e os parâmetros na mensagem, então `console.error(err)` numa falha do shuffle imprime comentários e notas.
 
 ### Credenciais e segredos
 Geração de credenciais (passwords, secrets, tokens, chaves API) é **responsabilidade exclusiva do Roberto**, executada localmente no terminal dele. Claude Code **nunca** gera, exibe, repete ou armazena credenciais reais em respostas do chat. Mesmo em desenvolvimento. Mesmo "só pra colar". Mesmo se Roberto pedir.
