@@ -16,6 +16,8 @@ import {
 import type { CompanyContext } from "@/lib/auth/context";
 import { audit } from "@/lib/logger";
 
+import { checkComments } from "./comment-quality";
+
 import type {
   SubmitEvaluationResult,
   SubmitFailureReason,
@@ -84,6 +86,19 @@ export async function submitEvaluation(
   const answerByQuestion = new Map(answers.map((a) => [a.questionId, a]));
   if (answerByQuestion.size !== answers.length) {
     return fail("invalid", "Há respostas duplicadas.");
+  }
+
+  // Comment quality (board item 5): the same check the form runs live, so
+  // this only fails for a client that skipped it. Nothing about the
+  // rejected text is logged or stored.
+  const commentIssues = checkComments(
+    answers.map((a) => ({ key: a.questionId, text: a.comment ?? "" })),
+  );
+  if (commentIssues.size > 0) {
+    return fail(
+      "invalid",
+      "Há comentários a revisar. Veja as mensagens abaixo de cada campo.",
+    );
   }
 
   // Captured inside the transaction, emitted only after it COMMITS: an

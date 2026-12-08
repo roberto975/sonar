@@ -7,8 +7,9 @@ import { Modal } from "@/components/Modal";
 
 /**
  * Comment-writing guidance (Sprint 3): an info icon beside each comment field
- * that opens a modal with best practices + a one-click "Copiar prompt de
- * normalização" button. The tips + prompt mirror docs/COMMENTS_RISK.md (source
+ * that opens a modal with the quality guide (behavior → impact → suggestion,
+ * board item 5), the anonymity best practices and a one-click "Copiar prompt
+ * de normalização" button. The tips + prompt mirror docs/COMMENTS_RISK.md (source
  * of truth) and the /docs/comments-risk page — keep the three in sync.
  *
  * Why this exists (docs/ANONYMITY.md §5.1): comments are where an evaluator can
@@ -59,6 +60,21 @@ export function CommentGuidance() {
         title="Comentário anônimo: como escrever"
       >
         <div className="flex flex-col gap-4 text-sm text-text-secondary">
+          <div className="flex flex-col gap-1.5">
+            <span className="text-xs font-medium text-text-primary">
+              Um comentário útil
+            </span>
+            <p>
+              <strong className="text-text-primary">Comportamento</strong> que
+              você observou (como padrão, não um episódio com data) →{" "}
+              <strong className="text-text-primary">impacto</strong> dele →{" "}
+              <strong className="text-text-primary">sugestão</strong>. Ex.:
+              “Costuma avisar dos atrasos só no dia da entrega, o que deixa o
+              time sem tempo de replanejar. Avisar assim que perceber o risco
+              ajudaria muito.”
+            </p>
+          </div>
+
           <p>
             O Sonar não guarda vínculo entre você e o que escreve, mas o{" "}
             <strong className="text-text-primary">estilo de escrita</strong> pode

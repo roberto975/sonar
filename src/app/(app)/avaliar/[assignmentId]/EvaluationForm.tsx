@@ -2,12 +2,22 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useReducer, useState, useTransition } from "react";
+import {
+  useEffect,
+  useMemo,
+  useReducer,
+  useState,
+  useTransition,
+} from "react";
 
 import { QuestionInterpretation } from "@/components/QuestionInterpretation";
 import { Likert } from "@/components/ui/Likert";
 import { FEEDBACK_OWNER_SLUG } from "@/lib/anonymity/structural-roles";
 import { formatDateBRT } from "@/lib/dates";
+import {
+  checkComments,
+  COMMENT_ISSUE_MESSAGES,
+} from "@/lib/evaluations/comment-quality";
 import { postEvaluation } from "@/lib/evaluations/post-evaluation";
 import type { SubmitEvaluationResult } from "@/lib/evaluations/submit-result";
 
@@ -102,6 +112,20 @@ export default function EvaluationForm({
   const commentRequired = (supportsComment: boolean) =>
     assignment.commentsRequired && supportsComment;
 
+  // Comment quality (board item 5): the same check the server runs, live.
+  // A filled comment with an issue keeps its question incomplete, so the
+  // submit stays blocked until it is fixed; the answers never leave.
+  const commentIssues = useMemo(
+    () =>
+      checkComments(
+        allQuestions.map((question) => ({
+          key: question.id,
+          text: answers[question.id]?.comment ?? "",
+        })),
+      ),
+    [allQuestions, answers],
+  );
+
   const isQuestionComplete = (question: {
     id: string;
     supportsComment: boolean;
@@ -114,7 +138,7 @@ export default function EvaluationForm({
     ) {
       return false;
     }
-    return true;
+    return !commentIssues.has(question.id);
   };
 
   const sectionComplete = (section: (typeof sections)[number]) =>
@@ -279,6 +303,7 @@ export default function EvaluationForm({
             attemptedSubmit &&
             commentRequired(question.supportsComment) &&
             (answer?.comment ?? "").trim() === "";
+          const commentIssue = commentIssues.get(question.id);
           return (
             <div key={question.id} className="flex flex-col gap-3">
               <div className="flex flex-col gap-1.5">
@@ -329,12 +354,22 @@ export default function EvaluationForm({
                       })
                     }
                     rows={3}
-                    placeholder="Escreva de forma específica e respeitosa."
-                    className="rounded-[var(--radius-md)] border border-border-subtle bg-surface-card px-3 py-2 text-sm text-text-primary focus:border-sonar-500 focus:outline-none"
+                    placeholder="O comportamento que você observou, o efeito dele e uma sugestão."
+                    aria-invalid={commentIssue ? true : undefined}
+                    className={`rounded-[var(--radius-md)] border bg-surface-card px-3 py-2 text-sm text-text-primary focus:outline-none ${
+                      commentIssue
+                        ? "border-[var(--color-danger)]"
+                        : "border-border-subtle focus:border-sonar-500"
+                    }`}
                   />
                   {showCommentError && (
                     <p className="text-xs text-[var(--color-danger)]">
                       Este comentário é obrigatório neste ciclo.
+                    </p>
+                  )}
+                  {commentIssue && (
+                    <p className="text-xs text-[var(--color-danger)]">
+                      {COMMENT_ISSUE_MESSAGES[commentIssue]}
                     </p>
                   )}
                 </div>
@@ -348,8 +383,8 @@ export default function EvaluationForm({
       <div className="flex flex-col gap-3 border-t border-border-subtle pt-5">
         {attemptedSubmit && !isValid && (
           <p className="text-sm text-[var(--color-danger)]">
-            Faltam respostas obrigatórias — leve-o até as seções destacadas e
-            preencha os campos em vermelho.
+            Há respostas obrigatórias faltando ou comentários a revisar: veja
+            as seções destacadas e os campos em vermelho.
           </p>
         )}
 
