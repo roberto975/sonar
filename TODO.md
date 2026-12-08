@@ -265,20 +265,35 @@ de migrations local / CI), nunca em runtime de produção.
 Próxima ação: rodar `npm audit` quando o `drizzle-kit` liberar versão que
 substitua o `esbuild-kit` por `tsx`. Sem ação imediata.
 
-### Dependabot 12/06/2026: 3 advisories transitivas — triadas, nenhuma alcançável
+### Alertas sem correção compatível — triados, nenhum alcançável (atualizado 08/12/2026)
 
-Avaliadas uma a uma contra o uso real do Sonar; nenhuma é executável
-no runtime de produção nem no fluxo de dev:
+A atualização de 08/12 (Next 16.4.5, Auth.js beta.32 + `@auth/core`
+0.41.3, zod, ws, vite/vitest e as indiretas com correção compatível)
+zerou os alertas de runtime alcançáveis. Os que sobram foram avaliados
+um a um contra o uso real do Sonar:
 
-- **uuid < 11.1.1** (via `exceljs`, prod): `v3()/v5()/v6()` não validam
-  bounds quando o caller passa buffer externo (escrita parcial
-  silenciosa). O Sonar nunca chama `uuid` diretamente (UUIDs nascem no
-  Postgres/`crypto`), e o exceljs usa `v4()` em forma string, sem
-  buffer externo — o caminho vulnerável é inalcançável daqui.
-- **postcss < 8.5.10** (via `next`, build-time): `</style>` não escapado
-  ao re-stringificar CSS. O ataque exige parsear CSS **de usuário** e
-  re-embutir em `<style>` em runtime; no Sonar o postcss roda só no
-  build do Tailwind sobre CSS nosso. Inalcançável.
+- **Cadeia do `exceljs` 4.4.0** (prod; última versão, sem release desde
+  2023). O Sonar só usa `workbook.xlsx.load(buffer)` (importação de
+  colaboradores) e `workbook.xlsx.writeBuffer()` (modelo de importação
+  e planilha de notas), e os dois passam pelo **JSZip, em memória**.
+  - **unzipper ≤ 0.12.3** (Zip Slip, escrita de arquivo fora do
+    diretório ao extrair): só o leitor de streaming
+    (`exceljs/lib/stream/xlsx/workbook-reader.js`) usa, e o ataque exige
+    extrair para disco. Inalcançável.
+  - **archiver / archiver-utils / zip-stream / glob ≤ 14.0.5**: só o
+    escritor de streaming (`workbook-writer.js`) usa. Inalcançável.
+  - **uuid < 11.1.1**: `v3()/v5()/v6()` não validam bounds quando o
+    caller passa buffer externo (escrita parcial silenciosa). O Sonar
+    nunca chama `uuid` diretamente (UUIDs nascem no Postgres/`crypto`),
+    e o exceljs usa `v4()` em forma string, sem buffer externo.
+    Inalcançável.
+  - Próxima ação: avaliar a troca do exceljs (sem manutenção) na
+    próxima mudança grande de importação/exportação Excel.
+- **Cadeia do ESLint** (devDependencies): **cross-spawn < 7.1.0**
+  (injeção de comando no Windows quando o comando recebe argumento não
+  confiável; o ESLint não repassa entrada externa) e **minimatch**
+  (via `@typescript-eslint/typescript-estree`). As versões corrigidas
+  saíram há menos de 30 dias e chegam pelo Renovate depois do cooldown.
 - **esbuild ≤ 0.24.2** (devDependencies — `drizzle-kit`/toolchain):
   CORS `*` no dev server do **`esbuild --serve`**, que nunca usamos —
   dev local é `next dev` (Turbopack); drizzle-kit/vitest usam esbuild
@@ -287,8 +302,9 @@ no runtime de produção nem no fluxo de dev:
 Decisão: **não** forçar override de major no lockfile (risco de quebra
 real > risco teórico); as correções chegam pelos bumps upstream via
 Renovate (security advisories furam o cooldown de 30 dias). Re-avaliar
-se o uso mudar — ex.: chamar `uuid` com buffers, parsear CSS de
-usuário, ou servir via esbuild.
+se o uso mudar — ex.: chamar `uuid` com buffers, usar as APIs de
+streaming do exceljs (`WorkbookReader`/`WorkbookWriter`), ou servir via
+esbuild.
 
 ### `enforce_max_users` sem `FOR UPDATE` — race em ±1
 
@@ -335,7 +351,7 @@ se a auditoria de segurança externa pedir.
 
 ### Migrar `next-auth` pra versão stable quando sair de beta
 
-Atualmente pinado em `5.0.0-beta.31` (pin exato, não caret — Auth.js
+Atualmente pinado em `5.0.0-beta.32` (pin exato, não caret — Auth.js
 v5 tem histórico real de breaking changes entre betas). Quando a
 versão stable v5.0.0 sair, atualizar com revisão consciente:
 

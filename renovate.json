@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Sonar supply-chain policy (2026-06-11): updates only after a version has survived 30 days in the wild — supply-chain attacks live in the first hours of a poisoned release. Security fixes are exempted from the cooldown (vulnerabilityAlerts below) and still arrive as PRs for Roberto to approve. Nothing merges itself.",
+  "description": "Sonar supply-chain policy (2026-06-11): updates only after a version has survived 30 days in the wild — supply-chain attacks live in the first hours of a poisoned release. Security fixes are exempted from the cooldown (vulnerabilityAlerts below) and still arrive as PRs for Roberto to approve. Nothing merges itself. Lockfiles are written with npm 10 (constraints below): npm 11 drops other platforms' optional packages from the lockfile and the CI's `npm ci` (npm 10) rejects it — every Renovate PR failed CI for that reason until 2026-12-08.",
   "extends": ["config:recommended"],
   "timezone": "America/Sao_Paulo",
   "rangeStrategy": "pin",
@@ -9,7 +9,15 @@
   "schedule": ["before 9am on monday"],
   "prConcurrentLimit": 3,
   "labels": ["dependencies"],
+  "constraints": {
+    "npm": "^10"
+  },
   "packageRules": [
+    {
+      "description": "vite stays on 8.1.x (pinned in devDependencies + overrides, 2026-12-08): from 8.2 its optional peer @vitejs/devtools pulls vitest@* (5.x) into the peer set and npm 10's arborist crashes (`Cannot read properties of null (reading 'edgesOut')`). 8.1.x still receives security backports (8.1.6 fixed the open advisories). Lift when vitest moves to 5.x or CI moves past npm 10.",
+      "matchPackageNames": ["vite"],
+      "allowedVersions": "<8.2.0"
+    },
     {
       "description": "Group minor/patch updates into one weekly PR — less noise, one review.",
       "matchManagers": ["npm"],

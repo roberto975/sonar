@@ -27,8 +27,6 @@ O próximo ciclo da Jobin é um **teste das funcionalidades novas**. A ordem da 
 
 | # | PR | Migration | Necessário até |
 |---|---|---|---|
-| 2 | docs: atualização geral + este plano | — | — |
-| 3 | fix(deps): atualização de segurança (Next, Auth.js, zod, ws) | — | quarta (base de todo o resto) |
 | 4 | fix(privacy): restrição de acesso do admin a relatórios (detalhes no PR) | M0037 | fim da janela |
 | 5 | fix(cron): diagnóstico, correção e estado "janela encerrada" no admin | — | fim da janela |
 | 6 | fix(avaliar): o envio nunca perde respostas | — | quarta |
@@ -51,24 +49,13 @@ Os números das migrations seguem a ordem acima e mudam se a ordem mudar. Toda m
 
 ## 3. Escopo de cada PR
 
-### PR 2 — docs: atualização geral + este plano
-Corrige trechos desatualizados em `CLAUDE.md`, `PRODUCT.md`, `ANONYMITY.md` e em cabeçalhos de código (só comentários) para descreverem o sistema como ele é hoje. Cria este arquivo.
-
-### PR 3 — fix(deps): atualização de segurança
-O GitHub acusa 99 alertas do Dependabot (cerca de 50 vulnerabilidades distintas — cada uma aparece duas vezes, no `package.json` e no `package-lock.json`). Quase todas vêm de **Next 16.2.6** e **next-auth 5.0.0-beta.31**, congelados desde junho. Nenhum PR de atualização foi aberto pelo Renovate desde então, apesar da política da §3 do CLAUDE.md: verificar se o app do Renovate está instalado no repositório.
-- **Produção (prioridade):** `next` + `eslint-config-next` → 16.4.5 (última versão que já cumpre o cooldown de 30 dias e cobre todos os alertas abertos); `next-auth` → 5.0.0-beta.32 (traz o `@auth/core` corrigido); `zod` → 4.6.6; `ws` → 8.21.0.
-- **Só desenvolvimento/CI** (`vite`, `vitest`, `esbuild`, `js-yaml`, `@babel/core`, `browserslist`): não chegam à produção; entram se não exigirem mudança de código.
-- Lockfile sempre com `npx npm@10`. Critério: lint + typecheck + testes + build + smoke do login, envio de avaliação e relatório.
-- Vem antes das funcionalidades para que todas sejam construídas e testadas sobre a base corrigida.
-
 ### PR 4 — fix(privacy): restrição de acesso do admin a relatórios
 Escopo e racional descritos no próprio PR (o repositório é público; o detalhe entra junto com a correção). Cobre rota do PDF, planilha de notas, página do ciclo e RLS. Inclui o tooling para aplicar migrations no branch `dev` do Neon antes de produção (ver §5).
 
 ### PR 5 — fix(cron)
-- O cron diário (`/api/cron/daily`, 03:00 UTC) não tem execução bem-sucedida registrada: nenhum `cron_run` no Better Stack e nenhuma linha correspondente nos logs da Vercel.
-- A rota está no ar e é dinâmica: um GET sem credencial em produção devolve 401, como esperado.
-- Os erros `Failed to find Server Action "x"` vistos nos logs quase certamente **não são do cron**: têm a assinatura de sondas automáticas de scanners (POST com cabeçalho `Next-Action: x`, procurando servidores vulneráveis à CVE-2025-55182). As versões em uso (Next 16.2.6, React 19.2.4) já têm a correção.
-- A rota não registra nada quando falha: o 401 sai sem log e o `catch` do 500 engole o erro. O PR passa a registrar a falha (só o tipo do erro e a etapa, sem dados) e emite um evento de auditoria de falha.
+- **Causa encontrada e corrigida por configuração em 08/12:** o cron nunca tinha rodado com sucesso porque o `CRON_SECRET` estava ausente ou divergente no ambiente Production da Vercel. A rota respondia 401 sem registrar nada. Depois de recriar a variável e fazer o redeploy, o "Run" fechou o ciclo demo da Serraggio e enviou os resultados.
+- Os erros `Failed to find Server Action "x"` vistos nos logs **não são do cron**: têm a assinatura de sondas automáticas de scanners (POST com cabeçalho `Next-Action: x`, procurando servidores vulneráveis à CVE-2025-55182). A versão em uso já tem a correção.
+- **O que o PR ainda entrega:** a rota deixa de falhar em silêncio. O 401 passa a registrar o motivo (secret não configurado, cabeçalho ausente ou diferente; nunca o valor) e o 500 registra o tipo do erro e a etapa, sem dados, com um evento de auditoria de falha.
 - O admin passa a ver o estado "janela encerrada — aguardando encerramento", com o botão "Encerrar" em destaque, para o caso de o cron falhar de novo.
 - **Por que é pré-requisito do item 1:** a garantia de que o relatório "não fica retido indefinidamente" depende de o ciclo fechar sozinho no fim da janela.
 
@@ -217,11 +204,10 @@ O período aparece como mais uma informação do cabeçalho, sem elemento novo, 
 
 Antes de aplicar em produção, crie um ponto de restauração (branch do Neon a partir de produção). O PR 4 adiciona os scripts para apontar o `db:migrate`/`db:check` para o `dev` sem mexer no `.env.local`. Claude nunca lê nem edita arquivos `.env*`.
 
-**Diagnóstico do cron (PR 5) — o que checar na Vercel:**
-- Settings → Cron Jobs: o job está habilitado? Qual foi a última execução?
-- Botão "Run": **ele executa o job real** (fecha ciclos com janela vencida, drena o buffer, envia lembretes e resultados). Resposta 401 = `CRON_SECRET` ausente ou diferente no ambiente Production; 500 = erro interno (o PR 5 passa a registrar a causa); 200 = a rota funciona e o problema é o agendamento.
-- Better Stack: a trilha funciona (evento de login confirmado em 07/12). A ausência de `cron_run` indica que o cron não rodou com sucesso.
-- Antes de clicar "Run", rodar o preview somente leitura (`scripts/smoke-cron-preview.mjs`, local e fora do git): ele lista o que o cron faria agora — ciclos a fechar, buffer a drenar, lembretes e e-mails de resultado.
+**Cron (funcionando desde 08/12):**
+- Sinal de execução bem-sucedida: a linha `daily_run` nos logs da Vercel e o evento `cron.daily_run` no Better Stack. Sem essa linha, o cron não rodou.
+- Se o `CRON_SECRET` for trocado, a variável precisa estar marcada para **Production** e o deploy de produção precisa ser refeito; sem isso a rota responde 401.
+- O botão "Run" da Vercel **executa o job real** (fecha ciclos com janela vencida, drena o buffer, envia lembretes e resultados). Antes de usá-lo, rodar o preview somente leitura (`scripts/smoke-cron-preview.mjs`, local e fora do git), que lista o que o cron faria agora.
 
 ---
 
@@ -229,4 +215,6 @@ Antes de aplicar em produção, crie um ponto de restauração (branch do Neon a
 
 Preenchidos à medida que cada PR entra; viram o roteiro da rodada de teste com a diretoria.
 
+- **Base atualizada (dependências, 08/12):** login, definição de senha no onboarding, envio de avaliação, relatório e PDF do avaliado, PDF e planilha do admin e importação de colaboradores por Excel funcionam como antes.
+- **Cron:** o ciclo de teste fecha sozinho na primeira execução do cron (03:00 UTC) depois do fim da janela, com `cron.daily_run` no Better Stack.
 - **Envio da avaliação (PR 6 / PR 15):** se o botão de enviar pôde ser clicado e a memória local foi descartada, a avaliação está gravada. Sessão expirada, queda de rede ou comentário reprovado nunca apagam as respostas da tela.
