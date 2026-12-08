@@ -1,11 +1,13 @@
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import ExcelJS from "exceljs";
 
 import { withTenant } from "@/db";
-import { cycleReportMeta, cycles, users } from "@/db/schema";
+import { cycleEvaluatees, cycleReportMeta, cycles, users } from "@/db/schema";
 import { getCompanyContext } from "@/lib/auth/context";
+import { formatDateBRT } from "@/lib/dates";
 import { audit } from "@/lib/logger";
 import { slugify } from "@/lib/reports/pdf/serve";
+import { isReportReleased } from "@/lib/reports/release";
 import {
   finalScoreExposesCoRater,
   getEvaluateesRatedBy,
@@ -60,7 +62,11 @@ export async function GET(
 
   const result = await withTenant(ctx, async (tx) => {
     const [cycle] = await tx
-      .select({ name: cycles.name, status: cycles.status })
+      .select({
+        name: cycles.name,
+        status: cycles.status,
+        reportReleaseAt: cycles.reportReleaseAt,
+      })
       .from(cycles)
       .where(eq(cycles.id, cycleId))
       .limit(1);
@@ -97,9 +103,33 @@ export async function GET(
           .where(inArray(users.id, withheldIds))
       : [];
 
+    // M0041: an admin evaluated in this cycle waits for the release date
+    // like everyone else, so RLS withholds their own meta row until then.
+    // Show the row with the date instead of dropping it silently.
+    const ownRow =
+      ctx.role === "admin" &&
+      !isReportReleased(cycle.reportReleaseAt, new Date())
+        ? await tx
+            .select({ name: users.name, email: users.email })
+            .from(cycleEvaluatees)
+            .innerJoin(users, eq(users.id, cycleEvaluatees.evaluateeId))
+            .where(
+              and(
+                eq(cycleEvaluatees.cycleId, cycleId),
+                eq(cycleEvaluatees.evaluateeId, ctx.userId),
+              ),
+            )
+        : [];
+
     const rows: SheetRow[] = [
       ...metaRows.map((row) => toSheetRow(row, rated.has(row.evaluateeId))),
-      ...withheld.map((user) => hiddenSheetRow(user)),
+      ...withheld.map((user) => hiddenSheetRow(user, HIDDEN_SITUATION)),
+      ...ownRow.map((user) =>
+        hiddenSheetRow(
+          user,
+          `Seu resultado: disponível em ${formatDateBRT(cycle.reportReleaseAt!)}`,
+        ),
+      ),
     ].sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
 
     return { cycle, rows };
@@ -202,7 +232,7 @@ function toSheetRow(
       nonSelfRespondentCount: row.nonSelfRespondentCount,
     })
   ) {
-    return hiddenSheetRow(row);
+    return hiddenSheetRow(row, HIDDEN_SITUATION);
   }
   const hasQuorum = row.nonSelfRespondentCount >= 2;
   return {
@@ -215,13 +245,16 @@ function toSheetRow(
   };
 }
 
-function hiddenSheetRow(user: { name: string; email: string }): SheetRow {
+function hiddenSheetRow(
+  user: { name: string; email: string },
+  situation: string,
+): SheetRow {
   return {
     name: user.name,
     email: user.email,
     evaluators: "—",
     finalScore: "—",
     selfScore: "—",
-    situation: HIDDEN_SITUATION,
+    situation,
   };
 }

@@ -4475,6 +4475,37 @@ try {
       await m37Expect("F1 responses without a user id", "responses", M17_USERS[6], 0);
       await m37Expect("F2 meta without a user id", "cycle_report_meta", M17_USERS[6], 0);
 
+      // M0041 — report release date (docs/ANONYMITY.md §3.15). With a
+      // future report_release_at, nobody reads THEIR OWN report rows yet:
+      // not the member, not the admin about themself. The admin still reads
+      // the others' (they prepare the feedback during the gap).
+      await client.query("SELECT set_config('app.current_user_role', 'super_admin', true)");
+      await client.query(
+        `UPDATE cycles
+            SET report_release_at = GREATEST(response_window_end, now()) + interval '1 day'
+          WHERE id = $1`,
+        [M17_CYCLE_ACTIVE],
+      );
+      const m41Expect = async (label, role, userId, table, evaluateeId, expected) => {
+        await client.query("SELECT set_config('app.current_user_role', $1, true)", [role]);
+        await client.query("SELECT set_config('app.current_user_id', $1, true)", [userId]);
+        const n = await m37Count(table, evaluateeId);
+        if (expected === "some" ? n < 1 : n !== expected) {
+          throw new Error(`M0041 ${label}: got ${n} rows (expected ${expected})`);
+        }
+      };
+      await m41Expect("L1 admin's own responses before release", "admin", A1_ID, "responses", A1_ID, 0);
+      await m41Expect("L2 admin's own meta before release", "admin", A1_ID, "cycle_report_meta", A1_ID, 0);
+      await m41Expect("L3 admin reads another evaluatee's responses", "admin", A1_ID, "responses", M17_USERS[6], "some");
+      await m41Expect("L4 admin reads another evaluatee's meta", "admin", A1_ID, "cycle_report_meta", M17_USERS[6], 1);
+      await m41Expect("L5 member's own responses before release", "member", M17_USERS[6], "responses", M17_USERS[6], 0);
+      await m41Expect("L6 member's own meta before release", "member", M17_USERS[6], "cycle_report_meta", M17_USERS[6], 0);
+      // A cycle without a release date (pre-M0041) releases at close.
+      await client.query("SELECT set_config('app.current_user_role', 'super_admin', true)");
+      await client.query(`UPDATE cycles SET report_release_at = NULL WHERE id = $1`, [M17_CYCLE_ACTIVE]);
+      await m41Expect("L7 member's own responses with no release date", "member", M17_USERS[6], "responses", M17_USERS[6], "some");
+      await m41Expect("L8 member's own meta with no release date", "member", M17_USERS[6], "cycle_report_meta", M17_USERS[6], 1);
+
       // Tests 13 + 25: super_admin DELETE cycle cascades to responses
       await client.query("SELECT set_config('app.current_user_role', 'super_admin', true)");
       const beforeDelete = await client.query(
@@ -4501,6 +4532,7 @@ try {
       console.log("  - pending RLS asymmetric (1,2,5,6,7): own INSERT OK; cross-evaluator RLS WITH CHECK loud reject; admin/member zero SELECT; super_admin all");
       console.log("  - responses RLS SELECT-only (8,9,10,11,12): admin/member UPDATE/DELETE silent; member sees own as evaluatee; admin sees company");
       console.log("  - M0037 (R1-R5, M1-M4, F1-F2): admin reads no responses about someone they rated; meta hidden only at exactly 2 raters; unanswered/self never block; fail-closed without user id");
+      console.log("  - M0041 (L1-L8): before report_release_at nobody reads their own report rows (member, or admin about themself); the admin still reads others; no release date = released at close");
       console.log("  - cascade DELETE (13,25): super_admin cycle DELETE propagates to responses");
       console.log("  - cascade/shuffle behavior retired from SQL in M0023; now covered by vitest (simulateGrouping) + the Node shuffle worker");
 

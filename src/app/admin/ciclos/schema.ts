@@ -92,6 +92,8 @@ export const Step1Schema = z
     commentsRequired: boolField,
     hasSelfAssessment: boolField,
     scaleId: z.uuid("Selecione uma escala válida."),
+    // Report release (M0041): 00:00 BRT of the chosen day.
+    reportReleaseAt: startDateField,
   })
   .superRefine((v, ctx) => {
     if (v.evaluationPeriodStart >= v.evaluationPeriodEnd) {
@@ -125,6 +127,17 @@ export const Step1Schema = z
         code: "custom",
         path: ["responseWindowEnd"],
         message: "O fim da janela de resposta deve ser após o início.",
+      });
+    }
+    // The release must fall on a later day than the window's last one
+    // (DB CHECK cycles_report_release_after_window): the window ends at
+    // 23:59:59.999 BRT and the release starts at 00:00 BRT of its day.
+    if (v.reportReleaseAt <= v.responseWindowEnd) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["reportReleaseAt"],
+        message:
+          "A liberação do relatório precisa ser pelo menos 1 dia depois do fim da janela de resposta.",
       });
     }
     if (v.responseWindowStart < v.evaluationPeriodEnd) {

@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   runClosingShuffle: vi.fn(),
   dispatchCycleReminders: vi.fn(),
   dispatchCycleResults: vi.fn(),
+  dispatchCycleCloseNotices: vi.fn(),
   cronRejected: vi.fn(),
   cronStepFailed: vi.fn(),
   cronRun: vi.fn(),
@@ -31,6 +32,9 @@ vi.mock("@/lib/cycles/dispatch-reminders", () => ({
 }));
 vi.mock("@/lib/cycles/dispatch-results", () => ({
   dispatchCycleResults: mocks.dispatchCycleResults,
+}));
+vi.mock("@/lib/cycles/dispatch-close-notices", () => ({
+  dispatchCycleCloseNotices: mocks.dispatchCycleCloseNotices,
 }));
 vi.mock("@/lib/logger", () => ({
   audit: {
@@ -72,6 +76,7 @@ beforeEach(() => {
     failed: 0,
   });
   mocks.dispatchCycleResults.mockResolvedValue({ cycles: 1, sent: 3, failed: 0 });
+  mocks.dispatchCycleCloseNotices.mockResolvedValue({ cycles: 0, sent: 0, failed: 0 });
 });
 
 describe("GET /api/cron/daily", () => {

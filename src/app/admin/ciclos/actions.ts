@@ -21,6 +21,7 @@ import {
 } from "@/lib/auth/admin-company";
 import { getCompanyContext, type CompanyContext } from "@/lib/auth/context";
 import { SYSTEM_CONTEXT } from "@/lib/auth/system-context";
+import { dispatchCycleCloseNotices } from "@/lib/cycles/dispatch-close-notices";
 import { dispatchCycleInvitations } from "@/lib/cycles/dispatch-invitations";
 import { dispatchCycleResults } from "@/lib/cycles/dispatch-results";
 import {
@@ -30,6 +31,7 @@ import {
 } from "@/lib/dates";
 import { summarizeError } from "@/lib/error-summary";
 import { audit } from "@/lib/logger";
+import { defaultReleaseYmd } from "@/lib/reports/release";
 
 import {
   checkPreconditions,
@@ -194,6 +196,7 @@ function initialCycleDates(): {
   evaluationPeriodEnd: Date;
   responseWindowStart: Date;
   responseWindowEnd: Date;
+  reportReleaseAt: Date;
 } {
   // Placeholders (overwritten in Step 1) but they must satisfy the same
   // BRT-anchored, inclusive-end semantics the form enforces — see
@@ -217,6 +220,10 @@ function initialCycleDates(): {
     evaluationPeriodEnd: parseEndDateBRT(evalEndYmd),
     responseWindowStart: respStart,
     responseWindowEnd: parseEndDateBRT(toDateInputBRT(respEndDay)),
+    // M0041 default: 14 days after the window's last day.
+    reportReleaseAt: parseStartDateBRT(
+      defaultReleaseYmd(toDateInputBRT(respEndDay)),
+    ),
   };
 }
 
@@ -290,6 +297,7 @@ export async function createCycleDraft(): Promise<ActionResult> {
           evaluationPeriodEnd: dates.evaluationPeriodEnd,
           responseWindowStart: dates.responseWindowStart,
           responseWindowEnd: dates.responseWindowEnd,
+          reportReleaseAt: dates.reportReleaseAt,
           commentsRequired: false,
           hasSelfAssessment: true,
         })
@@ -357,6 +365,7 @@ export async function updateCycleStep1(
     commentsRequired: formData.get("commentsRequired"),
     hasSelfAssessment: formData.get("hasSelfAssessment"),
     scaleId: formData.get("scaleId"),
+    reportReleaseAt: formData.get("reportReleaseAt"),
   });
   if (!parsed.success) {
     return {
@@ -408,6 +417,7 @@ export async function updateCycleStep1(
           commentsRequired: parsed.data.commentsRequired,
           hasSelfAssessment: parsed.data.hasSelfAssessment,
           scaleId: parsed.data.scaleId,
+          reportReleaseAt: parsed.data.reportReleaseAt,
           draftState: sql`jsonb_set(${cycles.draftState}, '{step}', '1'::jsonb, true)`,
           updatedAt: new Date(),
         })
@@ -837,6 +847,7 @@ async function validateForActivation(
         companyId: cycles.companyId,
         status: cycles.status,
         draftState: cycles.draftState,
+        reportReleaseAt: cycles.reportReleaseAt,
       })
       .from(cycles)
       .where(eq(cycles.id, cycleId))
@@ -846,6 +857,15 @@ async function validateForActivation(
   if (!row) return { ok: false, error: "Ciclo não encontrado." };
   if (row.status !== "draft") {
     return { ok: false, error: "Ciclo não está em rascunho." };
+  }
+  // M0041: every new cycle has a release date (the evaluatee reads the
+  // report from it on). Drafts got the default at the migration or at
+  // creation; this catches a draft whose date was never set.
+  if (!row.reportReleaseAt) {
+    return {
+      ok: false,
+      error: "Defina a data de liberação do relatório (Tela 1).",
+    };
   }
 
   const draftParsed = DraftStateSchema.safeParse(row.draftState ?? {});
@@ -1162,13 +1182,21 @@ export async function closeCycle(formData: FormData): Promise<ActionResult> {
     );
   }
 
-  // Results email to the evaluatees, right away (PRODUCT §3.10; M0035).
-  // Outside any transaction; a throw never undoes the close — the daily
-  // cron retries whatever still has results_notified_at IS NULL.
+  // E-mails to the evaluatees of THIS cycle, right away (PRODUCT §3.10):
+  // the close notice when the report release is still ahead (M0041), the
+  // results e-mail when it is not. Outside any transaction; a throw never
+  // undoes the close — the daily cron retries whatever is still unmarked.
+  // SYSTEM_CONTEXT: sending is a system step (like the finalize above), and
+  // under the admin's RLS a rated evaluatee's report meta can be hidden
+  // (M0037), which would pick the wrong e-mail variant.
   try {
-    await dispatchCycleResults(ctx, "admin_close");
+    await dispatchCycleCloseNotices(SYSTEM_CONTEXT, "admin_close", cycleId);
+    await dispatchCycleResults(SYSTEM_CONTEXT, "admin_close", cycleId);
   } catch (err) {
-    console.error(`[closeCycle] results dispatch threw for ${cycleId}:`, err);
+    console.error(
+      `[closeCycle] e-mail dispatch threw for ${cycleId}:`,
+      summarizeError(err),
+    );
   }
 
   revalidatePath(LIST_PATH);

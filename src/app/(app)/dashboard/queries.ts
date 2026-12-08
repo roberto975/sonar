@@ -3,6 +3,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { withTenant } from "@/db";
 import {
   cycleAssignments,
+  cycleEvaluatees,
   cycleReportMeta,
   cycles,
   users,
@@ -64,6 +65,8 @@ export interface MyReport {
   cycleName: string;
   cycleStatus: "draft" | "active" | "closed";
   status: ReportStatus;
+  /** When the report reaches this person (M0041); null = at close. */
+  releaseAt: Date | null;
 }
 
 /**
@@ -198,23 +201,73 @@ export async function listEvaluateeReports(
         cycleId: cycles.id,
         cycleName: cycles.name,
         cycleStatus: cycles.status,
+        releaseAt: cycles.reportReleaseAt,
+        activatedAt: cycles.activatedAt,
         nonSelfRespondentCount: cycleReportMeta.nonSelfRespondentCount,
       })
       .from(cycleReportMeta)
       .innerJoin(cycles, eq(cycles.id, cycleReportMeta.cycleId))
-      .where(eq(cycleReportMeta.evaluateeId, userId))
-      .orderBy(
-        sql`${cycles.activatedAt} DESC NULLS LAST`,
-        desc(cycles.createdAt),
+      .where(eq(cycleReportMeta.evaluateeId, userId));
+
+    // Before the release date RLS hides the meta row (M0041), so a closed
+    // cycle waiting for its release comes from cycle_evaluatees instead:
+    // the person was evaluated there, and the date is all there is to show.
+    const scheduled = await tx
+      .select({
+        cycleId: cycles.id,
+        cycleName: cycles.name,
+        releaseAt: cycles.reportReleaseAt,
+        activatedAt: cycles.activatedAt,
+      })
+      .from(cycleEvaluatees)
+      .innerJoin(cycles, eq(cycles.id, cycleEvaluatees.cycleId))
+      .where(
+        and(
+          eq(cycleEvaluatees.evaluateeId, userId),
+          eq(cycles.status, "closed"),
+          sql`${cycles.reportReleaseAt} > now()`,
+        ),
       );
-    return rows.map((row) => {
-      const status = row.cycleStatus as "draft" | "active" | "closed";
-      return {
+
+    const now = new Date();
+    const reports: (MyReport & { activatedAt: Date | null })[] = rows.map(
+      (row) => {
+        const status = row.cycleStatus as "draft" | "active" | "closed";
+        return {
+          cycleId: row.cycleId,
+          cycleName: row.cycleName,
+          cycleStatus: status,
+          releaseAt: row.releaseAt,
+          activatedAt: row.activatedAt,
+          status: getReportStatus(status, row.nonSelfRespondentCount, {
+            releaseAt: row.releaseAt,
+            now,
+          }),
+        };
+      },
+    );
+    const listed = new Set(reports.map((r) => r.cycleId));
+    for (const row of scheduled) {
+      if (listed.has(row.cycleId)) continue;
+      reports.push({
         cycleId: row.cycleId,
         cycleName: row.cycleName,
-        cycleStatus: status,
-        status: getReportStatus(status, row.nonSelfRespondentCount),
-      };
-    });
+        cycleStatus: "closed",
+        releaseAt: row.releaseAt,
+        activatedAt: row.activatedAt,
+        status: "scheduled",
+      });
+    }
+    // Most recently activated first.
+    reports.sort(
+      (a, b) => (b.activatedAt?.getTime() ?? 0) - (a.activatedAt?.getTime() ?? 0),
+    );
+    return reports.map((report) => ({
+      cycleId: report.cycleId,
+      cycleName: report.cycleName,
+      cycleStatus: report.cycleStatus,
+      status: report.status,
+      releaseAt: report.releaseAt,
+    }));
   });
 }

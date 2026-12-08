@@ -16,6 +16,7 @@
  * `completedCount` never reaches the client bundle.
  *
  *   not closed (draft/active) → "collecting"   (no report until the cycle ends)
+ *   closed, before the release → "scheduled"   (evaluatee only, M0041)
  *   closed + completedCount ≥ 2 → "available"   (report + PDF)
  *   closed + completedCount < 2 → "unavailable" (quorum failed, by design)
  *
@@ -23,9 +24,16 @@
  * non-self only; self is always its own structural bucket).
  */
 
+import { isReportReleased } from "./release";
+
 export type CycleStatusForReport = "draft" | "active" | "closed";
 
-export type ReportStatus = "collecting" | "available" | "unavailable";
+export type ReportStatus =
+  | "collecting"
+  /** Closed, but the release date has not come for this reader (M0041). */
+  | "scheduled"
+  | "available"
+  | "unavailable";
 
 /** Absolute floor to release a report at all (§3.5): ≥2 non-self respondents.
  *  This is an ANONYMITY gate, not a reliability guarantee — see
@@ -46,14 +54,24 @@ const FINAL_QUORUM = 2;
  */
 const RELIABILITY_THRESHOLD = 4;
 
+/**
+ * `release` applies only when the reader is the evaluatee (M0041): until
+ * `releaseAt`, they see "scheduled", whatever the quorum (RLS hides their
+ * report rows anyway). Readers preparing the feedback (administration,
+ * feedback owner) pass no release and see the report from the close.
+ */
 export function getReportStatus(
   cycleStatus: CycleStatusForReport,
   completedCount: number,
+  release?: { releaseAt: Date | null; now: Date },
 ): ReportStatus {
   // No report until the cycle closes: during draft/active, `responses` holds
   // nothing for this cycle (the shuffle runs at close), so there is nothing to
   // show and nothing to export.
   if (cycleStatus !== "closed") return "collecting";
+  if (release && !isReportReleased(release.releaseAt, release.now)) {
+    return "scheduled";
+  }
   return completedCount >= FINAL_QUORUM ? "available" : "unavailable";
 }
 

@@ -51,7 +51,12 @@ type AuditLevel = "info" | "warn" | "error";
 type AuditValue = string | number | boolean | null;
 
 /** The daily cron's steps, in run order (src/app/api/cron/daily/route.ts). */
-export type CronStep = "close_cycles" | "closing_shuffle" | "reminders" | "results";
+export type CronStep =
+  | "close_cycles"
+  | "closing_shuffle"
+  | "reminders"
+  | "close_notices"
+  | "results";
 
 const MAX_STRING = 256;
 
@@ -197,6 +202,17 @@ export const audit = {
     failed: number;
   }): void {
     dispatchAuditLine("cycle", "results_dispatched", "info", p);
+  },
+
+  /** The close notice (cycle closed, result on DD/MM) went to a cycle's
+   *  evaluatees (M0041). Counts only, never recipients. */
+  closeNoticesDispatched(p: {
+    trigger: "cron" | "admin_close";
+    cycles: number;
+    sent: number;
+    failed: number;
+  }): void {
+    dispatchAuditLine("cycle", "close_notices_dispatched", "info", p);
   },
 
   /** Someone downloaded a report artifact. Legitimate-access trail —

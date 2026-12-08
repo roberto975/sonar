@@ -30,6 +30,8 @@ export type WizardCycle = {
   commentsRequired: boolean;
   hasSelfAssessment: boolean;
   scaleId: string | null;
+  /** Report release (M0041); null when the draft has none yet. */
+  reportReleaseAt: string | null;
 };
 
 const STEP_LABELS: { step: 1 | 2 | 3 | 4 | 5 | 6; label: string }[] = [

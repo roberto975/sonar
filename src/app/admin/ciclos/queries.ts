@@ -255,6 +255,8 @@ export interface CycleDraftRow {
   hasSelfAssessment: boolean;
   commentsRequired: boolean;
   scaleId: string | null;
+  /** Report release (M0041); null only for pre-M0041 cycles. */
+  reportReleaseAt: Date | null;
   draftState: Record<string, unknown>;
 }
 
@@ -284,6 +286,7 @@ export async function getCycle(
         hasSelfAssessment: cycles.hasSelfAssessment,
         commentsRequired: cycles.commentsRequired,
         scaleId: cycles.scaleId,
+        reportReleaseAt: cycles.reportReleaseAt,
         draftState: cycles.draftState,
       })
       .from(cycles)
@@ -325,6 +328,7 @@ export async function getCycleAnyCompany(
         hasSelfAssessment: cycles.hasSelfAssessment,
         commentsRequired: cycles.commentsRequired,
         scaleId: cycles.scaleId,
+        reportReleaseAt: cycles.reportReleaseAt,
         draftState: cycles.draftState,
       })
       .from(cycles)
@@ -499,6 +503,8 @@ export type CycleSummary = {
     commentsRequired: boolean;
     activatedAt: Date | null;
     closedAt: Date | null;
+    /** Report release (M0041); null = released at close. */
+    reportReleaseAt: Date | null;
   };
   evaluatees: {
     id: string;
@@ -550,6 +556,7 @@ export async function getCycleSummary(
         commentsRequired: cycles.commentsRequired,
         activatedAt: cycles.activatedAt,
         closedAt: cycles.closedAt,
+        reportReleaseAt: cycles.reportReleaseAt,
       })
       .from(cycles)
       .where(eq(cycles.id, cycleId))

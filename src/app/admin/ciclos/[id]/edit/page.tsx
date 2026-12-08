@@ -88,6 +88,7 @@ export default async function CycleEditPage({
           commentsRequired: cycle.commentsRequired,
           hasSelfAssessment: cycle.hasSelfAssessment,
           scaleId: cycle.scaleId,
+          reportReleaseAt: cycle.reportReleaseAt?.toISOString() ?? null,
         }}
         draftState={draftState}
         currentStep={currentStep}

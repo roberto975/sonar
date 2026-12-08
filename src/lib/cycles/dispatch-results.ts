@@ -1,4 +1,4 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
 
 import { withTenant } from "@/db";
 import {
@@ -17,7 +17,10 @@ import { getReportStatus } from "@/lib/reports/status";
  * Dispatch the cycle-results email to each EVALUATEE of every closed cycle
  * that hasn't been notified yet (PRODUCT.md §3.10; decision 2026-06-12).
  *
- * Picker: status = 'closed' AND results_notified_at IS NULL (M0035). Both
+ * Picker: status = 'closed' AND results_notified_at IS NULL (M0035) AND the
+ * report is released (report_release_at NULL or past, M0041): with a
+ * release date, the e-mail goes out on that day, from the daily cron, and
+ * the close only sends the close notice (dispatch-close-notices.ts). Both
  * close paths call this — the manual close right after draining the buffer
  * (immediate delivery), the daily cron right after its own close+shuffle
  * pass (and as the retry/backstop for any manual dispatch that crashed).
@@ -50,6 +53,8 @@ export interface ResultsDispatchSummary {
 export async function dispatchCycleResults(
   ctx: CompanyContext,
   trigger: "cron" | "admin_close",
+  /** Limit to one cycle (the manual close of that cycle). */
+  onlyCycleId?: string,
 ): Promise<ResultsDispatchSummary> {
   const dueCycles = await withTenant(ctx, (tx) =>
     tx
@@ -60,7 +65,17 @@ export async function dispatchCycleResults(
       })
       .from(cycles)
       .innerJoin(companies, eq(companies.id, cycles.companyId))
-      .where(and(eq(cycles.status, "closed"), isNull(cycles.resultsNotifiedAt))),
+      .where(
+        and(
+          eq(cycles.status, "closed"),
+          isNull(cycles.resultsNotifiedAt),
+          or(
+            isNull(cycles.reportReleaseAt),
+            lte(cycles.reportReleaseAt, sql`now()`),
+          ),
+          onlyCycleId ? eq(cycles.id, onlyCycleId) : undefined,
+        ),
+      ),
   );
 
   const summary: ResultsDispatchSummary = { cycles: 0, sent: 0, failed: 0 };

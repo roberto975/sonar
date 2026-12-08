@@ -198,6 +198,27 @@ export const cycles = pgTable(
     // non-status UPDATE, fires no status trigger.
     resultsNotifiedAt: timestamp("results_notified_at", { withTimezone: true }),
 
+    // Report release (M0041, board item 1a). Until this instant only the
+    // administration (and, from PR 12, the feedback owner) reads the
+    // reports; the evaluatee reads theirs from it on. Chosen in Tela 1:
+    // default window end + 14 days, at least the day after the window
+    // ends (CHECK cycles_report_release_after_window), stored as 00:00 BRT
+    // of the chosen day. NULL = cycles created before M0041: released at
+    // close, as before. Checked at READ time (RLS on responses and
+    // cycle_report_meta + getReportStatus), never by the cron, so the
+    // release happens on time even if the cron fails.
+    reportReleaseAt: timestamp("report_release_at", {
+      withTimezone: true,
+      mode: "date",
+    }),
+    // When the "cycle closed, your result comes out on DD/MM" e-mail went
+    // to the evaluatees (M0041). Same idempotency pattern as
+    // results_notified_at: the manual close sends at once, the daily cron
+    // is the backstop. Only for cycles with a future report_release_at.
+    closeNoticeSentAt: timestamp("close_notice_sent_at", {
+      withTimezone: true,
+    }),
+
     // Wizard scratch space (M0020). While status='draft', the admin
     // wizard incrementally writes evaluatees / participating
     // categories / template-per-evaluatee / respondents-per-evaluatee
@@ -244,6 +265,10 @@ export const cycles = pgTable(
     check(
       "cycles_response_after_evaluation",
       sql`${table.responseWindowStart} >= ${table.evaluationPeriodEnd}`,
+    ),
+    check(
+      "cycles_report_release_after_window",
+      sql`${table.reportReleaseAt} IS NULL OR ${table.reportReleaseAt} > ${table.responseWindowEnd}`,
     ),
     check(
       "cycles_name_not_empty",
