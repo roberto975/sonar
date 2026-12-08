@@ -17,6 +17,8 @@
  * Self stays its OWN number (decision 2026-06-09): `evaluators` is computed
  * over NON-self responses only; `self` runs the same formula over the
  * self-assessment, as the contrast — never blended into `evaluators`.
+ * The feedback owner's identified evaluation (M0043) is a non-self rater
+ * and counts in `evaluators` (decision 07/12/2026).
  *
  * Computed once, at cycle close, by the worker (which has the section weights
  * via the snapshot template) and persisted to cycle_report_meta, because the
@@ -24,7 +26,8 @@
  * unit-tested here; the worker only feeds it data.
  */
 
-const SELF_SLUG = "self";
+import { SELF_SLUG } from "@/lib/anonymity/structural-roles";
+
 const MAX_SCORE = 5;
 
 export interface FinalScoreRow {

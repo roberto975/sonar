@@ -19,15 +19,12 @@ O próximo ciclo da Jobin é um **teste das funcionalidades novas**. A ordem da 
 
 **Forma de teste (decisão 07/12):** todos os PRs são publicados e testados juntos, numa única rodada com a diretoria, em vez de um teste por PR. Os critérios de aceite de todas as mudanças são consolidados no fim (§6).
 
-**Plano de contingência:** se a avaliação identificada do responsável (PR 13) não estiver pronta na quarta, o teste roda no estado do PR 12: o responsável é designado e lê o relatório, mas **não avalia** a pessoa. É um estado seguro para o anonimato (ver PR 12).
-
 ---
 
 ## 2. Fila de PRs
 
 | # | PR | Migration | Necessário até |
 |---|---|---|---|
-| 13 | Item 1c — avaliação identificada do responsável | M0043 | quarta |
 | 14 | Item 7 — sugestões do organograma no wizard | — | quarta |
 | 15 | Item 5 — filtro de comentários | — | quarta |
 | 16 | Item 8b — comunicação pré-ciclo | — | quarta |
@@ -39,14 +36,6 @@ Os números das migrations seguem a ordem acima e mudam se a ordem mudar. Toda m
 ---
 
 ## 3. Escopo de cada PR
-
-### PR 13 — Item 1c: avaliação identificada do responsável (opção A, decidida em 07/12)
-- **Categoria:** nova categoria de sistema "Responsável pelo feedback", uma exceção estrutural igual ao `self`: grupo próprio, nunca agrupada com outras, exibida com o nome.
-- **Quem lê:** a avaliação dele é **identificada** para todos os leitores do relatório, e ele é avisado na tela de resposta.
-- **Nota final:** a nota do responsável **entra na nota final**.
-- **Quórum:** o quórum de anonimato (≥2) **conta só avaliadores anônimos**. Isso é obrigatório: com "responsável + 1 anônimo", a única resposta anônima ficaria exposta.
-- **Wizard:** cada avaliado precisa de responsável + pelo menos 2 avaliadores anônimos.
-- **Código e docs afetados:** `grouping.ts`, `response-planning.ts`, `shuffle.ts` (quórum e meta), `aggregate.ts` (série própria), preview do wizard, testes de anonimato e `ANONYMITY.md` §2/§3.5.
 
 ### PR 14 — Item 7: sugestões do organograma no wizard
 - **Pré-preenchimento da Tela 5:**
@@ -103,7 +92,6 @@ Os números das migrations seguem a ordem acima e mudam se a ordem mudar. Toda m
 
 ## 4. Decisões registradas em 07/12/2026
 
-- **Item 1:** opção A (avaliação identificada do responsável). A nota dele entra na nota final; o quórum de anonimato conta só anônimos; hiato padrão de 14 dias, mínimo de 1; o avaliado vê a data de liberação; o admin não vê o próprio relatório antes da liberação.
 - **Item 5:** filtro restritivo e ao vivo, com o critério de aceite do envio (§6, "Envio da avaliação").
 - **Item 8:** "como ler" sempre aberto ao abrir o relatório.
 - **Reset de senha:** opção R1; `super_admin` só via SQL.
@@ -144,6 +132,12 @@ Preenchidos à medida que cada PR entra; viram o roteiro da rodada de teste com 
 - **Cron:** o ciclo de teste fecha sozinho na primeira execução do cron (03:00 UTC) depois do fim da janela, com `cron.daily_run` e `cyclesClosed: 1` no Better Stack.
 - **Ciclo com prazo vencido e ainda aberto:** na lista de ciclos e na home do admin ele aparece como "Aguardando encerramento". Nos detalhes, um aviso diz quando o prazo terminou e traz o botão "Encerrar ciclo" em destaque; encerrar por ali libera os relatórios na hora. As datas da página de detalhes seguem o horário de Brasília (o prazo "até 09/12" não aparece mais como 10/12).
 - **Admin que avaliou alguém (M0037):** na página do ciclo encerrado, a pessoa que ele avaliou aparece com "Você avaliou" no lugar de "Baixar PDF", e o link direto do PDF responde com a mesma explicação. Na planilha, a linha dela vem completa se houve 3 ou mais avaliadores; com exatamente 2, as notas vêm em branco com "Nota oculta: você avaliou esta pessoa". Os demais PDFs e notas continuam disponíveis, e o admin continua lendo o próprio relatório.
+- **Avaliação identificada do responsável (item 1c, M0043):**
+  - ao iniciar o ciclo, o responsável recebe uma avaliação da pessoa em "Avaliações pendentes", na categoria "Responsável pelo feedback"; a tela avisa que a avaliação é identificada, sem o "?" de orientação de anonimato;
+  - no relatório e no PDF, as notas dele entram na média dos avaliadores e na nota final; a composição mostra "Responsável pelo feedback: Nome"; o comentário dele aparece com esse rótulo, separado dos comentários anônimos;
+  - com 1 avaliador anônimo + o responsável, o relatório não sai ("Quórum insuficiente"): o mínimo de 2 conta só os anônimos;
+  - um admin que é responsável e respondeu continua lendo e baixando o relatório da pessoa;
+  - a categoria aparece em Categorias como de sistema e não aparece na Tela 3.
 - **Responsável pelo feedback (item 1b, M0042):**
   - na Tela 5, cada avaliado tem "Responsável pelo feedback", com o líder direto sugerido; quem é avaliador não aparece como responsável e o responsável não aparece como avaliador; sem responsável, a Tela 5 e a Tela 6 não deixam seguir;
   - a página do ciclo mostra o responsável de cada avaliado;

@@ -9,7 +9,8 @@
  * the cascade omits (privacy over completeness, §3.5).
  *
  * `responses.evaluator_role` receives the RECEIVER's slug (for a pooled
- * category bucket), "general", or "self" — never the combined display label.
+ * category bucket), "general", "self" or "feedback_owner" (M0043) — never
+ * the combined display label.
  *
  * Besides the rows, it returns the NON-self bucket composition
  * (`ReportBucketMeta[]`) so the worker can persist it to
@@ -20,6 +21,7 @@
  */
 
 import { simulateGrouping, type CategoryMeta } from "./grouping";
+import { FEEDBACK_OWNER_SLUG, SELF_SLUG } from "./structural-roles";
 
 export interface PendingAnswer {
   snapshotQuestionId: string;
@@ -57,6 +59,8 @@ export function planEvaluateeResponses(input: {
   completedCountsByCategoryId: Record<string, number>;
   categories: CategoryMeta[];
   hasSelfAssessment: boolean;
+  /** The feedback owner's name, for their identified bucket label (M0043). */
+  feedbackOwnerName?: string | null;
 }): { rows: PlannedResponse[]; omitted: number; buckets: ReportBucketMeta[] } {
   const result = simulateGrouping({
     countsByCategoryId: input.completedCountsByCategoryId,
@@ -73,7 +77,18 @@ export function planEvaluateeResponses(input: {
   const buckets: ReportBucketMeta[] = [];
   for (const bucket of result.buckets) {
     if (bucket.kind === "self") {
-      effectiveRoleBySlug.set("self", "self");
+      effectiveRoleBySlug.set(SELF_SLUG, SELF_SLUG);
+    } else if (bucket.kind === "owner") {
+      // Identified (M0043): shown with the owner's name, kept apart from
+      // the anonymous buckets.
+      effectiveRoleBySlug.set(FEEDBACK_OWNER_SLUG, FEEDBACK_OWNER_SLUG);
+      buckets.push({
+        slug: FEEDBACK_OWNER_SLUG,
+        label: input.feedbackOwnerName
+          ? `${bucket.label}: ${input.feedbackOwnerName}`
+          : bucket.label,
+        count: bucket.count,
+      });
     } else if (bucket.kind === "category") {
       const receiverSlug = slugByCategoryId.get(bucket.receivingCategoryId);
       if (!receiverSlug) continue;

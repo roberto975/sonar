@@ -25,7 +25,8 @@
 import { and, eq, ne } from "drizzle-orm";
 
 import type { Tx } from "@/db";
-import { cycleAssignments } from "@/db/schema";
+import { cycleAssignments, evaluatorRoleCategories } from "@/db/schema";
+import { FEEDBACK_OWNER_SLUG } from "@/lib/anonymity/structural-roles";
 
 /** The rater count at which subtracting one's own score leaves exactly one
  *  other person's score. */
@@ -55,15 +56,23 @@ export async function getEvaluateesRatedBy(
   cycleId: string,
   userId: string,
 ): Promise<Set<string>> {
+  // The feedback owner's identified evaluation (M0043) is not "rated":
+  // those answers are shown, named, in the report; nothing hidden to
+  // subtract them from. Same rule as the M0043 policies.
   const rows = await tx
     .select({ evaluateeId: cycleAssignments.evaluateeId })
     .from(cycleAssignments)
+    .innerJoin(
+      evaluatorRoleCategories,
+      eq(evaluatorRoleCategories.id, cycleAssignments.evaluatorRoleCategoryId),
+    )
     .where(
       and(
         eq(cycleAssignments.cycleId, cycleId),
         eq(cycleAssignments.evaluatorId, userId),
         ne(cycleAssignments.evaluateeId, userId),
         eq(cycleAssignments.isCompleted, true),
+        ne(evaluatorRoleCategories.slug, FEEDBACK_OWNER_SLUG),
       ),
     );
   return new Set(rows.map((row) => row.evaluateeId));

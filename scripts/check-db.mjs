@@ -397,10 +397,11 @@ try {
       }
 
       // ---------- Backfill validation ----------
-      //   Every existing company has the 5 system categories
-      //   (self/subordinate/peer/leader/manager) at hierarchy_levels
-      //   [0, 10, 20, 30, 40] — M0024 added `subordinate`/"Liderados" and
-      //   re-leveled the non-self defaults. Set super_admin context to
+      //   Every existing company has the 6 system categories
+      //   (feedback_owner/self/subordinate/peer/leader/manager) at
+      //   hierarchy_levels [0, 0, 10, 20, 30, 40] — M0024 added
+      //   `subordinate`/"Liderados" and re-leveled the non-self defaults;
+      //   M0043 added the structural `feedback_owner` at level 0. Set super_admin context to
       //   bypass per-company RLS for this aggregate read; ROLLBACK at
       //   the end so the session var doesn't leak to subsequent checks.
       await client.query("BEGIN");
@@ -411,16 +412,17 @@ try {
         const backfill = await client.query(
           `SELECT c.id::text AS company_id,
                   COUNT(erc.id) FILTER (WHERE erc.is_system = true)::int AS sys,
-                  ARRAY_AGG(erc.hierarchy_level ORDER BY erc.hierarchy_level)
+                  ARRAY_AGG(erc.hierarchy_level ORDER BY erc.hierarchy_level, erc.slug)
                     FILTER (WHERE erc.is_system = true) AS levels,
-                  ARRAY_AGG(erc.slug ORDER BY erc.hierarchy_level)
+                  ARRAY_AGG(erc.slug ORDER BY erc.hierarchy_level, erc.slug)
                     FILTER (WHERE erc.is_system = true) AS slugs
              FROM companies c
              LEFT JOIN evaluator_role_categories erc ON erc.company_id = c.id
             GROUP BY c.id`,
         );
-        const EXPECTED_LEVELS = [0, 10, 20, 30, 40];
+        const EXPECTED_LEVELS = [0, 0, 10, 20, 30, 40];
         const EXPECTED_SLUGS = [
+          "feedback_owner",
           "self",
           "subordinate",
           "peer",
@@ -428,9 +430,9 @@ try {
           "manager",
         ];
         for (const row of backfill.rows) {
-          if (row.sys !== 5) {
+          if (row.sys !== 6) {
             throw new Error(
-              `M0024 backfill: company ${row.company_id} has ${row.sys} system categories (expected 5)`,
+              `M0024/M0043 backfill: company ${row.company_id} has ${row.sys} system categories (expected 6)`,
             );
           }
           if (
@@ -439,7 +441,7 @@ try {
             !EXPECTED_LEVELS.every((lvl, i) => row.levels[i] === lvl)
           ) {
             throw new Error(
-              `M0024 backfill: company ${row.company_id} hierarchy_levels=${JSON.stringify(row.levels)} (expected [0, 10, 20, 30, 40])`,
+              `M0024/M0043 backfill: company ${row.company_id} hierarchy_levels=${JSON.stringify(row.levels)} (expected [0, 0, 10, 20, 30, 40])`,
             );
           }
           if (
@@ -453,7 +455,7 @@ try {
           }
         }
         console.log(
-          `M0014/M0024 structural OK: 2 new tables, 4 new columns, ${expectedConstraints.length} new constraints, ${expectedIndexes.length} indexes, ${expectedTriggers.length} triggers, 3 SECURITY INVOKER functions, 6 policies, RLS forced; "5 doors" invariant intact; backfill = ${backfill.rows.length} companies × 5 system categories (self/subordinate/peer/leader/manager) at [0, 10, 20, 30, 40]`,
+          `M0014/M0024 structural OK: 2 new tables, 4 new columns, ${expectedConstraints.length} new constraints, ${expectedIndexes.length} indexes, ${expectedTriggers.length} triggers, 3 SECURITY INVOKER functions, 6 policies, RLS forced; "5 doors" invariant intact; backfill = ${backfill.rows.length} companies × 6 system categories (feedback_owner/self/subordinate/peer/leader/manager) at [0, 0, 10, 20, 30, 40]`,
         );
       } finally {
         await client.query("ROLLBACK");
@@ -1957,6 +1959,153 @@ try {
     }
   }
 
+  // 3p. M0043 — the feedback owner evaluates, identified: only under the
+  //     `feedback_owner` category, which only the owner may use; and the
+  //     M0037 "rated" rule ignores that identified evaluation.
+  {
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      try {
+        await client.query(
+          "SELECT set_config('app.current_user_role', 'super_admin', true)",
+        );
+        const fixture = await client.query(
+          `SELECT c.id AS company_id, s.id AS scale_id,
+                  (SELECT id FROM evaluator_role_categories
+                    WHERE company_id = c.id AND slug = 'peer') AS peer_id,
+                  (SELECT id FROM evaluator_role_categories
+                    WHERE company_id = c.id AND slug = 'feedback_owner') AS owner_cat_id,
+                  (SELECT array_agg(u.id ORDER BY u.created_at)
+                     FROM users u WHERE u.company_id = c.id) AS user_ids
+             FROM companies c
+             JOIN scales s ON s.company_id = c.id AND s.is_system = true
+            WHERE (SELECT count(*) FROM users u WHERE u.company_id = c.id) >= 4
+              AND EXISTS (SELECT 1 FROM questions q
+                            JOIN sections sec ON sec.id = q.section_id
+                           WHERE sec.company_id = c.id AND q.is_active AND sec.is_active)
+            LIMIT 1`,
+        );
+        if (fixture.rows.length === 0) {
+          console.log("M0043 skipped: no company with 4 users and an active question");
+        } else {
+          const { company_id, scale_id, peer_id, owner_cat_id, user_ids } =
+            fixture.rows[0];
+          if (!owner_cat_id) throw new Error("M0043: feedback_owner category not seeded");
+          const [rater, evaluatee, owner, rater2] = user_ids;
+          const template = await client.query(
+            `INSERT INTO templates (company_id, name, description)
+             VALUES ($1, 'M0043 template', '') RETURNING id`,
+            [company_id],
+          );
+          const cycle = await client.query(
+            `INSERT INTO cycles (company_id, name, status,
+                evaluation_period_start, evaluation_period_end,
+                response_window_start, response_window_end, scale_id)
+             VALUES ($1, 'M0043 owner evaluation', 'draft',
+                now() - interval '20 days', now() - interval '10 days',
+                now() - interval '5 days',  now() + interval '5 days', $2)
+             RETURNING id`,
+            [company_id, scale_id],
+          );
+          const cycleId = cycle.rows[0].id;
+          await client.query(
+            `INSERT INTO cycle_evaluatees (cycle_id, evaluatee_id, feedback_owner_id)
+             VALUES ($1, $2, $3)`,
+            [cycleId, evaluatee, owner],
+          );
+          const assign = (who, categoryId) =>
+            client.query(
+              `INSERT INTO cycle_assignments (cycle_id, evaluator_id, evaluatee_id,
+                  evaluator_role_category_id, template_id)
+               VALUES ($1, $2, $3, $4, $5)`,
+              [cycleId, who, evaluatee, categoryId, template.rows[0].id],
+            );
+          const expectRejected = async (label, run) => {
+            await client.query("SAVEPOINT m43_reject");
+            let rejected = false;
+            try {
+              await run();
+            } catch {
+              rejected = true;
+              await client.query("ROLLBACK TO SAVEPOINT m43_reject");
+            }
+            if (!rejected) throw new Error(`M0043: ${label} was NOT rejected`);
+          };
+          await expectRejected("the owner evaluating anonymously (peer)", () =>
+            assign(owner, peer_id),
+          );
+          await expectRejected("someone else under feedback_owner", () =>
+            assign(rater, owner_cat_id),
+          );
+          await assign(rater, peer_id);
+          await assign(rater2, peer_id);
+          await assign(owner, owner_cat_id);
+          await client.query(
+            `UPDATE cycle_assignments SET is_completed = true
+              WHERE cycle_id = $1 AND evaluator_id = ANY($2)`,
+            [cycleId, [rater, owner]],
+          );
+
+          await client.query(`UPDATE cycles SET status='active' WHERE id=$1`, [cycleId]);
+          await client.query(`UPDATE cycles SET status='closed' WHERE id=$1`, [cycleId]);
+          const question = await client.query(
+            `SELECT id FROM cycle_snapshot_questions WHERE cycle_id=$1 LIMIT 1`,
+            [cycleId],
+          );
+          for (const role of ["general", "general", "feedback_owner"]) {
+            await client.query(
+              `INSERT INTO responses (cycle_id, evaluatee_id, snapshot_question_id,
+                  evaluator_role, score)
+               VALUES ($1, $2, $3, $4, 4)`,
+              [cycleId, evaluatee, question.rows[0].id, role],
+            );
+          }
+          await client.query(
+            `INSERT INTO cycle_report_meta (cycle_id, evaluatee_id,
+                non_self_respondent_count, final_score)
+             VALUES ($1, $2, 2, 80)`,
+            [cycleId, evaluatee],
+          );
+
+          const adminSees = async (userId, table) => {
+            await client.query(
+              `SELECT set_config('app.current_user_role', 'admin', true),
+                      set_config('app.current_user_id', $1, true),
+                      set_config('app.current_company_id', $2, true)`,
+              [userId, company_id],
+            );
+            const r = await client.query(
+              `SELECT count(*)::int AS n FROM ${table}
+                WHERE cycle_id=$1 AND evaluatee_id=$2`,
+              [cycleId, evaluatee],
+            );
+            return r.rows[0].n;
+          };
+          const seen = {
+            ownerResponses: await adminSees(owner, "responses"),
+            ownerMeta: await adminSees(owner, "cycle_report_meta"),
+            raterResponses: await adminSees(rater, "responses"),
+            raterMeta: await adminSees(rater, "cycle_report_meta"),
+          };
+          const expected = { ownerResponses: 3, ownerMeta: 1, raterResponses: 0, raterMeta: 0 };
+          if (JSON.stringify(seen) !== JSON.stringify(expected)) {
+            throw new Error(
+              `M0043: admin RLS wrong: ${JSON.stringify(seen)} (expected ${JSON.stringify(expected)})`,
+            );
+          }
+          console.log(
+            "M0043 OK: feedback_owner seeded; the owner evaluates only under feedback_owner and nobody else uses it; an admin owner who answered still reads the report, while an admin who rated anonymously (2 raters) does not (M0037)",
+          );
+        }
+      } finally {
+        await client.query("ROLLBACK");
+      }
+    } finally {
+      client.release();
+    }
+  }
+
   // 4. RLS isolation — seed + walkthrough across roles, ROLLBACK at end.
   //
   // The raw `client.query(...)` calls here are equivalent to what
@@ -3039,8 +3188,8 @@ try {
       );
 
       // 4z-1. The AFTER INSERT trigger fired during 4b: both fixture
-      //       companies should have exactly 5 system categories
-      //       (M0024 added 'subordinate'/Liderados to the original 4).
+      //       companies should have exactly 6 system categories
+      //       (M0024 added 'subordinate'/Liderados; M0043 'feedback_owner').
       const seededCount = await client.query(
         `SELECT company_id::text AS company_id, COUNT(*)::int AS n
            FROM evaluator_role_categories
@@ -3050,10 +3199,10 @@ try {
       );
       if (
         seededCount.rows.length !== 2 ||
-        !seededCount.rows.every((r) => r.n === 5)
+        !seededCount.rows.every((r) => r.n === 6)
       ) {
         throw new Error(
-          `M0014 trigger: expected each fixture company to have 5 system categories, got ${JSON.stringify(seededCount.rows)}`,
+          `M0014 trigger: expected each fixture company to have 6 system categories, got ${JSON.stringify(seededCount.rows)}`,
         );
       }
 
@@ -3117,9 +3266,9 @@ try {
       const adminASees = await client.query(
         "SELECT COUNT(*)::int AS n FROM evaluator_role_categories",
       );
-      if (adminASees.rows[0].n !== 5) {
+      if (adminASees.rows[0].n !== 6) {
         throw new Error(
-          `M0014 RLS: admin@A sees ${adminASees.rows[0].n} categories (expected 5 — own company only)`,
+          `M0014 RLS: admin@A sees ${adminASees.rows[0].n} categories (expected 6 — own company only)`,
         );
       }
 
@@ -3155,9 +3304,9 @@ try {
       const memberSees = await client.query(
         "SELECT COUNT(*)::int AS n FROM evaluator_role_categories",
       );
-      if (memberSees.rows[0].n !== 5) {
+      if (memberSees.rows[0].n !== 6) {
         throw new Error(
-          `M0014 RLS: member@A sees ${memberSees.rows[0].n} categories (expected 5)`,
+          `M0014 RLS: member@A sees ${memberSees.rows[0].n} categories (expected 6)`,
         );
       }
 

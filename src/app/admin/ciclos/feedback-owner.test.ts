@@ -26,9 +26,9 @@ describe("feedbackOwnerProblem", () => {
     );
   });
 
-  it("rejects an owner who is one of the evaluatee's evaluators", () => {
+  it("rejects an owner who is one of the evaluatee's anonymous evaluators", () => {
     expect(feedbackOwnerProblem(["ana"], RESPONDENTS, { ana: "carla" })).toMatch(
-      /não pode avaliar/,
+      /avaliadores anônimos/,
     );
   });
 });

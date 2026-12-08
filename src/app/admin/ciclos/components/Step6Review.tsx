@@ -438,6 +438,7 @@ function EvaluateeReviewRow({
             </span>
             <span className="truncate text-xs text-text-secondary">
               Responsável pelo feedback: {owner?.name ?? "—"}
+              {owner && " (também avalia, identificado)"}
             </span>
           </div>
           <div className="flex shrink-0 items-center gap-2">

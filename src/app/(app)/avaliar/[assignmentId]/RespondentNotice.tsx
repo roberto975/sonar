@@ -7,6 +7,10 @@ import Link from "next/link";
  * Evaluating someone else: the anonymity notice, plus the writing-style risk
  * banner when comments are required.
  *
+ * Feedback owner (M0043, §3.16): identified too. The owner answers under
+ * their own name; the notice says who reads it and that it counts in the
+ * final score, and that the other evaluators stay anonymous.
+ *
  * Self-assessment: identified by nature (only the evaluatee can have written
  * it), so it gets its own notice instead of the anonymity one, and no
  * writing-style banner. What the notice promises follows the cycle's
@@ -19,15 +23,27 @@ import Link from "next/link";
  */
 export function RespondentNotice({
   isSelf,
+  isFeedbackOwner,
+  evaluateeName,
   selfAssessmentDisclosed,
   commentsRequired,
   totalQuestions,
 }: {
   isSelf: boolean;
+  isFeedbackOwner: boolean;
+  evaluateeName: string;
   selfAssessmentDisclosed: boolean;
   commentsRequired: boolean;
   totalQuestions: number;
 }) {
+  if (isFeedbackOwner) {
+    return (
+      <FeedbackOwnerNotice
+        evaluateeName={evaluateeName}
+        totalQuestions={totalQuestions}
+      />
+    );
+  }
   if (isSelf) {
     return (
       <SelfAssessmentNotice
@@ -83,6 +99,34 @@ function SelfAssessmentNotice({
             administração da empresa. Seus comentários aparecem só para você.
           </>
         )}
+      </p>
+      <p className="mt-2">
+        Não dá para salvar e continuar depois. Esta avaliação tem{" "}
+        {questionCount(totalQuestions)}; responda de uma só vez. Se fechar o
+        navegador antes de enviar, o progresso é perdido e você precisará
+        responder novamente.
+      </p>
+    </div>
+  );
+}
+
+function FeedbackOwnerNotice({
+  evaluateeName,
+  totalQuestions,
+}: {
+  evaluateeName: string;
+  totalQuestions: number;
+}) {
+  return (
+    <div className={NOTICE_BOX}>
+      <p>
+        <strong className="text-text-primary">
+          Esta avaliação é identificada.
+        </strong>{" "}
+        Você é o responsável pelo feedback de {evaluateeName}: suas notas e
+        seus comentários aparecem com o seu nome no relatório, lido por{" "}
+        {evaluateeName} e pela administração, e entram na nota final. As
+        avaliações das outras pessoas continuam anônimas.
       </p>
       <p className="mt-2">
         Não dá para salvar e continuar depois. Esta avaliação tem{" "}

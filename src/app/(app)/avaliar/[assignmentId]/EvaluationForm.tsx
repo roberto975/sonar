@@ -6,6 +6,7 @@ import { useEffect, useReducer, useState, useTransition } from "react";
 
 import { QuestionInterpretation } from "@/components/QuestionInterpretation";
 import { Likert } from "@/components/ui/Likert";
+import { FEEDBACK_OWNER_SLUG } from "@/lib/anonymity/structural-roles";
 import { formatDateBRT } from "@/lib/dates";
 import { postEvaluation } from "@/lib/evaluations/post-evaluation";
 import type { SubmitEvaluationResult } from "@/lib/evaluations/submit-result";
@@ -90,6 +91,8 @@ export default function EvaluationForm({
   const [submitted, setSubmitted] = useState(false);
 
   const { sections } = assignment;
+  // M0043: the owner's evaluation is identified, like the self-assessment.
+  const isFeedbackOwner = assignment.roleSlug === FEEDBACK_OWNER_SLUG;
   const allQuestions = sections.flatMap((s) => s.questions);
   const totalQuestions = allQuestions.length;
   const answeredCount = allQuestions.filter(
@@ -257,6 +260,8 @@ export default function EvaluationForm({
           self-assessment notice (M0038). */}
       <RespondentNotice
         isSelf={assignment.isSelf}
+        isFeedbackOwner={isFeedbackOwner}
+        evaluateeName={assignment.evaluateeName}
         selfAssessmentDisclosed={assignment.selfAssessmentDisclosed}
         commentsRequired={assignment.commentsRequired}
         totalQuestions={totalQuestions}
@@ -310,7 +315,9 @@ export default function EvaluationForm({
                     </label>
                     {/* Writing anonymously is moot in an identified
                         self-assessment, so no normalization guidance. */}
-                    {!assignment.isSelf && <CommentGuidance />}
+                    {!assignment.isSelf && !isFeedbackOwner && (
+                      <CommentGuidance />
+                    )}
                   </div>
                   <textarea
                     value={answer?.comment ?? ""}
