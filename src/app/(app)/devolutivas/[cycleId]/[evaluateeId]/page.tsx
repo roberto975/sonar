@@ -1,11 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { ReportExplorer } from "@/app/(app)/relatorio/[cycleId]/ReportExplorer";
-import {
-  HeadlineCards,
-  Notice,
-} from "@/app/(app)/relatorio/[cycleId]/ReportHeadline";
+import { DevelopmentReport } from "@/app/(app)/relatorio/[cycleId]/DevelopmentReport";
+import { Notice } from "@/app/(app)/relatorio/[cycleId]/ReportHeadline";
 import { getCompanyContext } from "@/lib/auth/context";
 import { formatDateBRT } from "@/lib/dates";
 import { firstName } from "@/lib/format/names";
@@ -123,7 +120,6 @@ function FeedbackReportBody({
     );
   }
 
-  const { data, cycle, finalScore, buckets } = view;
   return (
     <div className="flex flex-col gap-6">
       <Notice tone="info" title={`Você está vendo o relatório como ${name} vai vê-lo`}>
@@ -132,24 +128,13 @@ function FeedbackReportBody({
         aparece com o seu nome, como “Responsável pelo feedback”.
       </Notice>
 
-      {finalScore && <HeadlineCards score={finalScore} />}
-
-      {data.lowReliability && (
-        <Notice tone="warning" title="Resultado baseado em poucos respondentes">
-          Este relatório reúne menos de 4 avaliadores (além da autoavaliação).
-          Leia os números como{" "}
-          <strong className="text-text-primary">indicativos</strong>, não como
-          uma medida precisa.
-        </Notice>
-      )}
-
-      <ReportExplorer data={data} buckets={buckets} />
-
-      {cycle.scaleLabels && cycle.scaleLabels.length === 5 && (
-        <p className="text-xs text-text-tertiary">
-          Escala: 1 = {cycle.scaleLabels[0]} … 5 = {cycle.scaleLabels[4]}.
-        </p>
-      )}
+      <DevelopmentReport
+        data={view.data}
+        buckets={view.buckets}
+        finalScore={view.finalScore}
+        scaleLabels={view.cycle.scaleLabels}
+        lowReliabilityNote="além da autoavaliação"
+      />
     </div>
   );
 }

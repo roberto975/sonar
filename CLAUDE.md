@@ -147,7 +147,7 @@ A árvore acima é o desenho original; a estrutura real segue esse espírito com
 - ✅ Repositório **público** no GitHub.
 - ✅ Cron diário (`/api/cron/daily`) rodando desde 08/12/2026. Até então nunca tinha rodado com sucesso: o `CRON_SECRET` estava ausente ou divergente no ambiente Production da Vercel, e a rota respondia 401 sem log. Agora toda execução deixa uma linha na trilha: `cron.daily_run` (com `cyclesClosed`), `cron.request_rejected` (motivo do 401) ou `cron.step_failed` (etapa + nome/código do erro). Se o cron falhar, o admin vê o ciclo como "Aguardando encerramento" e encerra pelo botão.
 - ✅ Dependências atualizadas em 08/12/2026 (Next 16.4.5, Auth.js beta.32, zod, ws e as indiretas). Os alertas restantes estão triados em `TODO.md`.
-- 🔄 **Em andamento:** mudanças pedidas pela diretoria em 07/12/2026 (relatório com liberação posterior e responsável pelo feedback, interpretação das perguntas, cargo e líder direto, filtro de comentários, autoavaliação identificada, relatório orientado a desenvolvimento, reset de senha). Fila de PRs, escopo e decisões em **`docs/PLANO-DIRETORIA.md`**.
+- 🔄 **Em validação:** mudanças pedidas pela diretoria em 07/12/2026 (relatório com liberação posterior e responsável pelo feedback, interpretação das perguntas, cargo e líder direto, filtro de comentários, autoavaliação identificada, relatório orientado a desenvolvimento, reset de senha). Todos os PRs da fila foram abertos até 08/12; o roteiro do teste com a diretoria está em **`docs/PLANO-DIRETORIA.md`** §6, e o arquivo sai depois da rodada de 09/12.
 - ⬜ Cláusula contratual com Jobin não revisada juridicamente.
 
 **Próximo marco**: ciclo de teste da Jobin com as funcionalidades novas em **09/12/2026**.

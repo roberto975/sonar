@@ -23,29 +23,21 @@ O próximo ciclo da Jobin é um **teste das funcionalidades novas**. A ordem da 
 
 ## 2. Fila de PRs
 
-| # | PR | Migration | Necessário até |
-|---|---|---|---|
-| 18 | Item 8a — relatório orientado a desenvolvimento | — | data de liberação |
+**Fila vazia desde 08/12/2026:** todos os PRs foram abertos. Este arquivo fica até a rodada de teste de 09/12 validar os critérios da §6. Depois disso, ele é removido.
 
-Os números das migrations seguem a ordem acima e mudam se a ordem mudar. Toda migration é **aditiva** (colunas e tabelas novas, nenhum drop ou rename), então é aplicada **antes** do merge do PR dela — o código antigo continua funcionando com o banco novo.
+Todas as migrations da fila foram **aditivas** (colunas, tabelas e parâmetros novos com valor padrão, nenhum drop de dado) e foram aplicadas em produção **antes** do merge do PR correspondente.
 
 ---
 
 ## 3. Escopo de cada PR
 
-### PR 18 — Item 8a: relatório orientado a desenvolvimento
-- **Nova ordem:**
-  1. "Como ler este relatório", **aberto por padrão a cada visita** e fechável com um clique;
-  2. destaques: 3 pontos fortes, 3 maiores oportunidades e 3 maiores gaps entre autopercepção e grupo;
-  3. composição e detalhamento por seção;
-  4. nota final e autoavaliação, menores, no fim.
-- O PDF espelha a mesma ordem.
+Todos os escopos já migraram para `PRODUCT.md`, `ANONYMITY.md` e `CLAUDE.md`.
 
 ---
 
 ## 4. Decisões registradas em 07/12/2026
 
-- **Item 8:** "como ler" sempre aberto ao abrir o relatório.
+- **Item 8:** "como ler" sempre aberto ao abrir o relatório (em `PRODUCT.md`, "Meu relatório").
 - **Reset de senha:** opção R1; `super_admin` só via SQL.
 - **Planilha de notas do admin:** continua aberta. Exceção: quando o admin foi um de exatamente 2 avaliadores de uma pessoa, a nota final dela sai em branco para ele (M0037, `ANONYMITY.md` §3.13).
 - **Dependências:** atualização de segurança vira o PR 3, antes de qualquer funcionalidade.
@@ -84,6 +76,12 @@ Preenchidos à medida que cada PR entra; viram o roteiro da rodada de teste com 
 - **Cron:** o ciclo de teste fecha sozinho na primeira execução do cron (03:00 UTC) depois do fim da janela, com `cron.daily_run` e `cyclesClosed: 1` no Better Stack.
 - **Ciclo com prazo vencido e ainda aberto:** na lista de ciclos e na home do admin ele aparece como "Aguardando encerramento". Nos detalhes, um aviso diz quando o prazo terminou e traz o botão "Encerrar ciclo" em destaque; encerrar por ali libera os relatórios na hora. As datas da página de detalhes seguem o horário de Brasília (o prazo "até 09/12" não aparece mais como 10/12).
 - **Admin que avaliou alguém (M0037):** na página do ciclo encerrado, a pessoa que ele avaliou aparece com "Você avaliou" no lugar de "Baixar PDF", e o link direto do PDF responde com a mesma explicação. Na planilha, a linha dela vem completa se houve 3 ou mais avaliadores; com exatamente 2, as notas vêm em branco com "Nota oculta: você avaliou esta pessoa". Os demais PDFs e notas continuam disponíveis, e o admin continua lendo o próprio relatório.
+- **Relatório orientado a desenvolvimento (item 8a):**
+  - o relatório abre com "Como ler este relatório" aberto; um clique fecha; ao voltar à página, ele está aberto de novo;
+  - logo abaixo vêm os destaques: 3 pontos fortes, 3 oportunidades e, com autoavaliação, até 3 perguntas em que a visão da pessoa e a do grupo diferem por mais de meio ponto;
+  - depois, a composição, o filtro por grupo (que não muda os destaques), o radar e o detalhamento;
+  - a nota final e a autoavaliação aparecem no fim, menores, com o rótulo de percepção;
+  - a área Devolutivas mostra a mesma ordem; o PDF segue a ordem: capa, "Como ler" e destaques, detalhes da pesquisa, médias e detalhamento, resultado geral; no PDF, o campo do ciclo aparece como "Propósito".
 - **Reset de senha (PR 17, M0044):**
   - o login mostra "Esqueci minha senha"; a tela responde o mesmo para e-mail cadastrado e não cadastrado;
   - o link chega em minutos, vale 1 hora e só uma vez; abrir o link não o consome; um pedido novo invalida o anterior;
