@@ -27,6 +27,13 @@
  *      to showing the raw slug — it is never silently dropped from the
  *      overall, so a labelling gap can never hide a response from the mean.
  *
+ *   4. THE FEEDBACK OWNER IS IDENTIFIED (M0043, ANONYMITY.md §3.16). Their
+ *      answers (slug "feedback_owner") are a non-self bucket of their own:
+ *      they count in the evaluators' means and distribution, like the
+ *      final score, and their bucket label carries their name. Their
+ *      comment is surfaced as `ownerComment`, labeled, never mixed into
+ *      the anonymous `comments`.
+ *
  *   3. SELF COMMENTS ONLY WHEN THE READER MAY SEE THEM (M0038, ANONYMITY.md
  *      §3.14). The self comment is surfaced as `selfComment`, apart from the
  *      anonymous comments, and only when the caller passes
@@ -40,9 +47,13 @@
  * assignments) for the reliability flag. See docs/LIMITS.md §2.
  */
 
+import {
+  FEEDBACK_OWNER_SLUG,
+  SELF_SLUG,
+} from "@/lib/anonymity/structural-roles";
+
 import { isLowReliability } from "./status";
 
-const SELF_SLUG = "self";
 /** Likert scores are 1..5 everywhere (scales table). Distribution is indexed
  *  0..4 for scores 1..5. */
 const SCORE_MIN = 1;
@@ -140,7 +151,11 @@ export interface QuestionReport {
    *  evaluatee wrote it). Null when there is none or the reader may not see
    *  it (includeSelfComments, M0038). */
   selfComment: string | null;
-  /** Non-self comments only, in stored order (already shuffled by the worker). */
+  /** The feedback owner's comment (M0043), identified by `label` ("Responsável
+   *  pelo feedback: Nome"). Null when none. */
+  ownerComment: { label: string; text: string } | null;
+  /** Anonymous comments only, in stored order (already shuffled by the
+   *  worker): never self, never the feedback owner. */
   comments: QuestionComment[];
 }
 
@@ -240,6 +255,22 @@ function selfScores(responses: AggregationResponse[]): number[] {
   return responses.filter((r) => isSelf(r.evaluatorRole)).map((r) => r.score);
 }
 
+/** The owner is one respondent: at most one comment per question, labeled
+ *  with the bucket label persisted at close (it carries the name). */
+function ownerComment(
+  responses: AggregationResponse[],
+  buckets: BucketMeta[],
+): { label: string; text: string } | null {
+  const answer = responses.find(
+    (r) => r.evaluatorRole === FEEDBACK_OWNER_SLUG && r.comment !== null,
+  );
+  if (!answer?.comment) return null;
+  const label =
+    buckets.find((b) => b.slug === FEEDBACK_OWNER_SLUG)?.label ??
+    "Responsável pelo feedback";
+  return { label, text: answer.comment };
+}
+
 /** Self is one respondent, so a question has at most one self comment. */
 function selfComment(responses: AggregationResponse[]): string | null {
   return (
@@ -296,8 +327,14 @@ export function aggregateReport(input: AggregationInput): ReportData {
       buckets: bucketScores(rs, input.buckets),
       self,
       selfComment: input.includeSelfComments ? selfComment(rs) : null,
+      ownerComment: ownerComment(rs, input.buckets),
       comments: rs
-        .filter((r) => !isSelf(r.evaluatorRole) && r.comment !== null)
+        .filter(
+          (r) =>
+            !isSelf(r.evaluatorRole) &&
+            r.evaluatorRole !== FEEDBACK_OWNER_SLUG &&
+            r.comment !== null,
+        )
         .map((r) => ({
           bucketSlug: r.evaluatorRole,
           bucketLabel:

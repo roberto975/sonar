@@ -166,16 +166,15 @@ function CommentList({ comments }: { comments: QuestionComment[] }) {
 }
 
 /**
- * The self-assessment's comment, labeled as such: it is identified (the
- * evaluatee wrote it), so it is never mixed with the anonymous comments.
- * Present only for readers allowed to see it (M0038, self-comment-access.ts).
+ * An identified comment, labeled with its author: the self-assessment's
+ * (M0038, only for readers allowed to see it) or the feedback owner's
+ * (M0043, "Responsável pelo feedback: Nome"). Never mixed with the
+ * anonymous comments.
  */
-function SelfComment({ text }: { text: string }) {
+function IdentifiedComment({ label, text }: { label: string; text: string }) {
   return (
     <div className="flex flex-col gap-1.5">
-      <span className="text-xs font-medium text-text-tertiary">
-        Comentário da autoavaliação
-      </span>
+      <span className="text-xs font-medium text-text-tertiary">{label}</span>
       <p className="border-l-2 border-text-primary pl-3 text-sm text-text-secondary">
         {text}
       </p>
@@ -237,7 +236,16 @@ export function SectionGauges({
                     />
                     <QuestionInterpretation text={q.description} />
                     {q.selfComment !== null && (
-                      <SelfComment text={q.selfComment} />
+                      <IdentifiedComment
+                        label="Comentário da autoavaliação"
+                        text={q.selfComment}
+                      />
+                    )}
+                    {q.ownerComment && (
+                      <IdentifiedComment
+                        label={q.ownerComment.label}
+                        text={q.ownerComment.text}
+                      />
                     )}
                     {q.comments.length > 0 && (
                       <CommentList comments={q.comments} />

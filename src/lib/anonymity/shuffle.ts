@@ -49,6 +49,7 @@ import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { type Tx } from "@/db";
 import {
   cycleAssignments,
+  cycleEvaluatees,
   cycleReportMeta,
   cycleSnapshotQuestions,
   cycleSnapshotTemplateSections,
@@ -56,6 +57,7 @@ import {
   evaluatorRoleCategories,
   pendingSubmissions,
   responses,
+  users,
 } from "@/db/schema";
 import { computeFinalScores } from "@/lib/reports/final-score";
 
@@ -65,8 +67,8 @@ import {
   type PlannedResponse,
   type ReportBucketMeta,
 } from "./response-planning";
+import { isStructuralRole, SELF_SLUG } from "./structural-roles";
 
-const SELF_SLUG = "self";
 
 /**
  * Fisher-Yates in place. Math.random is intentional here — this is a server
@@ -200,6 +202,19 @@ export async function runClosingShuffle(tx: Tx): Promise<ShuffleResult> {
       ? (completedCountsByCategoryId[selfCategory.id] ?? 0) > 0
       : false;
 
+    // The feedback owner's name labels their identified bucket (M0043).
+    const [ownerRow] = await tx
+      .select({ name: users.name })
+      .from(cycleEvaluatees)
+      .innerJoin(users, eq(users.id, cycleEvaluatees.feedbackOwnerId))
+      .where(
+        and(
+          eq(cycleEvaluatees.cycleId, cycleId),
+          eq(cycleEvaluatees.evaluateeId, evaluateeId),
+        ),
+      )
+      .limit(1);
+
     const { rows, omitted, buckets } = planEvaluateeResponses({
       cycleId,
       evaluateeId,
@@ -212,15 +227,17 @@ export async function runClosingShuffle(tx: Tx): Promise<ShuffleResult> {
       completedCountsByCategoryId,
       categories,
       hasSelfAssessment,
+      feedbackOwnerName: ownerRow?.name ?? null,
     });
     allRows.push(...rows);
     totalOmitted += omitted;
 
     // --- cycle_report_meta: the aggregates the member can't derive (RLS) ---
 
-    // §3.5 quorum/reliability basis: NON-self respondents (self never counts).
+    // §3.5 quorum/reliability basis: ANONYMOUS respondents. Neither self nor
+    // the feedback owner's identified evaluation counts (M0043).
     const nonSelfRespondentCount = categories
-      .filter((c) => c.slug !== SELF_SLUG)
+      .filter((c) => !isStructuralRole(c.slug))
       .reduce((sum, c) => sum + (completedCountsByCategoryId[c.id] ?? 0), 0);
 
     // question → section (per cycle) and section → weight (per the evaluatee's

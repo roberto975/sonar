@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
 
 import { withTenant } from "@/db";
 import {
@@ -15,6 +15,7 @@ import {
   templates,
   users,
 } from "@/db/schema";
+import { STRUCTURAL_ROLE_SLUGS } from "@/lib/anonymity/structural-roles";
 import type { CompanyContext } from "@/lib/auth/context";
 import { isAwaitingClose } from "@/lib/cycles/awaiting-close";
 import { getEvaluateesRatedBy } from "@/lib/reports/rater-access";
@@ -449,7 +450,7 @@ export async function listParticipatingCategories(
         and(
           eq(evaluatorRoleCategories.companyId, companyId),
           eq(evaluatorRoleCategories.isActive, true),
-          ne(evaluatorRoleCategories.slug, "self"),
+          notInArray(evaluatorRoleCategories.slug, [...STRUCTURAL_ROLE_SLUGS]),
         ),
       )
       .orderBy(

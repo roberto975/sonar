@@ -5,10 +5,12 @@
  * Every evaluatee gets exactly one feedback owner, chosen in Tela 5: the
  * person who reads the report from the close on and gives the feedback
  * conversation. The owner is never the evaluatee and never one of the
- * evaluatee's evaluators: reading a report that holds your own anonymous
- * answers lets you subtract them (§3.13). The database enforces the same
- * (CHECK + triggers); these checks give the admin a clear message first.
- * Shared by the Tela 5 save and the activation.
+ * evaluatee's ANONYMOUS evaluators: reading a report that holds your own
+ * anonymous answers lets you subtract them (§3.13). The owner does
+ * evaluate the person, under their own identified category, which the
+ * activation creates (M0043). The database enforces the same (CHECK +
+ * triggers); these checks give the admin a clear message first. Shared by
+ * the Tela 5 save and the activation.
  */
 
 export type RespondentsByEvaluatee = Record<
@@ -31,7 +33,7 @@ export function feedbackOwnerProblem(
     }
     const evaluators = respondentsByEvaluatee[evaluateeId] ?? [];
     if (evaluators.some((entry) => entry.evaluatorId === ownerId)) {
-      return "O responsável pelo feedback não pode avaliar a mesma pessoa: tire-o dos avaliadores ou escolha outro responsável.";
+      return "O responsável pelo feedback já avalia a pessoa de forma identificada e não pode estar entre os avaliadores anônimos: tire-o dos avaliadores ou escolha outro responsável.";
     }
   }
   return null;

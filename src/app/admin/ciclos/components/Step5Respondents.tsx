@@ -35,9 +35,11 @@ import type { RespondentEntry } from "../schema";
  * Each card also takes the evaluatee's FEEDBACK OWNER (M0042): who reads
  * the report from the close on and gives the feedback conversation.
  * Suggested: the direct leader (M0040), when they are not already an
- * evaluator. The owner never evaluates the person (the evaluator picker
- * leaves them out, the owner picker leaves the evaluators out, and the
- * database enforces it — docs/ANONYMITY.md §3.16).
+ * evaluator. The owner evaluates the person only in their own, identified
+ * evaluation, which activation creates (M0043); they are never one of the
+ * ANONYMOUS evaluators listed here (the evaluator picker leaves them out,
+ * the owner picker leaves the evaluators out, and the database enforces
+ * it — docs/ANONYMITY.md §3.16).
  *
  * Why the preview is critical: a category with 1–2 avaliadores
  * cascades into a neighbor (or "Geral"), and the admin should see
@@ -387,7 +389,9 @@ function EvaluateeCard({
         </select>
         <span>
           Lê o relatório no encerramento, antes do avaliado, e conduz a
-          devolutiva. Não pode ser um dos avaliadores desta pessoa.
+          devolutiva. Também avalia a pessoa, de forma identificada: com o
+          nome no relatório e fora do mínimo de 2 avaliadores anônimos. Por
+          isso não pode estar entre os avaliadores anônimos abaixo.
         </span>
       </label>
 

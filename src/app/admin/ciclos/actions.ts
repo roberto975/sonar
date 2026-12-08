@@ -1,6 +1,6 @@
 "use server";
 
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
@@ -16,6 +16,10 @@ import {
   users,
 } from "@/db/schema";
 import { runClosingShuffle } from "@/lib/anonymity/shuffle";
+import {
+  FEEDBACK_OWNER_SLUG,
+  STRUCTURAL_ROLE_SLUGS,
+} from "@/lib/anonymity/structural-roles";
 import {
   readAdminCompanyCookie,
   resolveAdminCompany,
@@ -552,7 +556,7 @@ export async function updateCycleStep3(
             parsed.data.participatingCategoryIds,
           ),
           eq(evaluatorRoleCategories.isActive, true),
-          sql`${evaluatorRoleCategories.slug} != 'self'`,
+          notInArray(evaluatorRoleCategories.slug, [...STRUCTURAL_ROLE_SLUGS]),
         ),
       ),
   );
@@ -846,8 +850,11 @@ interface ActivationPlan {
   evaluateeIds: string[];
   templatesByEvaluatee: Record<string, string>;
   respondentsByEvaluatee: Record<string, RespondentEntry[]>;
-  /** M0042: one per evaluatee; never one of their evaluators. */
+  /** M0042: one per evaluatee; never one of their anonymous evaluators. */
   feedbackOwnersByEvaluatee: Record<string, string>;
+  /** The company's `feedback_owner` category (M0043): the owner's own,
+   *  identified evaluation of each person. */
+  feedbackOwnerCategoryId: string;
 }
 
 /**
@@ -989,7 +996,7 @@ async function validateForActivation(
           eq(evaluatorRoleCategories.companyId, row.companyId),
           inArray(evaluatorRoleCategories.id, participatingCategoryIds),
           eq(evaluatorRoleCategories.isActive, true),
-          sql`${evaluatorRoleCategories.slug} != 'self'`,
+          notInArray(evaluatorRoleCategories.slug, [...STRUCTURAL_ROLE_SLUGS]),
         ),
       ),
   );
@@ -998,6 +1005,27 @@ async function validateForActivation(
       ok: false,
       error:
         "Alguma categoria foi desativada depois de selecionada. Recarregue o rascunho.",
+    };
+  }
+
+  // M0043: the structural category the owner evaluates under (seeded for
+  // every company).
+  const [ownerCategory] = await withTenant(ctx, (tx) =>
+    tx
+      .select({ id: evaluatorRoleCategories.id })
+      .from(evaluatorRoleCategories)
+      .where(
+        and(
+          eq(evaluatorRoleCategories.companyId, row.companyId),
+          eq(evaluatorRoleCategories.slug, FEEDBACK_OWNER_SLUG),
+        ),
+      )
+      .limit(1),
+  );
+  if (!ownerCategory) {
+    return {
+      ok: false,
+      error: "Categoria “Responsável pelo feedback” não encontrada. Contate o suporte.",
     };
   }
 
@@ -1051,6 +1079,7 @@ async function validateForActivation(
       templatesByEvaluatee,
       respondentsByEvaluatee,
       feedbackOwnersByEvaluatee,
+      feedbackOwnerCategoryId: ownerCategory.id,
     },
   };
 }
@@ -1106,16 +1135,22 @@ export async function activateCycle(
         templateId,
       });
     }
+    // M0043: the feedback owner evaluates the person too, identified.
+    assignmentRows.push({
+      cycleId,
+      evaluatorId: plan.feedbackOwnersByEvaluatee[evaluateeId]!,
+      evaluateeId,
+      evaluatorRoleCategoryId: plan.feedbackOwnerCategoryId,
+      templateId,
+    });
   }
 
   try {
     await withTenant(ctx, async (tx) => {
-      if (assignmentRows.length > 0) {
-        await tx.insert(cycleAssignments).values(assignmentRows);
-      }
       // M0040 + M0042: one row per evaluatee with the title of today and
-      // the feedback owner, before the status flip. The freeze trigger
-      // then finds them and only fills in any evaluatee missing here.
+      // the feedback owner. FIRST, because the assignment trigger (M0043)
+      // checks the owner's feedback_owner assignment against these rows.
+      // The freeze trigger later finds them and only fills in gaps.
       const evaluateeTitles = await tx
         .select({ id: users.id, jobTitle: users.jobTitle })
         .from(users)
@@ -1128,6 +1163,9 @@ export async function activateCycle(
           feedbackOwnerId: plan.feedbackOwnersByEvaluatee[evaluatee.id]!,
         })),
       );
+      if (assignmentRows.length > 0) {
+        await tx.insert(cycleAssignments).values(assignmentRows);
+      }
       // responseWindowStart is intentionally rewritten to "now" at the
       // moment of activation. Step 1 stores a placeholder value (locked
       // to "today" in the UI for visual feedback), but the placeholder

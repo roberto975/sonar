@@ -22,6 +22,11 @@
  * motivation and the model comparison that drove the switch):
  *   - `self` is structurally separate — its own bucket (count 1) when the
  *     cycle has self-assessment; never grouped, never a grouping target.
+ *   - `feedback_owner` (M0043) is structurally separate too: the identified
+ *     evaluation by the feedback owner, its own bucket (count 1) when they
+ *     answered. Never grouped, never a grouping target, and NOT counted in
+ *     the ≥2 floor below — with "owner + 1 anonymous", that one anonymous
+ *     answer would stand alone (docs/ANONYMITY.md §3.16).
  *   - Because answers can only be pooled with ADJACENT hierarchy neighbors,
  *     every bucket is a CONTIGUOUS run of categories in hierarchy order. So
  *     the rule is a partition problem: sort the non-self categories by
@@ -44,6 +49,8 @@
  * honesty about feedback origin, with per-response anonymity preserved by
  * the pooling (every category bucket holds ≥3 indistinguishable answers).
  */
+
+import { FEEDBACK_OWNER_SLUG, isStructuralRole } from "./structural-roles";
 
 export type CategoryMeta = {
   /** UUID of evaluator_role_categories.id. */
@@ -68,6 +75,7 @@ export type GroupingInput = {
 
 export type GroupingBucket =
   | { kind: "self"; label: string; count: number }
+  | { kind: "owner"; label: string; count: number }
   | {
       kind: "category";
       /** Combined label: every pooled category's displayName joined by
@@ -94,6 +102,7 @@ export type GroupingBucket =
 
 export type GroupingResult = {
   buckets: GroupingBucket[];
+  /** ANONYMOUS respondents: everyone but self and the feedback owner. */
   totalNonSelf: number;
   /** ≥2 non-self respondents total is the floor to release a report at
    *  all (§3.5). Below that the report is suppressed regardless of how the
@@ -114,7 +123,8 @@ export function simulateGrouping(input: GroupingInput): GroupingResult {
   const active: ActiveCategory[] = input.categories
     .filter(
       (meta) =>
-        meta.slug !== "self" && (input.countsByCategoryId[meta.id] ?? 0) > 0,
+        !isStructuralRole(meta.slug) &&
+        (input.countsByCategoryId[meta.id] ?? 0) > 0,
     )
     .map((meta) => ({ meta, count: input.countsByCategoryId[meta.id] ?? 0 }))
     .sort((a, b) => a.meta.hierarchyLevel - b.meta.hierarchyLevel);
@@ -127,6 +137,13 @@ export function simulateGrouping(input: GroupingInput): GroupingResult {
   // exactly one self assignment per evaluatee).
   if (input.hasSelfAssessment) {
     buckets.push({ kind: "self", label: "Autoavaliação", count: 1 });
+  }
+
+  // The feedback owner's identified evaluation (M0043): its own bucket when
+  // they answered, outside the partition and the floor.
+  const owner = input.categories.find((c) => c.slug === FEEDBACK_OWNER_SLUG);
+  if (owner && (input.countsByCategoryId[owner.id] ?? 0) > 0) {
+    buckets.push({ kind: "owner", label: owner.displayName, count: 1 });
   }
 
   if (totalNonSelf >= 3) {

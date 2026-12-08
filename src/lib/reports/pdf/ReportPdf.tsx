@@ -892,6 +892,27 @@ function QuestionBlock({ question }: { question: QuestionReport }) {
         </View>
       ) : null}
 
+      {question.ownerComment ? (
+        // The feedback owner's comment (M0043): identified, labeled with the
+        // name, apart from the anonymous quotes below.
+        <View
+          style={{
+            marginTop: 6,
+            marginLeft: 2,
+            paddingLeft: 8,
+            borderLeftWidth: 2,
+            borderLeftColor: C.sonar500,
+          }}
+        >
+          <Text style={{ fontSize: 8, color: C.text3 }}>
+            {question.ownerComment.label}
+          </Text>
+          <Text style={{ fontSize: 9, color: C.text2, lineHeight: 1.5 }}>
+            “{question.ownerComment.text}”
+          </Text>
+        </View>
+      ) : null}
+
       {question.comments.map((comment, index) => (
         <View
           key={index}

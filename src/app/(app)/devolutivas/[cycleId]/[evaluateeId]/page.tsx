@@ -127,8 +127,9 @@ function FeedbackReportBody({
   return (
     <div className="flex flex-col gap-6">
       <Notice tone="info" title={`Você está vendo o relatório como ${name} vai vê-lo`}>
-        Nos textos abaixo, “você” se refere a {name}. As notas e os comentários
-        dos avaliadores são agregados e sem identificação, como para {name}.
+        Nos textos abaixo, “você” se refere a {name}. As avaliações dos outros
+        avaliadores são agregadas e sem identificação, como para {name}; a sua
+        aparece com o seu nome, como “Responsável pelo feedback”.
       </Notice>
 
       {finalScore && <HeadlineCards score={finalScore} />}

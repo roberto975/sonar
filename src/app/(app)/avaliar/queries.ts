@@ -57,6 +57,9 @@ export interface AssignmentForResponse {
    *  the person had none or the cycle predates M0040. */
   evaluateeJobTitle: string | null;
   roleName: string;
+  /** The evaluator's role slug; "feedback_owner" marks the identified
+   *  evaluation by the feedback owner (M0043). */
+  roleSlug: string;
   isSelf: boolean;
   /** The cycle tells self-assessors their answers are identified (M0038);
    *  false only for cycles created before it. */
@@ -112,6 +115,7 @@ export async function loadAssignmentForResponse(
         evaluateeEmail: users.email,
         evaluateeJobTitle: cycleEvaluatees.jobTitle,
         roleName: evaluatorRoleCategories.displayName,
+        roleSlug: evaluatorRoleCategories.slug,
       })
       .from(cycleAssignments)
       .innerJoin(cycles, eq(cycles.id, cycleAssignments.cycleId))
@@ -212,6 +216,7 @@ export async function loadAssignmentForResponse(
         evaluateeEmail: row.evaluateeEmail,
         evaluateeJobTitle: row.evaluateeJobTitle,
         roleName: row.roleName,
+        roleSlug: row.roleSlug,
         isSelf: row.evaluatorId === row.evaluateeId,
         selfAssessmentDisclosed: row.selfAssessmentDisclosed,
         commentsRequired: row.commentsRequired,
