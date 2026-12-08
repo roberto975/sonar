@@ -27,7 +27,6 @@ O próximo ciclo da Jobin é um **teste das funcionalidades novas**. A ordem da 
 
 | # | PR | Migration | Necessário até |
 |---|---|---|---|
-| 6 | fix(avaliar): o envio nunca perde respostas | — | quarta |
 | 7 | Item 4 — período avaliado no cabeçalho | — | quarta |
 | 8 | Item 6 — autoavaliação identificada + comentário de self no relatório | M0038 | quarta |
 | 9 | Item 2 — interpretação da pergunta | M0039 | quarta |
@@ -46,15 +45,6 @@ Os números das migrations seguem a ordem acima e mudam se a ordem mudar. Toda m
 ---
 
 ## 3. Escopo de cada PR
-
-### PR 6 — fix(avaliar): o envio nunca perde respostas
-Critério de aceite (decisão 07/12): **se o botão de enviar pôde ser clicado e a memória local foi descartada, a avaliação está gravada.** Nada apaga as respostas da tela, a não ser fechar o navegador sem enviar.
-- **Hoje isso é violado.** Se a sessão expirou (o JWT dura 1h e não renova enquanto a pessoa responde) ou a rede caiu, a action lança erro, a página de erro substitui o formulário e todas as respostas somem sem gravar.
-- **Correção:**
-  - A action nunca lança; devolve um resultado tipado, inclusive "sessão expirada".
-  - O cliente trata qualquer falha sem desmontar o formulário.
-  - A mensagem orienta: "entre de novo em outra aba e clique Enviar outra vez".
-- **Única exceção:** a avaliação já foi enviada em outra aba. Ela está gravada, e a regra de anonimato impede gravar duas vezes.
 
 ### PR 7 — Item 4: período avaliado
 O período aparece como mais uma informação do cabeçalho, sem elemento novo, na tela de avaliação, no relatório e no PDF.
@@ -173,7 +163,7 @@ O período aparece como mais uma informação do cabeçalho, sem elemento novo, 
 - **Item 2:** limite de 1000 caracteres.
 - **Item 3:** cargo congelado na ativação.
 - **Item 4:** período só como texto no cabeçalho.
-- **Item 5:** filtro restritivo e ao vivo, com o critério de aceite do PR 6.
+- **Item 5:** filtro restritivo e ao vivo, com o critério de aceite do envio (§6, "Envio da avaliação").
 - **Item 6:** aprovado, incluindo a retroatividade (comentários antigos de self só para o avaliado).
 - **Item 7:** quem ainda não fez onboarding pode participar.
 - **Item 8:** "como ler" sempre aberto ao abrir o relatório.
@@ -215,4 +205,7 @@ Preenchidos à medida que cada PR entra; viram o roteiro da rodada de teste com 
 - **Cron:** o ciclo de teste fecha sozinho na primeira execução do cron (03:00 UTC) depois do fim da janela, com `cron.daily_run` e `cyclesClosed: 1` no Better Stack.
 - **Ciclo com prazo vencido e ainda aberto:** na lista de ciclos e na home do admin ele aparece como "Aguardando encerramento". Nos detalhes, um aviso diz quando o prazo terminou e traz o botão "Encerrar ciclo" em destaque; encerrar por ali libera os relatórios na hora. As datas da página de detalhes seguem o horário de Brasília (o prazo "até 09/12" não aparece mais como 10/12).
 - **Admin que avaliou alguém (M0037):** na página do ciclo encerrado, a pessoa que ele avaliou aparece com "Você avaliou" no lugar de "Baixar PDF", e o link direto do PDF responde com a mesma explicação. Na planilha, a linha dela vem completa se houve 3 ou mais avaliadores; com exatamente 2, as notas vêm em branco com "Nota oculta: você avaliou esta pessoa". Os demais PDFs e notas continuam disponíveis, e o admin continua lendo o próprio relatório.
-- **Envio da avaliação (PR 6 / PR 15):** se o botão de enviar pôde ser clicado e a memória local foi descartada, a avaliação está gravada. Sessão expirada, queda de rede ou comentário reprovado nunca apagam as respostas da tela.
+- **Envio da avaliação (PR 6 / PR 15):** se o botão de enviar pôde ser clicado e a memória local foi descartada, a avaliação está gravada. Sessão expirada, queda de rede, um deploy no meio do preenchimento ou comentário reprovado nunca apagam as respostas da tela. Roteiro:
+  - abrir uma avaliação, responder, sair da conta em outra aba e clicar em Enviar: aparece "Sua sessão expirou" com o link para entrar em outra aba; depois de entrar, Enviar grava;
+  - responder, desligar a rede (modo avião) e clicar em Enviar: aparece a mensagem de conexão; religar e Enviar grava;
+  - abrir a mesma avaliação em duas abas e enviar nas duas: a segunda leva ao dashboard com "já enviada".

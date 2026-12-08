@@ -5,8 +5,9 @@ import { useRouter } from "next/navigation";
 import { useEffect, useReducer, useState, useTransition } from "react";
 
 import { Likert } from "@/components/ui/Likert";
+import { postEvaluation } from "@/lib/evaluations/post-evaluation";
+import type { SubmitEvaluationResult } from "@/lib/evaluations/submit-result";
 
-import { submitResponses } from "../actions";
 import type { AssignmentForResponse } from "../queries";
 import { CommentGuidance } from "./CommentGuidance";
 
@@ -16,9 +17,14 @@ import { CommentGuidance } from "./CommentGuidance";
  * Controlled questionnaire, one section per tab (mirrors the cycle wizard's
  * stepper). One Likert per question plus an optional/required comment. All
  * answers live in client state for the whole session — nothing is persisted
- * here (PRODUCT.md §3.11: no intermediate saves) until submit, which calls
- * the `submitResponses` server action — an atomic, race-safe write to
- * pending_submissions + is_completed.
+ * here (PRODUCT.md §3.11: no intermediate saves) until submit, which posts to
+ * /api/avaliacoes — an atomic, race-safe write to pending_submissions +
+ * is_completed (src/lib/evaluations/submit.ts).
+ *
+ * The answers leave the screen only once the server confirmed they are
+ * recorded (docs/PLANO-DIRETORIA.md §6). Any failure (expired session,
+ * connection, server error) is shown under the button and the form stays
+ * as it is, so the person fixes the cause and clicks Enviar again.
  *
  * The evaluatee (name + email) is pinned at the top so the respondent
  * always sees who they are evaluating. Links to the anonymity/comment-risk
@@ -74,7 +80,9 @@ export default function EvaluationForm({
   const [isPending, startTransition] = useTransition();
   const [activeSection, setActiveSection] = useState(0);
   const [attemptedSubmit, setAttemptedSubmit] = useState(false);
-  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitFailure, setSubmitFailure] = useState<SubmitFailure | null>(
+    null,
+  );
   const [submitted, setSubmitted] = useState(false);
 
   const { sections } = assignment;
@@ -125,7 +133,7 @@ export default function EvaluationForm({
 
   function handleSubmit() {
     setAttemptedSubmit(true);
-    setSubmitError(null);
+    setSubmitFailure(null);
     if (!isValid) {
       const firstIncomplete = sections.findIndex((s) => !sectionComplete(s));
       if (firstIncomplete >= 0) setActiveSection(firstIncomplete);
@@ -145,18 +153,20 @@ export default function EvaluationForm({
           a.score !== null,
       );
     startTransition(async () => {
-      const result = await submitResponses({
+      const result = await postEvaluation({
         assignmentId: assignment.assignmentId,
         answers: answersPayload,
       });
+      // Leaving the form discards the answers: only when they are recorded
+      // (now, or by an earlier request in this or another tab).
       if (result.ok) {
         setSubmitted(true);
         router.push("/dashboard?flash=avaliacao-enviada");
-      } else if (result.alreadySubmitted) {
+      } else if (result.reason === "already_submitted") {
         setSubmitted(true);
         router.push("/dashboard?flash=ja-enviada");
       } else {
-        setSubmitError(result.error);
+        setSubmitFailure(result);
       }
     });
   }
@@ -359,9 +369,7 @@ export default function EvaluationForm({
           </p>
         )}
 
-        {submitError && (
-          <p className="text-sm text-[var(--color-danger)]">{submitError}</p>
-        )}
+        {submitFailure && <SubmitFailureMessage failure={submitFailure} />}
 
         <div className="flex items-center justify-between gap-3">
           <button
@@ -397,4 +405,45 @@ export default function EvaluationForm({
       </div>
     </div>
   );
+}
+
+type SubmitFailure = Extract<SubmitEvaluationResult, { ok: false }>;
+
+const ANSWERS_KEPT = "Suas respostas continuam nesta tela.";
+const SEND_AGAIN = "clique em “Enviar avaliação” outra vez";
+
+/** What went wrong and what to do. For failures a retry fixes, it says the
+ *  answers are still here and how to send them. */
+function SubmitFailureMessage({ failure }: { failure: SubmitFailure }) {
+  return (
+    <p role="alert" className="text-sm text-[var(--color-danger)]">
+      {failureText(failure)}
+    </p>
+  );
+}
+
+function failureText(failure: SubmitFailure): React.ReactNode {
+  switch (failure.reason) {
+    case "session_expired":
+      return (
+        <>
+          Sua sessão expirou. {ANSWERS_KEPT}{" "}
+          <Link
+            href="/login"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-medium underline underline-offset-2"
+          >
+            Entre de novo em outra aba
+          </Link>{" "}
+          (sem fechar esta), volte para cá e {SEND_AGAIN}.
+        </>
+      );
+    case "network":
+      return `Não foi possível falar com o servidor. ${ANSWERS_KEPT} Confira a sua conexão e ${SEND_AGAIN}.`;
+    case "failed":
+      return `Não foi possível gravar a avaliação agora. ${ANSWERS_KEPT} Aguarde alguns instantes e ${SEND_AGAIN}.`;
+    default:
+      return failure.error;
+  }
 }
