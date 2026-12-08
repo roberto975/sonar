@@ -107,7 +107,7 @@ V1 **sem gráfico de linha temporal** nem comparação entre ciclos (§4).
 #### Responder pesquisa (`/avaliar/[assignment_id]`)
 - **Aviso de single-session no topo** (banner informativo, semantic neutral/info): "Esta pesquisa tem **N perguntas** e leva cerca de **M minutos**. Responda em uma sessão — **não é possível salvar para continuar depois**. Se você fechar o navegador antes de enviar, o progresso é perdido." Ver §3.11 pra arquitetura.
 - **`beforeunload` warning** no JS: se há respostas não enviadas e o user tenta fechar a aba/recarregar, o browser pergunta "Sair? Você tem respostas não enviadas." (mensagem default do browser — o JS apenas dispara o gatilho).
-- Cabeçalho: nome do ciclo, avaliado, papel.
+- Cabeçalho: nome do ciclo, período avaliado (o período sobre o qual a pessoa responde), avaliado, papel.
 - Lista de perguntas, agrupadas por seção. Member pode **navegar livremente entre perguntas e alterar respostas anteriores** dentro da sessão (estado em memória React, zero escrita no banco antes do submit final — §3.11).
 - Cada pergunta tem o componente Likert 1-5 (do design system).
 - **Comentário por pergunta** (modelo C1, somente nas perguntas com `questions.supports_comment = true`): logo abaixo da pergunta, campo de texto livre. Opcional por padrão; **obrigatório** quando o ciclo tem `comments_required = true` (ver §3.5). Não há comentário final na V1.

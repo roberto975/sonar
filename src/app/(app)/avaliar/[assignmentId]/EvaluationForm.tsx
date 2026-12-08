@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useReducer, useState, useTransition } from "react";
 
 import { Likert } from "@/components/ui/Likert";
+import { formatDateBRT } from "@/lib/dates";
 import { postEvaluation } from "@/lib/evaluations/post-evaluation";
 import type { SubmitEvaluationResult } from "@/lib/evaluations/submit-result";
 
@@ -27,9 +28,10 @@ import { CommentGuidance } from "./CommentGuidance";
  * as it is, so the person fixes the cause and clicks Enviar again.
  *
  * The evaluatee (name + email) is pinned at the top so the respondent
- * always sees who they are evaluating. Links to the anonymity/comment-risk
- * pages open in a NEW TAB on purpose — navigating away mid-session would
- * lose the in-progress answers.
+ * always sees who they are evaluating, with the evaluated period next to
+ * the cycle name (answers reflect on that period, not on today). Links to
+ * the anonymity/comment-risk pages open in a NEW TAB on purpose —
+ * navigating away mid-session would lose the in-progress answers.
  */
 
 type AnswersState = Record<string, { score: number | null; comment: string }>;
@@ -188,7 +190,10 @@ export default function EvaluationForm({
         <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
           <div className="flex min-w-0 flex-col">
             <span className="text-xs uppercase tracking-wide text-text-tertiary">
-              {assignment.cycleName} · {assignment.roleName}
+              {assignment.cycleName} · Período avaliado:{" "}
+              {formatDateBRT(assignment.evaluationPeriodStart)}–
+              {formatDateBRT(assignment.evaluationPeriodEnd)} ·{" "}
+              {assignment.roleName}
             </span>
             {assignment.isSelf ? (
               <span className="text-base font-bold text-text-primary">

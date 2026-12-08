@@ -27,7 +27,6 @@ O próximo ciclo da Jobin é um **teste das funcionalidades novas**. A ordem da 
 
 | # | PR | Migration | Necessário até |
 |---|---|---|---|
-| 7 | Item 4 — período avaliado no cabeçalho | — | quarta |
 | 8 | Item 6 — autoavaliação identificada + comentário de self no relatório | M0038 | quarta |
 | 9 | Item 2 — interpretação da pergunta | M0039 | quarta |
 | 10 | Itens 3 + 7 — cargo e líder direto no cadastro/importação; cargo nos cabeçalhos | M0040 | quarta |
@@ -45,9 +44,6 @@ Os números das migrations seguem a ordem acima e mudam se a ordem mudar. Toda m
 ---
 
 ## 3. Escopo de cada PR
-
-### PR 7 — Item 4: período avaliado
-O período aparece como mais uma informação do cabeçalho, sem elemento novo, na tela de avaliação, no relatório e no PDF.
 
 ### PR 8 — Item 6: autoavaliação identificada
 - **Bug:** o comentário de self é gravado em `responses`, mas `aggregateReport` o descarta.
@@ -162,7 +158,6 @@ O período aparece como mais uma informação do cabeçalho, sem elemento novo, 
 - **Item 1:** opção A (avaliação identificada do responsável). A nota dele entra na nota final; o quórum de anonimato conta só anônimos; hiato padrão de 14 dias, mínimo de 1; o avaliado vê a data de liberação; o admin não vê o próprio relatório antes da liberação.
 - **Item 2:** limite de 1000 caracteres.
 - **Item 3:** cargo congelado na ativação.
-- **Item 4:** período só como texto no cabeçalho.
 - **Item 5:** filtro restritivo e ao vivo, com o critério de aceite do envio (§6, "Envio da avaliação").
 - **Item 6:** aprovado, incluindo a retroatividade (comentários antigos de self só para o avaliado).
 - **Item 7:** quem ainda não fez onboarding pode participar.
@@ -205,6 +200,7 @@ Preenchidos à medida que cada PR entra; viram o roteiro da rodada de teste com 
 - **Cron:** o ciclo de teste fecha sozinho na primeira execução do cron (03:00 UTC) depois do fim da janela, com `cron.daily_run` e `cyclesClosed: 1` no Better Stack.
 - **Ciclo com prazo vencido e ainda aberto:** na lista de ciclos e na home do admin ele aparece como "Aguardando encerramento". Nos detalhes, um aviso diz quando o prazo terminou e traz o botão "Encerrar ciclo" em destaque; encerrar por ali libera os relatórios na hora. As datas da página de detalhes seguem o horário de Brasília (o prazo "até 09/12" não aparece mais como 10/12).
 - **Admin que avaliou alguém (M0037):** na página do ciclo encerrado, a pessoa que ele avaliou aparece com "Você avaliou" no lugar de "Baixar PDF", e o link direto do PDF responde com a mesma explicação. Na planilha, a linha dela vem completa se houve 3 ou mais avaliadores; com exatamente 2, as notas vêm em branco com "Nota oculta: você avaliou esta pessoa". Os demais PDFs e notas continuam disponíveis, e o admin continua lendo o próprio relatório.
+- **Período avaliado (item 4):** o cabeçalho da tela de avaliação mostra "Ciclo · Período avaliado: DD/MM/AAAA–DD/MM/AAAA · Papel", também na autoavaliação. O relatório e o PDF já traziam o período no cabeçalho.
 - **Envio da avaliação (PR 6 / PR 15):** se o botão de enviar pôde ser clicado e a memória local foi descartada, a avaliação está gravada. Sessão expirada, queda de rede, um deploy no meio do preenchimento ou comentário reprovado nunca apagam as respostas da tela. Roteiro:
   - abrir uma avaliação, responder, sair da conta em outra aba e clicar em Enviar: aparece "Sua sessão expirou" com o link para entrar em outra aba; depois de entrar, Enviar grava;
   - responder, desligar a rede (modo avião) e clicar em Enviar: aparece a mensagem de conexão; religar e Enviar grava;
