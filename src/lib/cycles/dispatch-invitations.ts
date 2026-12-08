@@ -5,8 +5,10 @@ import {
   companies,
   cycleAssignments,
   cycles,
+  evaluatorRoleCategories,
   users,
 } from "@/db/schema";
+import { FEEDBACK_OWNER_SLUG } from "@/lib/anonymity/structural-roles";
 import { type CompanyContext } from "@/lib/auth/context";
 import { buildCycleInvitation, sendEmail } from "@/lib/email";
 
@@ -62,6 +64,9 @@ export async function dispatchCycleInvitations(
     tx
       .select({
         cycleName: cycles.name,
+        purpose: cycles.description,
+        evaluationPeriodStart: cycles.evaluationPeriodStart,
+        evaluationPeriodEnd: cycles.evaluationPeriodEnd,
         responseWindowEnd: cycles.responseWindowEnd,
         companyName: companies.name,
       })
@@ -78,18 +83,29 @@ export async function dispatchCycleInvitations(
     return { total: 0, sent: 0, failed: 0 };
   }
 
+  // One row per evaluator with their own scope (item 8b): how many
+  // evaluations, whether one is the self-assessment, how many are the
+  // identified feedback-owner kind (M0043). Counts only, never who.
   const evaluatorRows = await withTenant(ctx, (tx) =>
     tx
-      .selectDistinct({
+      .select({
         id: users.id,
         name: users.name,
         email: users.email,
+        evaluationCount: sql<number>`count(*)::int`,
+        includesSelf: sql<boolean>`bool_or(${cycleAssignments.evaluatorId} = ${cycleAssignments.evaluateeId})`,
+        feedbackOwnerCount: sql<number>`(count(*) FILTER (WHERE ${evaluatorRoleCategories.slug} = ${FEEDBACK_OWNER_SLUG}))::int`,
       })
       .from(cycleAssignments)
       .innerJoin(users, eq(users.id, cycleAssignments.evaluatorId))
+      .innerJoin(
+        evaluatorRoleCategories,
+        eq(evaluatorRoleCategories.id, cycleAssignments.evaluatorRoleCategoryId),
+      )
       .where(
         sql`${cycleAssignments.cycleId} = ${cycleId} AND ${users.isActive} = true`,
-      ),
+      )
+      .groupBy(users.id, users.name, users.email),
   );
   if (evaluatorRows.length === 0) {
     console.log(`[cycle-dispatch] cycle ${cycleId}: no evaluators to notify`);
@@ -101,7 +117,13 @@ export async function dispatchCycleInvitations(
       evaluatorName: evaluator.name,
       companyName: cycle.companyName,
       cycleName: cycle.cycleName,
+      purpose: cycle.purpose,
+      evaluationPeriodStart: cycle.evaluationPeriodStart,
+      evaluationPeriodEnd: cycle.evaluationPeriodEnd,
       responseWindowEnd: cycle.responseWindowEnd,
+      evaluationCount: Number(evaluator.evaluationCount),
+      includesSelf: Boolean(evaluator.includesSelf),
+      feedbackOwnerCount: Number(evaluator.feedbackOwnerCount),
     });
     return sendEmail({
       to: evaluator.email,

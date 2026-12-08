@@ -280,6 +280,22 @@ export default function EvaluationForm({
         </ol>
       </div>
 
+      {/* Pre-cycle communication (item 8b): purpose, period, deadline. */}
+      <section className="flex flex-col gap-1 rounded-[var(--radius-md)] border border-border-subtle bg-surface-card px-4 py-3 text-sm text-text-secondary">
+        <h2 className="text-sm font-semibold text-text-primary">
+          Sobre este ciclo
+        </h2>
+        {assignment.cyclePurpose && (
+          <p className="whitespace-pre-line">{assignment.cyclePurpose}</p>
+        )}
+        <p>
+          Responda pensando no período de{" "}
+          {formatDateBRT(assignment.evaluationPeriodStart)} a{" "}
+          {formatDateBRT(assignment.evaluationPeriodEnd)}. Prazo para
+          responder: até {formatDateBRT(assignment.responseWindowEnd)}.
+        </p>
+      </section>
+
       {/* Who reads the answers: anonymity notice, or the identified
           self-assessment notice (M0038). */}
       <RespondentNotice

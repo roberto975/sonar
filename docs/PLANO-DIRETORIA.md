@@ -25,7 +25,6 @@ O próximo ciclo da Jobin é um **teste das funcionalidades novas**. A ordem da 
 
 | # | PR | Migration | Necessário até |
 |---|---|---|---|
-| 16 | Item 8b — comunicação pré-ciclo | — | quarta |
 | 17 | Reset de senha por e-mail | M0044 | quarta (ideal) |
 | 18 | Item 8a — relatório orientado a desenvolvimento | — | data de liberação |
 
@@ -34,10 +33,6 @@ Os números das migrations seguem a ordem acima e mudam se a ordem mudar. Toda m
 ---
 
 ## 3. Escopo de cada PR
-
-### PR 16 — Item 8b: comunicação pré-ciclo
-- O convite ganha propósito (a descrição do ciclo, renomeada para "Propósito" no wizard), período avaliado, escopo e dicas de comentário. Continua sem nomear avaliados.
-- A tela de avaliação ganha o bloco "Sobre este ciclo".
 
 ### PR 17 — Reset de senha (R1, decidido em 07/12)
 - **Fluxo:**
@@ -108,6 +103,10 @@ Preenchidos à medida que cada PR entra; viram o roteiro da rodada de teste com 
 - **Cron:** o ciclo de teste fecha sozinho na primeira execução do cron (03:00 UTC) depois do fim da janela, com `cron.daily_run` e `cyclesClosed: 1` no Better Stack.
 - **Ciclo com prazo vencido e ainda aberto:** na lista de ciclos e na home do admin ele aparece como "Aguardando encerramento". Nos detalhes, um aviso diz quando o prazo terminou e traz o botão "Encerrar ciclo" em destaque; encerrar por ali libera os relatórios na hora. As datas da página de detalhes seguem o horário de Brasília (o prazo "até 09/12" não aparece mais como 10/12).
 - **Admin que avaliou alguém (M0037):** na página do ciclo encerrado, a pessoa que ele avaliou aparece com "Você avaliou" no lugar de "Baixar PDF", e o link direto do PDF responde com a mesma explicação. Na planilha, a linha dela vem completa se houve 3 ou mais avaliadores; com exatamente 2, as notas vêm em branco com "Nota oculta: você avaliou esta pessoa". Os demais PDFs e notas continuam disponíveis, e o admin continua lendo o próprio relatório.
+- **Comunicação pré-ciclo (item 8b):**
+  - na Tela 1, o campo se chama "Propósito do ciclo" e a Tela 6 mostra "Propósito";
+  - o convite traz o propósito, o período avaliado, o prazo, quantas avaliações a pessoa tem (com a autoavaliação e as de responsável pelo feedback ditas à parte) e as dicas de comentário, sem citar quem será avaliado;
+  - a tela de avaliação mostra o bloco "Sobre este ciclo" com o propósito, o período e o prazo.
 - **Filtro de comentários (item 5):**
   - ao digitar "kkkkk", "asdfasdf", "bom bom bom bom", "nada a declarar nada a declarar nada a declarar", menos de 20 caracteres ou o mesmo texto de outra pergunta, o campo fica vermelho com o motivo e o envio não passa; corrigir libera;
   - siglas em maiúsculas ("CRM", "KPI") e comentários normais passam;
