@@ -1,10 +1,12 @@
 import CompletedEvaluations from "@/app/(app)/dashboard/components/CompletedEvaluations";
+import FeedbackDuties from "@/app/(app)/dashboard/components/FeedbackDuties";
 import Greeting from "@/app/(app)/dashboard/components/Greeting";
 import MyReports from "@/app/(app)/dashboard/components/MyReports";
 import PendingEvaluations from "@/app/(app)/dashboard/components/PendingEvaluations";
 import {
   listCompletedForEvaluator,
   listEvaluateeReports,
+  listFeedbackDuties,
   listPendingForEvaluator,
 } from "@/app/(app)/dashboard/queries";
 import { auth } from "@/auth";
@@ -50,10 +52,11 @@ export default async function AdminHomePage() {
   // Personal blocks are always tied to the caller's own userId, never to
   // the cookie-selected company. For super_admin (no company on session)
   // these naturally return empty (no assignments).
-  const [pending, completed, reports] = await Promise.all([
+  const [pending, completed, reports, feedbackDuties] = await Promise.all([
     listPendingForEvaluator(ctx, ctx.userId),
     listCompletedForEvaluator(ctx, ctx.userId),
     listEvaluateeReports(ctx, ctx.userId),
+    listFeedbackDuties(ctx, ctx.userId),
   ]);
 
   const companies = await listCompanies(ctx);
@@ -98,6 +101,17 @@ export default async function AdminHomePage() {
       >
         <MyReports items={reports} />
       </ExpandableSection>
+
+      {/* M0042: the people this admin gives the feedback conversation to. */}
+      {feedbackDuties.length > 0 && (
+        <ExpandableSection
+          title="Devolutivas"
+          count={feedbackDuties.length}
+          defaultOpen
+        >
+          <FeedbackDuties items={feedbackDuties} />
+        </ExpandableSection>
+      )}
 
       {/* Open whenever there is work waiting (smoke-test finding
           2026-06-12) — admins are evaluators too (M0030), and their

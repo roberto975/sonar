@@ -529,6 +529,18 @@ Ciclos criados antes da M0041 têm a data `NULL` e liberam no encerramento, como
 
 **O que isso não muda.** O anonimato de quem avaliou é o mesmo: a data só adia quando o avaliado lê, e quem lê durante o intervalo já lia o relatório no encerramento (§3.13 continua valendo para o admin que avaliou alguém).
 
+### 3.16 Responsável pelo feedback
+
+**O que é (M0042, decisão 2026-12-07).** Cada avaliado de um ciclo novo tem um responsável pelo feedback (`cycle_evaluatees.feedback_owner_id`), escolhido na Tela 5 do wizard (sugestão: o líder direto). O responsável lê o relatório do avaliado a partir do encerramento, antes da data de liberação (§3.15), na área "Devolutivas", e conduz a conversa.
+
+**O responsável não avalia a pessoa.** Quem lê um relatório que contém as próprias respostas anônimas consegue subtraí-las e expor as dos outros (§3.13). Por isso o responsável nunca é um dos avaliadores daquele avaliado, nem o próprio avaliado:
+- **Banco:** CHECK `cycle_evaluatees_owner_not_evaluatee` e duas triggers, uma em cada tabela (`cycle_evaluatees` e `cycle_assignments`), para que a regra valha qualquer que seja a ordem das gravações. Testes no `db:check` (M0042).
+- **Aplicação:** a Tela 5 não oferece o responsável como avaliador nem um avaliador como responsável, e a Tela 5 e a ativação recusam a combinação (`src/app/admin/ciclos/feedback-owner.ts`).
+
+**Quem lê o quê.** Policies novas em `responses` e `cycle_report_meta` deixam o member responsável ler as linhas dos avaliados pelos quais responde, e só essas; o admin responsável já lia a empresa (M0033). As páginas `/devolutivas/...` conferem que quem lê é o responsável daquele avaliado (`src/lib/reports/feedback-duty.ts`) e cada PDF baixado gera uma linha na trilha (§3.11) com o papel `feedback_owner`. É o mesmo relatório pós-agrupamento que o avaliado lê: nada por respondente.
+
+**Limite honesto.** O responsável é mais um leitor do relatório, escolhido pela empresa. O sistema garante que ele não avaliou a pessoa; o uso que ele faz do relatório fica com o contrato (§2) e com a trilha de exports. O PR 13 do plano da diretoria substitui a proibição de avaliar por uma avaliação identificada do responsável, que não entra no quórum de anonimato.
+
 ---
 
 ## 4. O que cada parte precisa confiar
@@ -587,7 +599,9 @@ Se você encontrar uma falha que vaze anonimato, abra uma issue no GitHub — ou
 
 Cada mudança neste documento é registrada em commit no repositório público. Não há versão "interna" deste documento — o que está aqui é o que está no produto.
 
-**Última atualização** (2026-12-08, quinta revisão): nova §3.15. O avaliado passa a ler o relatório na data de liberação do ciclo (padrão: 14 dias depois do fim da janela), checada na leitura por RLS; o admin avaliado espera a mesma data para o próprio relatório.
+**Última atualização** (2026-12-08, sexta revisão): nova §3.16. Cada avaliado tem um responsável pelo feedback, que lê o relatório desde o encerramento e não pode ser um dos avaliadores daquela pessoa (banco e aplicação).
+
+**2026-12-08, quinta revisão**: nova §3.15. O avaliado passa a ler o relatório na data de liberação do ciclo (padrão: 14 dias depois do fim da janela), checada na leitura por RLS; o admin avaliado espera a mesma data para o próprio relatório.
 
 **2026-12-08, quarta revisão**: nova §3.14. A autoavaliação passa a ser declarada identificada, e o comentário dela entra no relatório. Nos ciclos criados antes da M0038, o comentário continua só com o avaliado.
 

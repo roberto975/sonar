@@ -20,3 +20,7 @@ export {
   buildCycleCloseNotice,
   type CycleCloseNoticeParams,
 } from "./templates/cycle-close-notice";
+export {
+  buildFeedbackOwnerNotice,
+  type FeedbackOwnerNoticeParams,
+} from "./templates/feedback-owner-notice";

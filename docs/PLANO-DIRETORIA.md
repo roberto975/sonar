@@ -27,7 +27,6 @@ O próximo ciclo da Jobin é um **teste das funcionalidades novas**. A ordem da 
 
 | # | PR | Migration | Necessário até |
 |---|---|---|---|
-| 12 | Item 1b — responsável pelo feedback: designação + área de devolutivas | M0042 | quarta (designação); fim da janela (leitura) |
 | 13 | Item 1c — avaliação identificada do responsável | M0043 | quarta |
 | 14 | Item 7 — sugestões do organograma no wizard | — | quarta |
 | 15 | Item 5 — filtro de comentários | — | quarta |
@@ -40,15 +39,6 @@ Os números das migrations seguem a ordem acima e mudam se a ordem mudar. Toda m
 ---
 
 ## 3. Escopo de cada PR
-
-### PR 12 — Item 1b: responsável pelo feedback
-- **Designação:** obrigatória, uma pessoa por avaliado, na Tela 5. Padrão: o líder direto. Gravada em `cycle_evaluatees.feedback_owner_id`.
-- **Leitura:**
-  - O responsável recebe os relatórios no encerramento, com e-mail.
-  - Área "Devolutivas" no dashboard do member e na home do admin, com rota própria `/devolutivas/[cycleId]/[evaluateeId]` e PDF.
-  - RLS nova permite que ele leia o relatório dos avaliados pelos quais responde.
-  - Downloads registrados na trilha de auditoria.
-- **Neste estado o responsável não pode avaliar quem ele vai devolver** (bloqueado pelo wizard e pelo banco). Motivo: quem lê um relatório que contém as próprias respostas anônimas consegue subtraí-las e expor as dos outros.
 
 ### PR 13 — Item 1c: avaliação identificada do responsável (opção A, decidida em 07/12)
 - **Categoria:** nova categoria de sistema "Responsável pelo feedback", uma exceção estrutural igual ao `self`: grupo próprio, nunca agrupada com outras, exibida com o nome.
@@ -154,6 +144,12 @@ Preenchidos à medida que cada PR entra; viram o roteiro da rodada de teste com 
 - **Cron:** o ciclo de teste fecha sozinho na primeira execução do cron (03:00 UTC) depois do fim da janela, com `cron.daily_run` e `cyclesClosed: 1` no Better Stack.
 - **Ciclo com prazo vencido e ainda aberto:** na lista de ciclos e na home do admin ele aparece como "Aguardando encerramento". Nos detalhes, um aviso diz quando o prazo terminou e traz o botão "Encerrar ciclo" em destaque; encerrar por ali libera os relatórios na hora. As datas da página de detalhes seguem o horário de Brasília (o prazo "até 09/12" não aparece mais como 10/12).
 - **Admin que avaliou alguém (M0037):** na página do ciclo encerrado, a pessoa que ele avaliou aparece com "Você avaliou" no lugar de "Baixar PDF", e o link direto do PDF responde com a mesma explicação. Na planilha, a linha dela vem completa se houve 3 ou mais avaliadores; com exatamente 2, as notas vêm em branco com "Nota oculta: você avaliou esta pessoa". Os demais PDFs e notas continuam disponíveis, e o admin continua lendo o próprio relatório.
+- **Responsável pelo feedback (item 1b, M0042):**
+  - na Tela 5, cada avaliado tem "Responsável pelo feedback", com o líder direto sugerido; quem é avaliador não aparece como responsável e o responsável não aparece como avaliador; sem responsável, a Tela 5 e a Tela 6 não deixam seguir;
+  - a página do ciclo mostra o responsável de cada avaliado;
+  - no encerramento, o responsável recebe o e-mail "relatórios para a sua devolutiva" e vê a área "Devolutivas" no dashboard (ou na home do admin), com o relatório de cada pessoa e o PDF, antes da data de liberação dela;
+  - o relatório na área Devolutivas avisa que "você" se refere à pessoa avaliada;
+  - um colaborador que não é responsável por ninguém não vê a área; abrir o link de outra pessoa dá "não encontrado".
 - **Data de liberação (item 1a, M0041):**
   - na Tela 1, "Liberação do relatório ao avaliado" vem com o fim da janela + 14 dias; uma data no último dia da janela ou antes é recusada; a Tela 6 e a página do ciclo mostram a data;
   - ao encerrar, cada avaliado recebe o e-mail "o ciclo foi encerrado; o resultado fica disponível em DD/MM", e não o de resultados;

@@ -863,14 +863,15 @@ try {
         `SELECT count(*)::int AS n FROM pg_policies
           WHERE schemaname='public' AND tablename='responses'`,
       );
-      if (pResponses.rows[0].n !== 3) {
+      // super_admin + admin + member evaluatee (M0016) + feedback owner (M0042).
+      if (pResponses.rows[0].n !== 4) {
         throw new Error(
-          `M0017: expected 3 policies on responses, got ${pResponses.rows[0].n}`,
+          `M0017+M0042: expected 4 policies on responses, got ${pResponses.rows[0].n}`,
         );
       }
 
       console.log(
-        `M0017 structural OK: 2 new tables, 1 INVOKER function, 2 triggers, RLS forced, 3+3 policies (pending +M0030 admin INSERT); M0023 retired the SQL cascade/shuffle (now TS + worker); "5 doors" invariant intact`,
+        `M0017 structural OK: 2 new tables, 1 INVOKER function, 2 triggers, RLS forced, 3+4 policies (pending +M0030 admin INSERT; responses +M0042 feedback owner); M0023 retired the SQL cascade/shuffle (now TS + worker); "5 doors" invariant intact`,
       );
     } finally {
       client.release();
@@ -1783,6 +1784,169 @@ try {
           }
           console.log(
             "M0040 OK: users.job_title (≤100) + direct_leader_id (not self, same company); cycle_evaluatees RLS forced, SELECT+INSERT only; activation froze the title (a later change does not reach it); member sees own/evaluated rows only",
+          );
+        }
+      } finally {
+        await client.query("ROLLBACK");
+      }
+    } finally {
+      client.release();
+    }
+  }
+
+  // 3o. M0042 — feedback owner: never one of the evaluatee's evaluators
+  //     (triggers on both tables), and reads the report from the close,
+  //     before the evaluatee's release date; other members do not.
+  {
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      try {
+        await client.query(
+          "SELECT set_config('app.current_user_role', 'super_admin', true)",
+        );
+        const fixture = await client.query(
+          `SELECT c.id AS company_id, s.id AS scale_id, erc.id AS peer_id,
+                  (SELECT array_agg(u.id ORDER BY u.created_at)
+                     FROM users u WHERE u.company_id = c.id) AS user_ids
+             FROM companies c
+             JOIN scales s ON s.company_id = c.id AND s.is_system = true
+             JOIN evaluator_role_categories erc
+               ON erc.company_id = c.id AND erc.slug = 'peer' AND erc.is_system = true
+            WHERE (SELECT count(*) FROM users u WHERE u.company_id = c.id) >= 4
+              AND EXISTS (SELECT 1 FROM questions q
+                            JOIN sections sec ON sec.id = q.section_id
+                           WHERE sec.company_id = c.id AND q.is_active AND sec.is_active)
+            LIMIT 1`,
+        );
+        if (fixture.rows.length === 0) {
+          console.log(
+            "M0042 skipped: no company with 4 users and an active question",
+          );
+        } else {
+          const { company_id, scale_id, peer_id, user_ids } = fixture.rows[0];
+          const [evaluator, evaluatee, owner, outsider] = user_ids;
+          const template = await client.query(
+            `INSERT INTO templates (company_id, name, description)
+             VALUES ($1, 'M0042 template', '') RETURNING id`,
+            [company_id],
+          );
+          const cycle = await client.query(
+            `INSERT INTO cycles (company_id, name, status,
+                evaluation_period_start, evaluation_period_end,
+                response_window_start, response_window_end, scale_id)
+             VALUES ($1, 'M0042 owner test', 'draft',
+                now() - interval '20 days', now() - interval '10 days',
+                now() - interval '5 days',  now() + interval '5 days', $2)
+             RETURNING id`,
+            [company_id, scale_id],
+          );
+          const cycleId = cycle.rows[0].id;
+          const assign = (who) =>
+            client.query(
+              `INSERT INTO cycle_assignments (cycle_id, evaluator_id, evaluatee_id,
+                  evaluator_role_category_id, template_id)
+               VALUES ($1, $2, $3, $4, $5)`,
+              [cycleId, who, evaluatee, peer_id, template.rows[0].id],
+            );
+          const expectRejected = async (label, run) => {
+            await client.query("SAVEPOINT m42_reject");
+            let rejected = false;
+            try {
+              await run();
+            } catch {
+              rejected = true;
+              await client.query("ROLLBACK TO SAVEPOINT m42_reject");
+            }
+            if (!rejected) throw new Error(`M0042: ${label} was NOT rejected`);
+          };
+
+          await assign(evaluator);
+          await expectRejected("an evaluator as feedback owner", () =>
+            client.query(
+              `INSERT INTO cycle_evaluatees (cycle_id, evaluatee_id, feedback_owner_id)
+               VALUES ($1, $2, $3)`,
+              [cycleId, evaluatee, evaluator],
+            ),
+          );
+          await expectRejected("the evaluatee as their own feedback owner", () =>
+            client.query(
+              `INSERT INTO cycle_evaluatees (cycle_id, evaluatee_id, feedback_owner_id)
+               VALUES ($1, $2, $2)`,
+              [cycleId, evaluatee],
+            ),
+          );
+          await client.query(
+            `INSERT INTO cycle_evaluatees (cycle_id, evaluatee_id, feedback_owner_id)
+             VALUES ($1, $2, $3)`,
+            [cycleId, evaluatee, owner],
+          );
+          await expectRejected("the feedback owner as a new evaluator", () =>
+            assign(owner),
+          );
+
+          // Activate, close, and give the evaluatee a release date ahead.
+          await client.query(`UPDATE cycles SET status='active' WHERE id=$1`, [cycleId]);
+          await client.query(`UPDATE cycles SET status='closed' WHERE id=$1`, [cycleId]);
+          await client.query(
+            `UPDATE cycles SET report_release_at = response_window_end + interval '1 day'
+              WHERE id=$1`,
+            [cycleId],
+          );
+          const question = await client.query(
+            `SELECT id FROM cycle_snapshot_questions WHERE cycle_id=$1 LIMIT 1`,
+            [cycleId],
+          );
+          await client.query(
+            `INSERT INTO responses (cycle_id, evaluatee_id, snapshot_question_id,
+                evaluator_role, score)
+             VALUES ($1, $2, $3, 'general', 4)`,
+            [cycleId, evaluatee, question.rows[0].id],
+          );
+          await client.query(
+            `INSERT INTO cycle_report_meta (cycle_id, evaluatee_id,
+                non_self_respondent_count, final_score)
+             VALUES ($1, $2, 2, 80)`,
+            [cycleId, evaluatee],
+          );
+
+          const memberSees = async (userId, table) => {
+            await client.query(
+              `SELECT set_config('app.current_user_role', 'member', true),
+                      set_config('app.current_user_id', $1, true),
+                      set_config('app.current_company_id', $2, true)`,
+              [userId, company_id],
+            );
+            const r = await client.query(
+              `SELECT count(*)::int AS n FROM ${table}
+                WHERE cycle_id=$1 AND evaluatee_id=$2`,
+              [cycleId, evaluatee],
+            );
+            return r.rows[0].n;
+          };
+          const seen = {
+            ownerResponses: await memberSees(owner, "responses"),
+            ownerMeta: await memberSees(owner, "cycle_report_meta"),
+            ownerRow: await memberSees(owner, "cycle_evaluatees"),
+            evaluateeResponses: await memberSees(evaluatee, "responses"),
+            outsiderResponses: await memberSees(outsider, "responses"),
+            outsiderMeta: await memberSees(outsider, "cycle_report_meta"),
+          };
+          const expected = {
+            ownerResponses: 1,
+            ownerMeta: 1,
+            ownerRow: 1,
+            evaluateeResponses: 0,
+            outsiderResponses: 0,
+            outsiderMeta: 0,
+          };
+          if (JSON.stringify(seen) !== JSON.stringify(expected)) {
+            throw new Error(
+              `M0042: owner RLS wrong: ${JSON.stringify(seen)} (expected ${JSON.stringify(expected)})`,
+            );
+          }
+          console.log(
+            "M0042 OK: feedback owner is never an evaluator (rejected from both tables) nor the evaluatee; before the release date the owner reads the evaluatee's responses and meta while the evaluatee and other members read nothing",
           );
         }
       } finally {

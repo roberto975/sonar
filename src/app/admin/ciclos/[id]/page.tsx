@@ -197,6 +197,8 @@ export default async function CycleDetailsPage(props: {
                     <span className="text-sm text-text-primary">{e.name}</span>
                     <span className="text-xs text-text-secondary">
                       {e.templateName ?? "Sem modelo"}
+                      {e.feedbackOwnerName &&
+                        ` · Responsável pelo feedback: ${e.feedbackOwnerName}`}
                     </span>
                   </div>
                   <div className="flex items-center gap-4">

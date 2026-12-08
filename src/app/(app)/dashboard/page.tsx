@@ -8,11 +8,13 @@ import { firstName } from "@/lib/format/names";
 import CompletedEvaluations from "./components/CompletedEvaluations";
 import { DashboardFlash } from "./components/DashboardFlash";
 import Greeting from "./components/Greeting";
+import FeedbackDuties from "./components/FeedbackDuties";
 import MyReports from "./components/MyReports";
 import PendingEvaluations from "./components/PendingEvaluations";
 import {
   listCompletedForEvaluator,
   listEvaluateeReports,
+  listFeedbackDuties,
   listPendingForEvaluator,
 } from "./queries";
 
@@ -38,10 +40,11 @@ export default async function DashboardPage() {
   const userId = ctx.userId;
   const displayName = firstName(session?.user?.name ?? "");
 
-  const [pending, completed, reports] = await Promise.all([
+  const [pending, completed, reports, feedbackDuties] = await Promise.all([
     listPendingForEvaluator(ctx, userId),
     listCompletedForEvaluator(ctx, userId),
     listEvaluateeReports(ctx, userId),
+    listFeedbackDuties(ctx, userId),
   ]);
 
   return (
@@ -70,6 +73,17 @@ export default async function DashboardPage() {
       >
         <PendingEvaluations items={pending} />
       </ExpandableSection>
+
+      {/* M0042: only for people who give someone's feedback conversation. */}
+      {feedbackDuties.length > 0 && (
+        <ExpandableSection
+          title="Devolutivas"
+          count={feedbackDuties.length}
+          defaultOpen
+        >
+          <FeedbackDuties items={feedbackDuties} />
+        </ExpandableSection>
+      )}
 
       <ExpandableSection
         title="Histórico de avaliações"

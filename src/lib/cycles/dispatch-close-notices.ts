@@ -1,9 +1,19 @@
-import { and, eq, gt, isNull, sql } from "drizzle-orm";
+import { and, count, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
 
 import { withTenant } from "@/db";
-import { companies, cycleAssignments, cycles, users } from "@/db/schema";
+import {
+  companies,
+  cycleAssignments,
+  cycleEvaluatees,
+  cycles,
+  users,
+} from "@/db/schema";
 import { type CompanyContext } from "@/lib/auth/context";
-import { buildCycleCloseNotice, sendEmail } from "@/lib/email";
+import {
+  buildCycleCloseNotice,
+  buildFeedbackOwnerNotice,
+  sendEmail,
+} from "@/lib/email";
 import { audit } from "@/lib/logger";
 
 /**
@@ -16,6 +26,11 @@ import { audit } from "@/lib/logger";
  * the results e-mail (dispatch-results.ts, M0035): the manual close sends
  * at once for its cycle, the daily cron is the backstop. The marker is set
  * after the attempt; partial failures are logged as counts.
+ *
+ * The same batch tells each FEEDBACK OWNER (M0042) that the reports of the
+ * people they own are ready in Devolutivas, with the date those people
+ * read their own. Owner and evaluatee e-mails share the marker and the
+ * counts.
  *
  * Cycles without a release date (pre-M0041) never match: their results
  * e-mail goes out at close, as before. Recipients: distinct active
@@ -68,9 +83,28 @@ export async function dispatchCycleCloseNotices(
         ),
     );
 
+    const owners = await withTenant(ctx, (tx) =>
+      tx
+        .select({
+          name: users.name,
+          email: users.email,
+          evaluateeCount: count(cycleEvaluatees.evaluateeId),
+        })
+        .from(cycleEvaluatees)
+        .innerJoin(users, eq(users.id, cycleEvaluatees.feedbackOwnerId))
+        .where(
+          and(
+            eq(cycleEvaluatees.cycleId, cycle.id),
+            isNotNull(cycleEvaluatees.feedbackOwnerId),
+            eq(users.isActive, true),
+          ),
+        )
+        .groupBy(users.id, users.name, users.email),
+    );
+
     const releaseAt = cycle.releaseAt;
-    const sends = await Promise.allSettled(
-      evaluatees.map((evaluatee) =>
+    const sends = await Promise.allSettled([
+      ...evaluatees.map((evaluatee) =>
         sendEmail({
           to: evaluatee.email,
           ...buildCycleCloseNotice({
@@ -81,11 +115,23 @@ export async function dispatchCycleCloseNotices(
           }),
         }),
       ),
-    );
+      ...owners.map((owner) =>
+        sendEmail({
+          to: owner.email,
+          ...buildFeedbackOwnerNotice({
+            ownerName: owner.name,
+            companyName: cycle.companyName,
+            cycleName: cycle.name,
+            evaluateeCount: Number(owner.evaluateeCount),
+            releaseAt,
+          }),
+        }),
+      ),
+    ]);
     const sent = sends.filter(
       (result) => result.status === "fulfilled" && result.value.success,
     ).length;
-    const failed = evaluatees.length - sent;
+    const failed = sends.length - sent;
 
     await withTenant(ctx, (tx) =>
       tx
@@ -94,7 +140,7 @@ export async function dispatchCycleCloseNotices(
         .where(eq(cycles.id, cycle.id)),
     );
     console.log(
-      `[close-notice] cycle ${cycle.id}: sent=${sent} failed=${failed} of ${evaluatees.length}`,
+      `[close-notice] cycle ${cycle.id}: sent=${sent} failed=${failed} of ${sends.length} (${owners.length} feedback owners)`,
     );
     summary.cycles += 1;
     summary.sent += sent;

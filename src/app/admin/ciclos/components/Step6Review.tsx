@@ -6,6 +6,7 @@ import { simulateGrouping } from "@/lib/anonymity/grouping";
 import { formatDateBRT } from "@/lib/dates";
 
 import { activateCycle } from "../actions";
+import { feedbackOwnerProblem } from "../feedback-owner";
 import type {
   AvailableCategoryRow,
   AvailableScaleRow,
@@ -66,6 +67,10 @@ export function Step6Review({
     () => draftState.templatesByEvaluatee ?? {},
     [draftState.templatesByEvaluatee],
   );
+  const feedbackOwners = useMemo(
+    () => draftState.feedbackOwnersByEvaluatee ?? {},
+    [draftState.feedbackOwnersByEvaluatee],
+  );
   const respondentsByEvaluatee = useMemo(
     () => draftState.respondentsByEvaluatee ?? {},
     [draftState.respondentsByEvaluatee],
@@ -110,12 +115,19 @@ export function Step6Review({
       w.push(
         `${understaffed.length} avaliado(s) com menos de dois avaliadores.`,
       );
+    const ownerProblem = feedbackOwnerProblem(
+      evaluateeIds,
+      respondentsByEvaluatee,
+      feedbackOwners,
+    );
+    if (ownerProblem) w.push(`${ownerProblem} (Tela 5)`);
     return w;
   }, [
     evaluateeIds,
     participatingCategoryIds,
     templatesByEvaluatee,
     respondentsByEvaluatee,
+    feedbackOwners,
   ]);
 
   // Non-blocking (M0040): the title is frozen at activation and shown in
@@ -219,6 +231,7 @@ export function Step6Review({
                 participatingCategories={participatingCategories}
                 hasSelfAssessment={cycle.hasSelfAssessment}
                 userById={userById}
+                owner={userById.get(feedbackOwners[id] ?? "")}
               />
             ))}
           </ul>
@@ -379,6 +392,7 @@ function EvaluateeReviewRow({
   participatingCategories,
   hasSelfAssessment,
   userById,
+  owner,
 }: {
   evaluatee: AvailableUserRow | undefined;
   template: AvailableTemplateRow | undefined;
@@ -386,6 +400,8 @@ function EvaluateeReviewRow({
   participatingCategories: AvailableCategoryRow[];
   hasSelfAssessment: boolean;
   userById: Map<string, AvailableUserRow>;
+  /** Feedback owner (M0042); undefined when not chosen yet. */
+  owner: AvailableUserRow | undefined;
 }) {
   const counts: Record<string, number> = {};
   for (const e of entries) {
@@ -419,6 +435,9 @@ function EvaluateeReviewRow({
             </span>
             <span className="truncate text-xs text-text-secondary">
               {evaluatee?.email ?? ""}
+            </span>
+            <span className="truncate text-xs text-text-secondary">
+              Responsável pelo feedback: {owner?.name ?? "—"}
             </span>
           </div>
           <div className="flex shrink-0 items-center gap-2">

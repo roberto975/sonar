@@ -7,6 +7,7 @@ import { redirect } from "next/navigation";
 import { withTenant } from "@/db";
 import {
   cycleAssignments,
+  cycleEvaluatees,
   cycles,
   evaluatorRoleCategories,
   scales,
@@ -38,8 +39,10 @@ import {
   listCompanies,
   type ActionResult,
 } from "./queries";
+import { feedbackOwnerProblem } from "./feedback-owner";
 import {
   DraftStateSchema,
+  FeedbackOwnersSchema,
   Step1Schema,
   Step2Schema,
   Step3Schema,
@@ -716,6 +719,16 @@ export async function updateCycleStep5(
       fieldErrors: fieldErrorsFrom(parsed.error.issues),
     };
   }
+  let ownersPayload: unknown;
+  try {
+    ownersPayload = JSON.parse(String(formData.get("feedbackOwnersByEvaluatee") ?? "{}"));
+  } catch {
+    return { ok: false, error: "Payload inválido." };
+  }
+  const owners = FeedbackOwnersSchema.safeParse(ownersPayload);
+  if (!owners.success) {
+    return { ok: false, error: "Responsável pelo feedback inválido." };
+  }
 
   const loaded = await loadDraftForWrite(ctx, cycleId);
   if (!loaded) return { ok: false, error: "Rascunho não encontrado." };
@@ -770,8 +783,15 @@ export async function updateCycleStep5(
     }
   }
 
-  // All evaluator ids must be eligible users of the company.
-  const evaluatorIds = new Set<string>();
+  const ownerProblem = feedbackOwnerProblem(
+    [...evaluateeIds],
+    parsed.data.respondentsByEvaluatee,
+    owners.data,
+  );
+  if (ownerProblem) return { ok: false, error: ownerProblem };
+
+  // All evaluator and owner ids must be eligible users of the company.
+  const evaluatorIds = new Set<string>(Object.values(owners.data));
   for (const entries of Object.values(parsed.data.respondentsByEvaluatee)) {
     for (const entry of entries) evaluatorIds.add(entry.evaluatorId);
   }
@@ -793,7 +813,7 @@ export async function updateCycleStep5(
       return {
         ok: false,
         error:
-          "Um ou mais avaliadores não estão mais disponíveis. Recarregue a página.",
+          "Um ou mais avaliadores ou responsáveis não estão mais disponíveis. Recarregue a página.",
       };
     }
   }
@@ -803,11 +823,12 @@ export async function updateCycleStep5(
       tx
         .update(cycles)
         .set({
-          draftState: jsonbSetTwo(
-            "respondentsByEvaluatee",
-            parsed.data.respondentsByEvaluatee,
-            5,
-          ),
+          draftState: sql`jsonb_set(
+            ${jsonbSetTwo("respondentsByEvaluatee", parsed.data.respondentsByEvaluatee, 5)},
+            '{feedbackOwnersByEvaluatee}',
+            ${JSON.stringify(owners.data)}::jsonb,
+            true
+          )`,
           updatedAt: new Date(),
         })
         .where(eq(cycles.id, cycleId)),
@@ -825,6 +846,8 @@ interface ActivationPlan {
   evaluateeIds: string[];
   templatesByEvaluatee: Record<string, string>;
   respondentsByEvaluatee: Record<string, RespondentEntry[]>;
+  /** M0042: one per evaluatee; never one of their evaluators. */
+  feedbackOwnersByEvaluatee: Record<string, string>;
 }
 
 /**
@@ -917,9 +940,20 @@ async function validateForActivation(
     }
   }
 
+  const feedbackOwnersByEvaluatee = draft.feedbackOwnersByEvaluatee ?? {};
+  const ownerProblem = feedbackOwnerProblem(
+    evaluateeIds,
+    respondentsByEvaluatee,
+    feedbackOwnersByEvaluatee,
+  );
+  if (ownerProblem) return { ok: false, error: `${ownerProblem} (Tela 5)` };
+
   // Active-state checks against the DB. A category/template/member
   // could have been deactivated between Tela N and "Iniciar ciclo".
-  const allUserIds = new Set<string>(evaluateeIds);
+  const allUserIds = new Set<string>([
+    ...evaluateeIds,
+    ...Object.values(feedbackOwnersByEvaluatee),
+  ]);
   for (const entries of Object.values(respondentsByEvaluatee)) {
     for (const e of entries) allUserIds.add(e.evaluatorId);
   }
@@ -1016,6 +1050,7 @@ async function validateForActivation(
       evaluateeIds,
       templatesByEvaluatee,
       respondentsByEvaluatee,
+      feedbackOwnersByEvaluatee,
     },
   };
 }
@@ -1078,6 +1113,21 @@ export async function activateCycle(
       if (assignmentRows.length > 0) {
         await tx.insert(cycleAssignments).values(assignmentRows);
       }
+      // M0040 + M0042: one row per evaluatee with the title of today and
+      // the feedback owner, before the status flip. The freeze trigger
+      // then finds them and only fills in any evaluatee missing here.
+      const evaluateeTitles = await tx
+        .select({ id: users.id, jobTitle: users.jobTitle })
+        .from(users)
+        .where(inArray(users.id, plan.evaluateeIds));
+      await tx.insert(cycleEvaluatees).values(
+        evaluateeTitles.map((evaluatee) => ({
+          cycleId,
+          evaluateeId: evaluatee.id,
+          jobTitle: evaluatee.jobTitle,
+          feedbackOwnerId: plan.feedbackOwnersByEvaluatee[evaluatee.id]!,
+        })),
+      );
       // responseWindowStart is intentionally rewritten to "now" at the
       // moment of activation. Step 1 stores a placeholder value (locked
       // to "today" in the UI for visual feedback), but the placeholder
