@@ -98,6 +98,7 @@ Seções:
 #### Dashboard (`/dashboard`)
 A tela inicial do member após login (admins chegam em `/admin`, cuja home mostra as mesmas seções de participante — admin também avalia e é avaliado). Três seções colapsáveis, cada uma com contador no título:
 
+- **Devolutivas** (aparece só para quem é responsável pelo feedback de alguém, M0042; também na home do admin): uma linha por pessoa, com cargo, ciclo, a data em que a pessoa lê o próprio relatório e o status. Com o ciclo encerrado, "Abrir relatório" leva a `/devolutivas/[cycle_id]/[evaluatee_id]`: o mesmo relatório que a pessoa vai ver, com um aviso de que "você" no texto se refere a ela, e PDF.
 - **Meus relatórios** (aberta por padrão): ciclos em que o member é avaliado, com status qualitativo — "Em andamento" (ciclo aberto, ainda sem relatório), "Disponível em DD/MM" (encerrado, antes da data de liberação — M0041), "Relatório disponível" (encerrado com quórum; link pra `/relatorio/[cycle_id]`) ou "Quórum insuficiente" (encerrado sem o mínimo de respondentes — por design, sem relatório). Nunca mostra contagem de quem respondeu. Antes da data, a página do relatório mostra "Seu relatório fica disponível em DD/MM".
 - **Avaliações pendentes** (aberta quando há pendência): uma linha por avaliação a responder dentro da janela — avaliado (ou "Autoavaliação"), ciclo, prazo (`response_window_end`) e botão "Responder" (`/avaliar/[assignment_id]`).
 - **Histórico de avaliações**: o que o member já respondeu, agrupado por ciclo.
@@ -205,6 +206,7 @@ Botão "Próximo".
   - Campo de busca + adicionar avaliadores (do cadastro de colaboradores).
   - Cada avaliador vinculado tem select de papel (entre as categorias marcadas na Tela 3).
   - A autoavaliação **não é atribuída aqui** — quando o toggle da Tela 1 está ligado, ela é criada automaticamente na ativação (`populate_cycle_self_assignments`).
+- **Responsável pelo feedback** (M0042, decisão 07/12/2026), obrigatório, um por avaliado: quem lê o relatório desde o encerramento (antes do avaliado) e conduz a devolutiva. Vem sugerido o líder direto (M0040), quando ele não é avaliador da pessoa. O responsável **não pode avaliar** a pessoa: a Tela 5 tira cada um da lista do outro, e o banco recusa a combinação (`ANONYMITY.md` §3.16).
 - **Validação**:
   - Mínimo de **2 avaliadores não-self** por avaliado (piso de anonimato pra liberar relatório, §3.4). A autoavaliação não conta pro mínimo.
   - Avisa visualmente quando o mínimo não é atendido pra um avaliado.
@@ -348,6 +350,7 @@ UI no admin mostra ambos os períodos explícitos: "Você está criando ciclo Q1
 **Pipeline de e-mail** (Resend; estado real confirmado na auditoria de 2026-06-11/12):
 - **Convite do ciclo** (pros avaliadores): quando o ciclo vira `active`. Um e-mail por avaliador distinto, conteúdo idêntico pra novos e existentes.
 - **Lembretes a cada 3 dias** (pros avaliadores com pendência): throttle por ciclo via `last_reminded_at` (M0027).
+- **Relatórios para a devolutiva** (pros RESPONSÁVEIS PELO FEEDBACK, M0042): no encerramento, junto com o aviso de encerramento — quantas pessoas a pessoa tem para devolver, que os relatórios estão em Devolutivas e a data em que elas recebem o próprio relatório.
 - **Aviso de encerramento** (pros AVALIADOS, M0041): quando um ciclo com data de liberação futura encerra — "o ciclo foi encerrado; o resultado da sua avaliação fica disponível em DD/MM". Texto neutro (não promete relatório; o quórum só é dito no e-mail de resultados). Idempotente via `cycles.close_notice_sent_at`, como o de resultados.
 - **Resultados do ciclo** (pros AVALIADOS): quando o relatório é liberado ao avaliado — na data de liberação (M0041), ou no encerramento para ciclos sem data (M0035, 2026-06-12). Duas variantes, decididas pelo quórum de anonimato do §3.4 (≥2 respondentes não-self, a mesma fonte do relatório): "seus resultados estão disponíveis" ou, sem quórum, a versão honesta — ciclo encerrado **sem** relatório, por proteção deliberada do anonimato. Idempotente entre encerramento manual (envia na hora) e cron (retry/backstop) via `cycles.results_notified_at`. O e-mail nunca diz quem nem quantos responderam.
 - ~~**E-mail final 24h antes do fim**~~ — **cortado do V1** (decisão 2026-06-12): os lembretes de 3 dias cobrem a cadência; um aviso de véspera entra em V1.1 se o uso real mostrar necessidade.

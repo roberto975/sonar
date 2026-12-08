@@ -249,6 +249,18 @@ export const Step5Schema = z.object({
 });
 
 /**
+ * Step 5 — feedback owner per evaluatee (M0042). Kept apart from
+ * Step5Schema so a draft saved before M0042 still parses its evaluators;
+ * the "every evaluatee has one, who does not evaluate them" rule is
+ * feedbackOwnerProblem (feedback-owner.ts), run by the save and the
+ * activation.
+ */
+export const FeedbackOwnersSchema = z.record(
+  z.uuid("Avaliado inválido."),
+  z.uuid("Responsável inválido."),
+);
+
+/**
  * Full draft_state shape persisted in `cycles.draft_state`. Every
  * field is optional because the wizard fills them incrementally —
  * a draft just past Tela 2 has `evaluateeIds` but not
@@ -275,6 +287,7 @@ export const DraftStateSchema = z.object({
       ),
     )
     .optional(),
+  feedbackOwnersByEvaluatee: z.record(z.uuid(), z.uuid()).optional(),
   step: z.union([
     z.literal(1),
     z.literal(2),

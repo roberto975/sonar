@@ -168,6 +168,7 @@ export function WizardShell({
             evaluateeIds={draftState.evaluateeIds ?? []}
             participatingCategoryIds={draftState.participatingCategoryIds ?? []}
             initial={draftState.respondentsByEvaluatee ?? {}}
+            initialOwners={draftState.feedbackOwnersByEvaluatee ?? {}}
             availableUsers={availableUsers}
             availableCategories={availableCategories}
             availableTemplates={availableTemplates}

@@ -5,6 +5,7 @@ import { useMemo, useState, useTransition } from "react";
 import { simulateGrouping } from "@/lib/anonymity/grouping";
 
 import { updateCycleStep5 } from "../actions";
+import { defaultFeedbackOwner, feedbackOwnerProblem } from "../feedback-owner";
 import type {
   AvailableCategoryRow,
   AvailableTemplateRow,
@@ -31,6 +32,13 @@ import type { RespondentEntry } from "../schema";
  *     each evaluatee, which buckets the cascade will produce given
  *     the current evaluator layout.
  *
+ * Each card also takes the evaluatee's FEEDBACK OWNER (M0042): who reads
+ * the report from the close on and gives the feedback conversation.
+ * Suggested: the direct leader (M0040), when they are not already an
+ * evaluator. The owner never evaluates the person (the evaluator picker
+ * leaves them out, the owner picker leaves the evaluators out, and the
+ * database enforces it — docs/ANONYMITY.md §3.16).
+ *
  * Why the preview is critical: a category with 1–2 avaliadores
  * cascades into a neighbor (or "Geral"), and the admin should see
  * that *before* iniciar — otherwise they'd staff "Líderes (2)"
@@ -44,6 +52,7 @@ export function Step5Respondents({
   evaluateeIds,
   participatingCategoryIds,
   initial,
+  initialOwners,
   availableUsers,
   availableCategories,
   availableTemplates,
@@ -56,6 +65,8 @@ export function Step5Respondents({
   evaluateeIds: string[];
   participatingCategoryIds: string[];
   initial: RespondentsMap;
+  /** Saved feedback owners (M0042), by evaluatee. */
+  initialOwners: Record<string, string>;
   availableUsers: AvailableUserRow[];
   availableCategories: AvailableCategoryRow[];
   availableTemplates: AvailableTemplateRow[];
@@ -86,6 +97,32 @@ export function Step5Respondents({
     for (const id of evaluateeIds) m[id] = initial[id] ?? [];
     return m;
   });
+
+  // Saved owner, else the direct leader when they can be one.
+  const [owners, setOwners] = useState<Record<string, string>>(() => {
+    const eligibleUserIds = new Set(availableUsers.map((u) => u.id));
+    const m: Record<string, string> = {};
+    for (const id of evaluateeIds) {
+      const suggested = defaultFeedbackOwner({
+        evaluateeId: id,
+        directLeaderId: userById.get(id)?.directLeaderId ?? null,
+        eligibleUserIds,
+        evaluatorIds: new Set((initial[id] ?? []).map((e) => e.evaluatorId)),
+      });
+      const owner = initialOwners[id] ?? suggested;
+      if (owner) m[id] = owner;
+    }
+    return m;
+  });
+
+  function setOwner(evaluateeId: string, ownerId: string) {
+    setOwners((prev) => {
+      const next = { ...prev };
+      if (ownerId) next[evaluateeId] = ownerId;
+      else delete next[evaluateeId];
+      return next;
+    });
+  }
 
   function addEntry(evaluateeId: string, entry: RespondentEntry) {
     setByEvaluatee((prev) => {
@@ -118,10 +155,16 @@ export function Step5Respondents({
       setError("Cada avaliado precisa de pelo menos dois avaliadores.");
       return;
     }
+    const ownerProblem = feedbackOwnerProblem(evaluateeIds, byEvaluatee, owners);
+    if (ownerProblem) {
+      setError(ownerProblem);
+      return;
+    }
     setError(null);
     const form = new FormData();
     form.set("cycleId", cycleId);
     form.set("respondentsByEvaluatee", JSON.stringify(byEvaluatee));
+    form.set("feedbackOwnersByEvaluatee", JSON.stringify(owners));
     startTransition(async () => {
       const result = await updateCycleStep5(form);
       if (!result.ok) {
@@ -139,8 +182,9 @@ export function Step5Respondents({
           Avaliadores
         </h2>
         <p className="text-sm text-text-secondary">
-          Defina quem avalia cada avaliado, em qual categoria. O painel de cada
-          card mostra como o agrupamento de classes vai cair no relatório.
+          Defina quem avalia cada avaliado, em qual categoria, e quem é o
+          responsável pelo feedback. O painel de cada card mostra como o
+          agrupamento de classes vai cair no relatório.
         </p>
       </div>
 
@@ -166,6 +210,8 @@ export function Step5Respondents({
                 userById={userById}
                 templateName={templateName}
                 hasSelfAssessment={hasSelfAssessment}
+                ownerId={owners[eid] ?? ""}
+                onOwnerChange={(ownerId) => setOwner(eid, ownerId)}
                 onAdd={(entry) => addEntry(eid, entry)}
                 onRemove={(idx) => removeEntry(eid, idx)}
               />
@@ -213,6 +259,8 @@ function EvaluateeCard({
   userById,
   templateName,
   hasSelfAssessment,
+  ownerId,
+  onOwnerChange,
   onAdd,
   onRemove,
 }: {
@@ -223,6 +271,8 @@ function EvaluateeCard({
   userById: Map<string, AvailableUserRow>;
   templateName: string | null;
   hasSelfAssessment: boolean;
+  ownerId: string;
+  onOwnerChange: (ownerId: string) => void;
   onAdd: (entry: RespondentEntry) => void;
   onRemove: (index: number) => void;
 }) {
@@ -262,11 +312,20 @@ function EvaluateeCard({
     // Each evaluator can act under a single category per evaluatee
     // (DB enforces via cycle_assignments_cycle_evaluator_evaluatee_unique).
     // Once added in any category, exclude from the pool.
+    // The feedback owner never evaluates the person (M0042).
     const used = new Set(entries.map((e) => e.evaluatorId));
     return availableUsers.filter((u) => {
-      if (u.id === evaluatee?.id) return false;
+      if (u.id === evaluatee?.id || u.id === ownerId) return false;
       return !used.has(u.id);
     });
+  }, [availableUsers, entries, evaluatee, ownerId]);
+
+  // Owner choices: anyone active except the person and their evaluators.
+  const ownerCandidates = useMemo(() => {
+    const evaluatorIds = new Set(entries.map((e) => e.evaluatorId));
+    return availableUsers.filter(
+      (u) => u.id !== evaluatee?.id && !evaluatorIds.has(u.id),
+    );
   }, [availableUsers, entries, evaluatee]);
 
   function tryAdd() {
@@ -304,6 +363,33 @@ function EvaluateeCard({
           </span>
         )}
       </div>
+
+      <label className="flex flex-col gap-1 text-xs text-text-secondary">
+        <span className="font-medium text-text-primary">
+          Responsável pelo feedback
+        </span>
+        <select
+          value={ownerId}
+          onChange={(e) => onOwnerChange(e.target.value)}
+          className="rounded-[var(--radius-md)] border border-border-default bg-surface-card text-sm text-text-primary"
+          style={{
+            padding: "var(--input-py) var(--input-px)",
+            colorScheme: "light dark",
+          }}
+        >
+          <option value="">Escolha…</option>
+          {ownerCandidates.map((u) => (
+            <option key={u.id} value={u.id}>
+              {u.name}
+              {u.id === evaluatee?.directLeaderId ? " (líder direto)" : ""}
+            </option>
+          ))}
+        </select>
+        <span>
+          Lê o relatório no encerramento, antes do avaliado, e conduz a
+          devolutiva. Não pode ser um dos avaliadores desta pessoa.
+        </span>
+      </label>
 
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_auto]">
         <select

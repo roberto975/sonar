@@ -6,6 +6,7 @@ import { withTenant } from "@/db";
 import {
   companies,
   cycleAssignments,
+  cycleEvaluatees,
   cycles,
   evaluatorRoleCategories,
   questions,
@@ -352,6 +353,8 @@ export interface AvailableUserRow {
   onboardingCompleted: boolean;
   /** Current title (M0040); frozen per cycle at activation. */
   jobTitle: string | null;
+  /** Direct leader (M0040): Tela 5 suggests them as feedback owner. */
+  directLeaderId: string | null;
 }
 
 /**
@@ -374,6 +377,7 @@ export async function listAvailableUsers(
         email: users.email,
         onboardingCompleted: users.onboardingCompleted,
         jobTitle: users.jobTitle,
+        directLeaderId: users.directLeaderId,
       })
       .from(users)
       .where(
@@ -511,6 +515,8 @@ export type CycleSummary = {
     name: string;
     email: string;
     templateName: string | null;
+    /** Feedback owner (M0042); null for cycles activated before it. */
+    feedbackOwnerName: string | null;
     respondentCount: number;
     completedCount: number;
   }[];
@@ -610,6 +616,19 @@ export async function getCycleSummary(
       { assignmentCount: 0, completedCount: 0 },
     );
 
+    // Feedback owners (M0042), by evaluatee.
+    const ownerRows = await tx
+      .select({
+        evaluateeId: cycleEvaluatees.evaluateeId,
+        ownerName: users.name,
+      })
+      .from(cycleEvaluatees)
+      .innerJoin(users, eq(users.id, cycleEvaluatees.feedbackOwnerId))
+      .where(eq(cycleEvaluatees.cycleId, cycleId));
+    const ownerByEvaluatee = new Map(
+      ownerRows.map((row) => [row.evaluateeId, row.ownerName]),
+    );
+
     return {
       cycle: {
         ...cycle,
@@ -620,6 +639,7 @@ export async function getCycleSummary(
         name: row.evaluateeName,
         email: row.evaluateeEmail,
         templateName: row.templateName,
+        feedbackOwnerName: ownerByEvaluatee.get(row.evaluateeId) ?? null,
         respondentCount: row.respondentCount,
         completedCount: row.completedCount,
       })),

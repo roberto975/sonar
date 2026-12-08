@@ -1,4 +1,4 @@
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 
 import { withTenant } from "@/db";
 import {
@@ -268,6 +268,77 @@ export async function listEvaluateeReports(
       cycleStatus: report.cycleStatus,
       status: report.status,
       releaseAt: report.releaseAt,
+    }));
+  });
+}
+
+export interface FeedbackDuty {
+  cycleId: string;
+  cycleName: string;
+  evaluateeId: string;
+  evaluateeName: string;
+  /** Frozen at activation (M0040). */
+  jobTitle: string | null;
+  /** When the evaluatee starts reading their own report (M0041). */
+  releaseAt: Date | null;
+  /** Owner's view: no release gate (they prepare the feedback first). */
+  status: ReportStatus;
+}
+
+/**
+ * The people `userId` is the feedback owner of (M0042), in active and
+ * closed cycles, most recent first. The owner reads the report from the
+ * close on: RLS (responses/cycle_report_meta feedback-owner policies, or
+ * the admin company policy) lets them, and the status here is computed
+ * without the evaluatee's release date.
+ */
+export async function listFeedbackDuties(
+  ctx: CompanyContext,
+  userId: string,
+): Promise<FeedbackDuty[]> {
+  return withTenant(ctx, async (tx) => {
+    const rows = await tx
+      .select({
+        cycleId: cycles.id,
+        cycleName: cycles.name,
+        cycleStatus: cycles.status,
+        releaseAt: cycles.reportReleaseAt,
+        evaluateeId: cycleEvaluatees.evaluateeId,
+        evaluateeName: users.name,
+        jobTitle: cycleEvaluatees.jobTitle,
+        nonSelfRespondentCount: cycleReportMeta.nonSelfRespondentCount,
+      })
+      .from(cycleEvaluatees)
+      .innerJoin(cycles, eq(cycles.id, cycleEvaluatees.cycleId))
+      .innerJoin(users, eq(users.id, cycleEvaluatees.evaluateeId))
+      .leftJoin(
+        cycleReportMeta,
+        and(
+          eq(cycleReportMeta.cycleId, cycleEvaluatees.cycleId),
+          eq(cycleReportMeta.evaluateeId, cycleEvaluatees.evaluateeId),
+        ),
+      )
+      .where(
+        and(
+          eq(cycleEvaluatees.feedbackOwnerId, userId),
+          inArray(cycles.status, ["active", "closed"]),
+        ),
+      )
+      .orderBy(
+        sql`${cycles.activatedAt} DESC NULLS LAST`,
+        asc(users.name),
+      );
+    return rows.map((row) => ({
+      cycleId: row.cycleId,
+      cycleName: row.cycleName,
+      evaluateeId: row.evaluateeId,
+      evaluateeName: row.evaluateeName,
+      jobTitle: row.jobTitle,
+      releaseAt: row.releaseAt,
+      status: getReportStatus(
+        row.cycleStatus as "draft" | "active" | "closed",
+        row.nonSelfRespondentCount ?? 0,
+      ),
     }));
   });
 }
