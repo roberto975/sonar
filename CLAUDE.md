@@ -67,7 +67,7 @@ Estes existem antes de qualquer código. Toda decisão técnica precisa respeit�
 
 Reutilizando o que já domino bem (SharpStack):
 
-- **Framework**: Next.js 16.2.6 (App Router)
+- **Framework**: Next.js 16.4.5 (App Router)
 - **Linguagem**: TypeScript estrito
 - **Estilo**: Tailwind CSS + tokens do design system definidos em `globals.css`
 - **Auth**: Auth.js (NextAuth v5) com **provider de credenciais** (login + senha — sem magic link, decisão da diretoria). Session strategy é **JWT com `maxAge = 1h`** como Plano B até o v5 stable resolver a limitação `UnsupportedStrategy` de Credentials + database sessions (TODO.md). A função `find_session_user` (M0009) e o adapter override em `src/auth.ts` ficam em standby — a migração de volta pra database é flip de uma flag.
@@ -97,7 +97,10 @@ Dependências que **não** vamos adicionar sem discussão prévia:
 - **Versões exatas** no `package.json` (`.npmrc` com `save-exact`); o `package-lock.json` é o freeze real, transitivas incluídas; CI e Vercel instalam **só** via `npm ci` — nada atualiza implicitamente.
 - **Updates via Renovate com cooldown de 30 dias** (`renovate.json`): uma versão só vira PR depois de sobreviver 30 dias publicada — ataques de supply chain vivem nas primeiras horas de uma release envenenada. **Correções de segurança furam a fila** (vulnerabilityAlerts) e ainda assim chegam como PR; nada se auto-merja. Majors chegam individualmente e exigem aprovação no dashboard.
 - `npm audit` advisory no CI (job não-bloqueante) + Dependabot alerts ligado no repositório.
-- Mexer no lockfile sempre com `npx npm@10` (o npm 11 reescreve o formato e quebra o `npm ci` do CI).
+- Mexer no lockfile sempre com `npx npm@10` (o npm 11 tira do lockfile os pacotes opcionais de outras plataformas e o `npm ci` do CI rejeita). O `renovate.json` fixa `constraints.npm: ^10` pelo mesmo motivo: até 08/12/2026 todo PR do Renovate falhava no CI por isso.
+- **O cooldown vale também para as transitivas** quando o lockfile é regenerado à mão: `npx npm@10 install --before=<hoje − 30 dias>`. Sem isso, o npm resolve a versão mais nova de cada dependência indireta, inclusive uma publicada no mesmo dia. Exceção consciente: correção de segurança mais nova que o corte entra fixada explicitamente no `package.json`, com o motivo no PR.
+- **`vite` fixado em 8.1.x** (devDependency + `overrides`, 08/12/2026): a partir do 8.2, o peer opcional `@vitejs/devtools` puxa `vitest@*` (5.x) e o npm 10 quebra com `Cannot read properties of null (reading 'edgesOut')`. A linha 8.1 recebe backports de segurança. Regra espelhada no `renovate.json`; remover quando o vitest for para 5.x.
+- **Renovate roda pelo app hospedado da Mend.** O app instalado em "All repositories" entra em modo **Silent** (só consulta, não abre PR nem issue). Ficou assim de 11/06 a 08/12/2026, e o Dashboard (#58) parou nesse período. Configuração correta no portal da Mend: Dependency updates **true**, Silent Mode **false**, Automated PRs **true**, Require Config File **true**, Create Onboarding PRs **false**. Sinal de saúde: o Dependency Dashboard (#58) atualizado na última semana.
 
 ---
 
@@ -140,7 +143,8 @@ A árvore acima é o desenho original; a estrutura real segue esse espírito com
 - ✅ V1 entregue e em uso pela Jobin: auth (login + onboarding + JWT Plano B), multi-tenancy (RLS forçada + `sonar_app`), CRUDs admin, wizard de ciclo (6 telas), pipeline anônimo completo (submit single-session → `pending_submissions` → shuffle de fechamento → `responses`), relatório + PDF do avaliado, exports do admin (PDF por avaliado + planilha de notas), e-mails (onboarding, convite, lembrete, resultados), headers de segurança, rate limit, `/api/audit/schema-hash`, `/configuracoes`, trilha externa (Better Stack), README + LICENSE.
 - ✅ 37 migrations (M0000–M0036); testes vitest no CI (lint/typecheck/test/build).
 - ✅ Repositório **público** no GitHub.
-- ⚠️ Cron diário (`/api/cron/daily`) sem execução bem-sucedida registrada — ciclos estão sendo encerrados manualmente. Correção em andamento (`docs/PLANO-DIRETORIA.md`, PR 5).
+- ✅ Cron diário (`/api/cron/daily`) rodando desde 08/12/2026. Até então nunca tinha rodado com sucesso: o `CRON_SECRET` estava ausente ou divergente no ambiente Production da Vercel, e a rota respondia 401 sem log. O PR 5 de `docs/PLANO-DIRETORIA.md` faz a rota registrar o motivo de recusas e falhas.
+- ✅ Dependências atualizadas em 08/12/2026 (Next 16.4.5, Auth.js beta.32, zod, ws e as indiretas). Os alertas restantes estão triados em `TODO.md`.
 - 🔄 **Em andamento:** mudanças pedidas pela diretoria em 07/12/2026 (relatório com liberação posterior e responsável pelo feedback, interpretação das perguntas, cargo e líder direto, filtro de comentários, autoavaliação identificada, relatório orientado a desenvolvimento, reset de senha). Fila de PRs, escopo e decisões em **`docs/PLANO-DIRETORIA.md`**.
 - ⬜ Cláusula contratual com Jobin não revisada juridicamente.
 
