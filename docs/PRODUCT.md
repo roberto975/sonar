@@ -116,6 +116,7 @@ V1 **sem gráfico de linha temporal** nem comparação entre ciclos (§4).
   2. **Botão "Copiar prompt de normalização"**: copia pro clipboard um prompt pronto pra o usuário levar ao Claude/ChatGPT dele e normalizar o próprio texto antes de colar. Texto do prompt:
      > "Reescreva o texto a seguir preservando o feedback factual, mas removendo: bordões pessoais, referências a eventos específicos identificáveis, expressões idiomáticas regionais, e qualquer detalhe que possa identificar o autor. Mantenha o conteúdo objetivo. Texto: [texto do usuário]"
   Esta escolha é deliberada: a plataforma não chama IA por conta própria (custo + dependência no caminho crítico de submissão), mas empodera o usuário a fazer isso por si.
+- **Autoavaliação identificada** (decisão 07/12/2026, M0038 — `ANONYMITY.md` §3.14): na autoavaliação, o aviso de anonimato dá lugar a um aviso de que ela é identificada (notas e comentários aparecem no relatório, lido pelo avaliado, pelo responsável pelo feedback e pela administração). O banner de risco por estilo de escrita e o ícone de orientação com o prompt de normalização não aparecem nela. Nos ciclos criados antes da M0038, o aviso diz que os comentários aparecem só para o avaliado.
 - **Quando comentários são obrigatórios**: exibir banner em destaque no topo da página com cor de alerta (semantic warning/danger), texto explícito ("Comentários obrigatórios neste ciclo aumentam o risco de identificação por estilo de escrita. Saiba mais."), e link pra `docs/COMMENTS_RISK.md` no repositório.
 - Botão "Enviar avaliação" — submete tudo de uma vez. Sem salvar rascunho na V1 (V1.1 considera).
 - **O envio nunca perde respostas** (decisão 07/12/2026): as respostas só saem da tela depois que o servidor confirma que estão gravadas. Sessão expirada, queda de rede, erro do servidor ou um deploy no meio do preenchimento mostram uma mensagem abaixo do botão e mantêm o formulário como está; na sessão expirada, a mensagem traz um link para entrar de novo em outra aba. Reenviar é seguro: se a primeira tentativa chegou a gravar, a segunda responde "já enviada" e leva ao dashboard. A única perda possível é fechar a aba ou o navegador sem enviar.
@@ -132,6 +133,7 @@ Aparece apenas quando o ciclo terminou e há respondentes suficientes (ver `ANON
   - Autoavaliação (`self`) sempre destacada separadamente, mesmo com 1 respondente (exceção estrutural — o avaliado já sabe o que respondeu).
 - **Por pergunta**: detalhamento por pergunta individual com nota média e distribuição.
 - **Comentários por pergunta** (nas perguntas com `supports_comment`, modelo C1): comentários textuais embaralhados (ver `ANONYMITY.md` §3.4), exibidos dentro do bloco da pergunta correspondente, rotulados pelo bucket de origem (mesma regra de agrupamento das notas). Não existe comentário final.
+- **Comentário da autoavaliação** (M0038): aparece no bloco da pergunta, rotulado "Comentário da autoavaliação" e separado dos comentários anônimos, no relatório e no PDF. Nos ciclos criados antes da M0038, só o próprio avaliado o vê (`ANONYMITY.md` §3.14).
 - Botão "Baixar PDF": gera versão imprimível do relatório.
 
 #### Configurações (`/configuracoes`)

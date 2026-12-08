@@ -52,6 +52,9 @@ export interface AssignmentForResponse {
   evaluateeEmail: string;
   roleName: string;
   isSelf: boolean;
+  /** The cycle tells self-assessors their answers are identified (M0038);
+   *  false only for cycles created before it. */
+  selfAssessmentDisclosed: boolean;
   commentsRequired: boolean;
   // Frozen Likert labels from the cycle's scale (M0026). The loader returns
   // only active cycles, whose CHECK cycles_scale_frozen_when_active guarantees
@@ -95,6 +98,7 @@ export async function loadAssignmentForResponse(
         evaluationPeriodEnd: cycles.evaluationPeriodEnd,
         cycleStatus: cycles.status,
         commentsRequired: cycles.commentsRequired,
+        selfAssessmentDisclosed: cycles.selfAssessmentDisclosed,
         scaleLabels: cycles.scaleLabels,
         responseWindowStart: cycles.responseWindowStart,
         responseWindowEnd: cycles.responseWindowEnd,
@@ -192,6 +196,7 @@ export async function loadAssignmentForResponse(
         evaluateeEmail: row.evaluateeEmail,
         roleName: row.roleName,
         isSelf: row.evaluatorId === row.evaluateeId,
+        selfAssessmentDisclosed: row.selfAssessmentDisclosed,
         commentsRequired: row.commentsRequired,
         scaleLabels: row.scaleLabels,
         sections,

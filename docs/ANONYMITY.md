@@ -497,6 +497,22 @@ A nota final tem a mesma propriedade, porque é linear nas notas: com 2 avaliado
 - **A regra vale por pessoa.** Outro admin que não avaliou a pessoa baixa o relatório normalmente e pode repassá-lo a quem avaliou. O sistema não impede essa troca fora dele; isso fica com o contrato (§2) e com a trilha de exports (§3.11), que registra quem baixou cada PDF e planilha.
 - **Com 3 ou mais avaliadores, quem avaliou ainda deduz a média dos outros pela nota final.** É o nível de agregação que o produto já aceita para todo leitor.
 
+### 3.14 A autoavaliação é identificada
+
+**O problema.** A tela de autoavaliação mostrava o mesmo aviso de anonimato das outras avaliações. Para ela, o aviso é falso: só o avaliado pode tê-la escrito. As notas da autoavaliação já apareciam no relatório (série própria, fora da média — §3.5) e na planilha do admin. O comentário era gravado em `responses`, mas o relatório o descartava.
+
+**A regra (M0038, decisão 2026-12-07).**
+- A tela de autoavaliação diz que ela é **identificada**: notas e comentários aparecem no relatório, lido pelo avaliado, pelo responsável pelo feedback e pela administração. O aviso de anonimato, o alerta de risco por estilo de escrita e o prompt de normalização deixam de aparecer nela.
+- O comentário de self entra no relatório e no PDF, **rotulado como autoavaliação** e separado dos comentários anônimos.
+
+**Ciclos antigos.** Quem respondeu antes da M0038 escreveu sob o aviso de anonimato. Cada ciclo registra qual aviso seus respondentes viram, em `cycles.self_assessment_disclosed`:
+- `false` nos ciclos ativos e encerrados no momento da migration. O comentário de self aparece **só para o próprio avaliado**, e a tela mostra uma versão do aviso que diz isso;
+- `true` nos rascunhos e em todo ciclo criado depois (padrão da coluna).
+
+A flag não muda depois de criada: um trigger rejeita qualquer alteração, inclusive do `super_admin`. Virar um ciclo antigo para `true` exporia comentários escritos sob o aviso de anonimato, então mudar isso exige uma migration nova, revisada. Teste no `db:check` (M0038).
+
+**Onde é aplicada.** Na aplicação, em `src/lib/reports/self-comment-access.ts`, chamada por `getEvaluateeReport`, o caminho único de todo leitor de relatório. Não em RLS: a policy filtra linhas, e aqui a nota da linha de self continua visível e só o comentário é retido. O aviso da tela de autoavaliação (`src/app/(app)/avaliar/[assignmentId]/RespondentNotice.tsx`) lê a mesma flag, para a promessa e o relatório não divergirem.
+
 ---
 
 ## 4. O que cada parte precisa confiar
@@ -555,7 +571,9 @@ Se você encontrar uma falha que vaze anonimato, abra uma issue no GitHub — ou
 
 Cada mudança neste documento é registrada em commit no repositório público. Não há versão "interna" deste documento — o que está aqui é o que está no produto.
 
-**Última atualização** (2026-12-08, terceira revisão): §6 aponta o novo caminho do envio da avaliação. A gravação é a mesma (mesma transação, mesmo evento `buffer_write`); mudou só a porta de entrada, de server action para a rota `POST /api/avaliacoes`, para o formulário nunca perder respostas.
+**Última atualização** (2026-12-08, quarta revisão): nova §3.14. A autoavaliação passa a ser declarada identificada, e o comentário dela entra no relatório. Nos ciclos criados antes da M0038, o comentário continua só com o avaliado.
+
+**2026-12-08, terceira revisão**: §6 aponta o novo caminho do envio da avaliação. A gravação é a mesma (mesma transação, mesmo evento `buffer_write`); mudou só a porta de entrada, de server action para a rota `POST /api/avaliacoes`, para o formulário nunca perder respostas.
 
 **2026-12-08, segunda revisão**: §3.7 registra que erros nos caminhos que tocam respostas saem só com nome + código, nunca com a mensagem, e inclui no catálogo as recusas e falhas do cron.
 

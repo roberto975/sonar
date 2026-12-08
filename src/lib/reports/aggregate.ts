@@ -8,7 +8,7 @@
  * I/O, no randomness, no Date — fully unit-testable. The DB/query layer (the
  * NEXT slice) feeds it; this module never touches Drizzle.
  *
- * Two privacy invariants live here, not by accident:
+ * Three privacy invariants live here, not by accident:
  *
  *   1. SELF STAYS OUT OF THE OVERALL (decision 2026-06-09, PRODUCT.md). Every
  *      "overall"/"média geral" number is computed over NON-self responses
@@ -26,6 +26,12 @@
  *      handed in via `buckets`. A slug with no matching bucket meta falls back
  *      to showing the raw slug — it is never silently dropped from the
  *      overall, so a labelling gap can never hide a response from the mean.
+ *
+ *   3. SELF COMMENTS ONLY WHEN THE READER MAY SEE THEM (M0038, ANONYMITY.md
+ *      §3.14). The self comment is surfaced as `selfComment`, apart from the
+ *      anonymous comments, and only when the caller passes
+ *      `includeSelfComments` (decided by selfCommentsVisible in
+ *      self-comment-access.ts). Otherwise it stays null.
  *
  * Respondent counts vs response counts: `count` fields here are RESPONSE
  * counts (how many scores fed a mean). The non-self RESPONDENT count (distinct
@@ -84,6 +90,9 @@ export interface AggregationInput {
   /** Distinct completed NON-self respondents (from assignments). Drives the
    *  low-reliability caveat; not derivable from `responses`. */
   nonSelfRespondentCount: number;
+  /** Whether this reader sees the self-assessment's comments
+   *  (selfCommentsVisible, M0038). Self scores are always included. */
+  includeSelfComments: boolean;
 }
 
 /** A mean over a set of scores, with how many scores it summarizes. */
@@ -123,6 +132,10 @@ export interface QuestionReport {
   /** Self score(s) mean for this question (self is one respondent, so usually
    *  a single score). Null when the cycle has no self-assessment answer. */
   self: number | null;
+  /** The self-assessment's comment on this question (identified: the
+   *  evaluatee wrote it). Null when there is none or the reader may not see
+   *  it (includeSelfComments, M0038). */
+  selfComment: string | null;
   /** Non-self comments only, in stored order (already shuffled by the worker). */
   comments: QuestionComment[];
 }
@@ -223,6 +236,14 @@ function selfScores(responses: AggregationResponse[]): number[] {
   return responses.filter((r) => isSelf(r.evaluatorRole)).map((r) => r.score);
 }
 
+/** Self is one respondent, so a question has at most one self comment. */
+function selfComment(responses: AggregationResponse[]): string | null {
+  return (
+    responses.find((r) => isSelf(r.evaluatorRole) && r.comment !== null)
+      ?.comment ?? null
+  );
+}
+
 function distribution(scores: number[]): number[] {
   const dist = new Array<number>(SCORE_MAX - SCORE_MIN + 1).fill(0);
   for (const score of scores) {
@@ -269,6 +290,7 @@ export function aggregateReport(input: AggregationInput): ReportData {
       distribution: distribution(nonSelf),
       buckets: bucketScores(rs, input.buckets),
       self,
+      selfComment: input.includeSelfComments ? selfComment(rs) : null,
       comments: rs
         .filter((r) => !isSelf(r.evaluatorRole) && r.comment !== null)
         .map((r) => ({

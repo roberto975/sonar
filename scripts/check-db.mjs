@@ -1418,6 +1418,93 @@ try {
     }
   }
 
+  // 3l. M0038 structural + behavioral — cycles.self_assessment_disclosed:
+  //     default TRUE for new cycles, fixed at creation by a trigger (flipping
+  //     it would expose self comments written under the anonymity notice).
+  {
+    const client = await pool.connect();
+    try {
+      const col = await client.query(
+        `SELECT data_type, is_nullable, column_default
+           FROM information_schema.columns
+          WHERE table_schema='public' AND table_name='cycles'
+            AND column_name='self_assessment_disclosed'`,
+      );
+      const shape = col.rows[0];
+      if (
+        !shape ||
+        shape.data_type !== "boolean" ||
+        shape.is_nullable !== "NO" ||
+        shape.column_default !== "true"
+      ) {
+        throw new Error(
+          `M0038: cycles.self_assessment_disclosed shape wrong: ${JSON.stringify(shape)}`,
+        );
+      }
+      const trigger = await client.query(
+        `SELECT 1 FROM pg_trigger
+          WHERE tgname='trg_cycles_00_self_assessment_disclosed_fixed'
+            AND NOT tgisinternal`,
+      );
+      if (trigger.rows.length !== 1) {
+        throw new Error(
+          "M0038: trigger trg_cycles_00_self_assessment_disclosed_fixed missing",
+        );
+      }
+
+      await client.query("BEGIN");
+      try {
+        await client.query(
+          "SELECT set_config('app.current_user_role', 'super_admin', true)",
+        );
+        const co = await client.query(`SELECT id FROM companies LIMIT 1`);
+        if (co.rows.length === 1) {
+          const ins = await client.query(
+            `INSERT INTO cycles (company_id, name, status,
+                evaluation_period_start, evaluation_period_end,
+                response_window_start, response_window_end)
+             VALUES ($1, 'M0038 disclosure test', 'draft',
+                now() - interval '20 days', now() - interval '10 days',
+                now() - interval '5 days',  now() + interval '5 days')
+             RETURNING id, self_assessment_disclosed`,
+            [co.rows[0].id],
+          );
+          if (ins.rows[0].self_assessment_disclosed !== true) {
+            throw new Error("M0038: a new cycle did not default to disclosed");
+          }
+          // Even super_admin cannot flip it (the guarantee covers operators).
+          await client.query("SAVEPOINT m38_flip");
+          let flipRejected = false;
+          try {
+            await client.query(
+              `UPDATE cycles SET self_assessment_disclosed=false WHERE id=$1`,
+              [ins.rows[0].id],
+            );
+          } catch {
+            flipRejected = true;
+            await client.query("ROLLBACK TO SAVEPOINT m38_flip");
+          }
+          if (!flipRejected) {
+            throw new Error(
+              "M0038: changing cycles.self_assessment_disclosed was NOT rejected",
+            );
+          }
+          console.log(
+            "M0038 OK: cycles.self_assessment_disclosed (boolean, NOT NULL, default true); new cycle defaults to disclosed; super_admin flip rejected by trg_cycles_00_self_assessment_disclosed_fixed",
+          );
+        } else {
+          console.log(
+            "M0038 structural OK: column + trigger present (behavioral skipped — no company fixture)",
+          );
+        }
+      } finally {
+        await client.query("ROLLBACK");
+      }
+    } finally {
+      client.release();
+    }
+  }
+
   // 4. RLS isolation — seed + walkthrough across roles, ROLLBACK at end.
   //
   // The raw `client.query(...)` calls here are equivalent to what

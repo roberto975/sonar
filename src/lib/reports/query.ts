@@ -20,6 +20,11 @@
  * reconstructed at read time — the worker persisted the composition to
  * `cycle_report_meta.buckets` at close (M0031, same simulateGrouping run that
  * stamped the slugs), so the §3.5 grouping is never recomputed here.
+ *
+ * Every report reader comes through here (the evaluatee's page and PDF, the
+ * admin's PDF), so this is where the self-comment rule is applied
+ * (selfCommentsVisible, M0038): the self comment is included when the cycle
+ * disclosed it or when the reader is the evaluatee.
  */
 
 import { and, eq, inArray } from "drizzle-orm";
@@ -36,6 +41,7 @@ import { type ReportBucketMeta } from "@/lib/anonymity/response-planning";
 import { type CompanyContext } from "@/lib/auth/context";
 
 import { aggregateReport, type ReportData } from "./aggregate";
+import { selfCommentsVisible } from "./self-comment-access";
 import {
   getReportStatus,
   type CycleStatusForReport,
@@ -54,6 +60,8 @@ export interface ReportCycleMeta {
   /** When the cycle closed. Null only while not closed. */
   closedAt: Date | null;
   commentsRequired: boolean;
+  /** Respondents were told the self-assessment is identified (M0038). */
+  selfAssessmentDisclosed: boolean;
   /** Frozen scale name (M0026). NULL only while draft. */
   scaleName: string | null;
   /** Frozen Likert labels (index 0 → score 1 … 4 → score 5). NULL only while
@@ -109,6 +117,7 @@ export async function getEvaluateeReport(
         responseWindowEnd: cycles.responseWindowEnd,
         closedAt: cycles.closedAt,
         commentsRequired: cycles.commentsRequired,
+        selfAssessmentDisclosed: cycles.selfAssessmentDisclosed,
         scaleName: cycles.scaleName,
         scaleLabels: cycles.scaleLabels,
       })
@@ -129,6 +138,7 @@ export async function getEvaluateeReport(
       responseWindowEnd: cycleRow.responseWindowEnd,
       closedAt: cycleRow.closedAt,
       commentsRequired: cycleRow.commentsRequired,
+      selfAssessmentDisclosed: cycleRow.selfAssessmentDisclosed,
       scaleName: cycleRow.scaleName,
       scaleLabels: cycleRow.scaleLabels,
     };
@@ -233,6 +243,10 @@ export async function getEvaluateeReport(
         position: index,
       })),
       nonSelfRespondentCount,
+      includeSelfComments: selfCommentsVisible({
+        disclosed: cycle.selfAssessmentDisclosed,
+        readerIsEvaluatee: ctx.userId === evaluateeId,
+      }),
     });
 
     return { cycle, status, data, finalScore, buckets };
