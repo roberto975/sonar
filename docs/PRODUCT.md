@@ -118,6 +118,7 @@ V1 **sem gráfico de linha temporal** nem comparação entre ciclos (§4).
   Esta escolha é deliberada: a plataforma não chama IA por conta própria (custo + dependência no caminho crítico de submissão), mas empodera o usuário a fazer isso por si.
 - **Quando comentários são obrigatórios**: exibir banner em destaque no topo da página com cor de alerta (semantic warning/danger), texto explícito ("Comentários obrigatórios neste ciclo aumentam o risco de identificação por estilo de escrita. Saiba mais."), e link pra `docs/COMMENTS_RISK.md` no repositório.
 - Botão "Enviar avaliação" — submete tudo de uma vez. Sem salvar rascunho na V1 (V1.1 considera).
+- **O envio nunca perde respostas** (decisão 07/12/2026): as respostas só saem da tela depois que o servidor confirma que estão gravadas. Sessão expirada, queda de rede, erro do servidor ou um deploy no meio do preenchimento mostram uma mensagem abaixo do botão e mantêm o formulário como está; na sessão expirada, a mensagem traz um link para entrar de novo em outra aba. Reenviar é seguro: se a primeira tentativa chegou a gravar, a segunda responde "já enviada" e leva ao dashboard. A única perda possível é fechar a aba ou o navegador sem enviar.
 - Após enviar, redireciona pra dashboard com toast "Avaliação enviada com sucesso. Obrigado."
 
 #### Meu relatório (`/relatorio/[cycle_id]`)

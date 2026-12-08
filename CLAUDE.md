@@ -175,6 +175,7 @@ Nenhuma aberta hoje. As decisões de arquitetura do pedido da diretoria (07/12/2
 ### React / Next
 - Server Components por padrão. `'use client'` só quando necessário (interatividade, hooks).
 - Server Actions pra mutações simples; rotas API pra integrações externas (webhooks, cron).
+  - **Exceção: o envio da avaliação é a rota `POST /api/avaliacoes`** (decisão 08/12/2026). O id de uma server action muda a cada deploy, e o proxy redireciona para o login um POST de página sem sessão; nos dois casos o formulário seria desmontado e as respostas perdidas. A rota responde sempre um JSON tipado (`src/lib/evaluations/submit-result.ts`) e verifica a origem (CSRF), a sessão e o usuário ativo por conta própria. Formulário longo que guarda respostas só em memória segue o mesmo modelo.
 - Não usar `<form>` HTML em artifacts ou em telas que façam mutação JSON — usar handlers explícitos.
 - O `src/proxy.ts` cobre **apenas rotas de página**. Rotas `/api/*` são deliberadamente excluídas do matcher e validam sessão **internamente** via `await auth()` no início de cada handler que precisa de autenticação. Razão: APIs frequentemente têm necessidades de validação custom (webhooks com assinatura, integrações com tokens próprios, endpoints com autenticação opcional) que um proxy genérico não consegue expressar uniformemente sem virar uma árvore de exceções. Manter a validação local também deixa cada handler legível isoladamente — quem audita uma rota não precisa cruzar com o `proxy.ts` pra entender o que ela aceita. (Next.js 16 renomeou a convenção de `middleware.ts` pra `proxy.ts` pra desambiguar do middleware estilo Express; é o mesmo conceito.)
 
@@ -238,7 +239,7 @@ Este projeto é open source. O código será lido por colaboradores céticos, cl
 - **Funções curtas**: idealmente <50 linhas, raramente >80. Se passar disso, refatora.
 - **Nomes descritivos**: variáveis e funções explicam o que são (`evaluatorRole`, não `role`; `pendingSubmissions`, não `data`; `shuffleAndPersist`, não `process`). Sem abreviações ambíguas.
 - **Comentários explicam *por quê***, não *o quê*. Código já explica o quê.
-- **Comentários-âncora em rotas sensíveis**: arquivos relacionados a anonimato (`src/lib/anonymity/*`, `src/app/(app)/avaliar/actions.ts`, `src/db/schema/*`) devem ter um comentário no topo explicando a decisão de privacidade que aquele código implementa e referenciando a seção correspondente em `docs/ANONYMITY.md`.
+- **Comentários-âncora em rotas sensíveis**: arquivos relacionados a anonimato (`src/lib/anonymity/*`, `src/lib/evaluations/submit.ts`, `src/app/api/avaliacoes/route.ts`, `src/db/schema/*`) devem ter um comentário no topo explicando a decisão de privacidade que aquele código implementa e referenciando a seção correspondente em `docs/ANONYMITY.md`.
 - **Zero código morto**: sem funções não-usadas, sem imports não-usados, sem `// commented out` esquecido.
 - **TODOs com responsável e contexto**: `// TODO(roberto, v1.1): suportar rascunho de avaliação` — não TODOs órfãos.
 - **Tipos exportados de forma central**: tipos de domínio em `src/lib/types.ts` ou inferidos do Drizzle schema. Evita duplicação e divergência.

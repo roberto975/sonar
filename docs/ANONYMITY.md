@@ -541,7 +541,7 @@ Se um chefe coage subordinados a mostrarem suas respostas antes de submeter, o S
 O código fonte completo do Sonar está em [GitHub - link a definir]. Você pode:
 
 1. **Clonar o repositório** e ler o schema em `src/db/schema/` pra confirmar a separação descrita em §3.1 (`cycle_assignments`, `pending_submissions`, `responses`, `cycle_snapshot_*`).
-2. **Ler a server action de submissão** em `src/app/(app)/avaliar/actions.ts` pra confirmar o logging mínimo descrito em §3.7 + o submit atômico descrito em §3.9.
+2. **Ler o código de submissão** em `src/lib/evaluations/submit.ts` (chamado pela rota `src/app/api/avaliacoes/route.ts`) pra confirmar o logging mínimo descrito em §3.7 + o submit atômico descrito em §3.9.
 3. **Ler o worker de shuffle** em `src/lib/anonymity/shuffle.ts` (regra de agrupamento em `src/lib/anonymity/grouping.ts`) pra confirmar o embaralhamento + a aplicação do agrupamento descritos em §3.5 + §3.10.
 4. **Ler o trigger READ ONLY** das tabelas `cycle_snapshot_*` (migration de criação) pra confirmar a imutabilidade descrita em §3.12.
 5. **Comparar o hash do schema em produção** (`GET /api/audit/schema-hash`) com o do repositório. Reprodução: aplique as migrations de `src/db/migrations` em ordem num Postgres limpo (mesma major do Neon), rode as três queries de catálogo que estão em `src/app/api/audit/schema-hash/route.ts` (colunas + posture de RLS + nomes/comandos de policies, tudo em ordem alfabética), monte o mesmo JSON e calcule `sha256(JSON.stringify(...))`. O endpoint devolve o hash, o algoritmo e as contagens; ele lê **apenas catálogo** (nunca dados de linha) e roda sob o role da aplicação, sujeito a RLS fail-closed.
@@ -555,7 +555,9 @@ Se você encontrar uma falha que vaze anonimato, abra uma issue no GitHub — ou
 
 Cada mudança neste documento é registrada em commit no repositório público. Não há versão "interna" deste documento — o que está aqui é o que está no produto.
 
-**Última atualização** (2026-12-08, segunda revisão): §3.7 registra que erros nos caminhos que tocam respostas saem só com nome + código, nunca com a mensagem, e inclui no catálogo as recusas e falhas do cron.
+**Última atualização** (2026-12-08, terceira revisão): §6 aponta o novo caminho do envio da avaliação. A gravação é a mesma (mesma transação, mesmo evento `buffer_write`); mudou só a porta de entrada, de server action para a rota `POST /api/avaliacoes`, para o formulário nunca perder respostas.
+
+**2026-12-08, segunda revisão**: §3.7 registra que erros nos caminhos que tocam respostas saem só com nome + código, nunca com a mensagem, e inclui no catálogo as recusas e falhas do cron.
 
 **2026-12-08**: nova §3.13. O admin que avaliou uma pessoa num ciclo não baixa o relatório dela e, quando foi um de exatamente 2 avaliadores, não vê a nota final dela na planilha. A regra fecha o ataque de subtração aberto desde a M0030 + M0033 e é aplicada em RLS (M0037) e na aplicação.
 

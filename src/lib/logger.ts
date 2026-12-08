@@ -30,8 +30,8 @@ import type { CronRejectionReason } from "@/lib/cron/authorization";
  *     not turn into a data dump downstream).
  *
  * Delivery: fire-and-forget via Next's `after()` (runs post-response, so
- * shipping latency never sits on the critical path — submitResponses must
- * not wait on an external HTTP call). Outside a request scope, falls back
+ * shipping latency never sits on the critical path — the evaluation submit
+ * must not wait on an external HTTP call). Outside a request scope, falls back
  * to a detached promise. Shipping failures are logged and swallowed:
  * the audit trail is defense-in-depth, never an availability dependency.
  */

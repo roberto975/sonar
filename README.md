@@ -44,7 +44,7 @@ A documentação completa, em linguagem clara, está em [`docs/ANONYMITY.md`](do
 O roteiro completo está em [`docs/ANONYMITY.md`](docs/ANONYMITY.md) §6. Em resumo:
 
 1. **Leia o schema** em [`src/db/schema/`](src/db/schema/) — confirme que `responses` e `pending_submissions` não carregam identidade de respondente.
-2. **Leia o pipeline de submissão** em [`src/app/(app)/avaliar/actions.ts`](<src/app/(app)/avaliar/actions.ts>) e o worker em [`src/lib/anonymity/shuffle.ts`](src/lib/anonymity/shuffle.ts) — regra de agrupamento em [`grouping.ts`](src/lib/anonymity/grouping.ts), com testes.
+2. **Leia o pipeline de submissão** em [`src/lib/evaluations/submit.ts`](src/lib/evaluations/submit.ts) (chamado pela rota [`src/app/api/avaliacoes/route.ts`](src/app/api/avaliacoes/route.ts)) e o worker em [`src/lib/anonymity/shuffle.ts`](src/lib/anonymity/shuffle.ts) — regra de agrupamento em [`grouping.ts`](src/lib/anonymity/grouping.ts), com testes.
 3. **Compare produção com o repositório**: `GET https://app.usesonar.com.br/api/audit/schema-hash` devolve o hash da estrutura do banco em produção — aplique as migrations de [`src/db/migrations/`](src/db/migrations/) num Postgres limpo, rode as mesmas queries de catálogo e compare.
 4. **Confira o catálogo de eventos** da trilha externa em [`src/lib/logger.ts`](src/lib/logger.ts) — cada evento declara exatamente o que sai.
 5. Encontrou algo que vaze anonimato? Abra uma issue, ou escreva para o contato abaixo.
