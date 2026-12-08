@@ -211,7 +211,7 @@ export function Step6Review({
       >
         <dl className="grid grid-cols-1 gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
           <Item label="Nome">{cycle.name}</Item>
-          <Item label="Descrição">{cycle.description ?? "—"}</Item>
+          <Item label="Propósito">{cycle.description ?? "—"}</Item>
           <Item label="Período avaliado">
             {formatDate(cycle.evaluationPeriodStart)}–
             {formatDate(cycle.evaluationPeriodEnd)}

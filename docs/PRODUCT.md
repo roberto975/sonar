@@ -108,6 +108,7 @@ V1 **sem gráfico de linha temporal** nem comparação entre ciclos (§4).
 #### Responder pesquisa (`/avaliar/[assignment_id]`)
 - **Aviso de single-session no topo** (banner informativo, semantic neutral/info): "Esta pesquisa tem **N perguntas** e leva cerca de **M minutos**. Responda em uma sessão — **não é possível salvar para continuar depois**. Se você fechar o navegador antes de enviar, o progresso é perdido." Ver §3.11 pra arquitetura.
 - **`beforeunload` warning** no JS: se há respostas não enviadas e o user tenta fechar a aba/recarregar, o browser pergunta "Sair? Você tem respostas não enviadas." (mensagem default do browser — o JS apenas dispara o gatilho).
+- Bloco **"Sobre este ciclo"** (item 8b): o propósito, o período sobre o qual responder e o prazo.
 - Cabeçalho: nome do ciclo, período avaliado (o período sobre o qual a pessoa responde), avaliado com o cargo congelado no ciclo ("Avaliando: Nome · Cargo", M0040), papel.
 - Lista de perguntas, agrupadas por seção. Member pode **navegar livremente entre perguntas e alterar respostas anteriores** dentro da sessão (estado em memória React, zero escrita no banco antes do submit final — §3.11).
 - Cada pergunta tem o componente Likert 1-5 (do design system).
@@ -174,7 +175,7 @@ Wizard de **6 telas**, navegação linear com indicador de progresso (stepper do
 
 **Tela 1 — Dados básicos**
 - Nome do ciclo
-- Descrição
+- **Propósito do ciclo** (`cycles.description`, opcional; antes "Descrição", renomeado em 07/12/2026, item 8b): para que serve o ciclo, em uma ou duas frases. Vai no convite e aparece na tela de avaliação.
 - Período de avaliação (data início + data fim)
 - **Liberação do relatório ao avaliado** (`cycles.report_release_at`, M0041 — decisão 07/12/2026): data em que o avaliado passa a ler o próprio relatório. Padrão: 14 dias depois do fim da janela de resposta; mínimo: o dia seguinte. Entre o encerramento e a data, só a administração e o responsável pelo feedback leem os relatórios (para preparar a devolutiva). A liberação é checada na leitura, então acontece no horário mesmo se o cron falhar. Ver `ANONYMITY.md` §3.15.
 - **Escala de resposta**: select com as escalas ativas da empresa (default: "Concordância"), com **prévia ao vivo** dos 5 rótulos como aparecerão em cada pergunta. A escala é congelada no ciclo ao iniciar (`cycles.scale_id` → `scale_name`/`scale_labels`; ver `ANONYMITY.md` §3.12).
@@ -350,7 +351,7 @@ UI no admin mostra ambos os períodos explícitos: "Você está criando ciclo Q1
 - O admin não precisa clicar "fechar".
 
 **Pipeline de e-mail** (Resend; estado real confirmado na auditoria de 2026-06-11/12):
-- **Convite do ciclo** (pros avaliadores): quando o ciclo vira `active`. Um e-mail por avaliador distinto, conteúdo idêntico pra novos e existentes.
+- **Convite do ciclo** (pros avaliadores): quando o ciclo vira `active`. Um e-mail por avaliador distinto, conteúdo idêntico pra novos e existentes. Comunicação pré-ciclo (item 8b): traz o propósito, o período avaliado, o prazo, o escopo de quem recebe (quantas avaliações, se uma é a autoavaliação, quantas são identificadas por ele ser responsável pelo feedback; as demais anônimas) e dicas de comentário. Nunca nomeia quem será avaliado.
 - **Lembretes a cada 3 dias** (pros avaliadores com pendência): throttle por ciclo via `last_reminded_at` (M0027).
 - **Relatórios para a devolutiva** (pros RESPONSÁVEIS PELO FEEDBACK, M0042): no encerramento, junto com o aviso de encerramento — quantas pessoas a pessoa tem para devolver, que os relatórios estão em Devolutivas e a data em que elas recebem o próprio relatório.
 - **Aviso de encerramento** (pros AVALIADOS, M0041): quando um ciclo com data de liberação futura encerra — "o ciclo foi encerrado; o resultado da sua avaliação fica disponível em DD/MM". Texto neutro (não promete relatório; o quórum só é dito no e-mail de resultados). Idempotente via `cycles.close_notice_sent_at`, como o de resultados.

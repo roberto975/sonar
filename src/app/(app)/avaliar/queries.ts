@@ -47,6 +47,10 @@ export interface ResponseSection {
 export interface AssignmentForResponse {
   assignmentId: string;
   cycleName: string;
+  /** The cycle's purpose (wizard "Propósito", cycles.description). */
+  cyclePurpose: string | null;
+  /** Last instant to answer (BRT end of day). */
+  responseWindowEnd: Date;
   /** The period the answers reflect on (PRODUCT.md §3.10), shown in the
    *  form's header next to the cycle name. */
   evaluationPeriodStart: Date;
@@ -103,6 +107,7 @@ export async function loadAssignmentForResponse(
         isCompleted: cycleAssignments.isCompleted,
         snapshotTemplateId: cycleAssignments.snapshotTemplateId,
         cycleName: cycles.name,
+        cyclePurpose: cycles.description,
         evaluationPeriodStart: cycles.evaluationPeriodStart,
         evaluationPeriodEnd: cycles.evaluationPeriodEnd,
         cycleStatus: cycles.status,
@@ -210,6 +215,8 @@ export async function loadAssignmentForResponse(
       data: {
         assignmentId: row.assignmentId,
         cycleName: row.cycleName,
+        cyclePurpose: row.cyclePurpose,
+        responseWindowEnd: row.responseWindowEnd,
         evaluationPeriodStart: row.evaluationPeriodStart,
         evaluationPeriodEnd: row.evaluationPeriodEnd,
         evaluateeName: row.evaluateeName,

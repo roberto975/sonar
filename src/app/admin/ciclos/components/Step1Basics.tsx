@@ -115,7 +115,11 @@ export function Step1Basics({
         />
       </Field>
 
-      <Field label="Descrição (opcional)" error={fieldErrors.description}>
+      <Field
+        label="Propósito do ciclo (opcional)"
+        error={fieldErrors.description}
+        hint="Para que serve este ciclo, em uma ou duas frases. Vai no convite e aparece na tela de avaliação. Ex.: “Apoiar o plano de desenvolvimento individual de 2027.”"
+      >
         <textarea
           name="description"
           maxLength={500}
