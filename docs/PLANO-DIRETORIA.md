@@ -25,7 +25,6 @@ O próximo ciclo da Jobin é um **teste das funcionalidades novas**. A ordem da 
 
 | # | PR | Migration | Necessário até |
 |---|---|---|---|
-| 14 | Item 7 — sugestões do organograma no wizard | — | quarta |
 | 15 | Item 5 — filtro de comentários | — | quarta |
 | 16 | Item 8b — comunicação pré-ciclo | — | quarta |
 | 17 | Reset de senha por e-mail | M0044 | quarta (ideal) |
@@ -36,14 +35,6 @@ Os números das migrations seguem a ordem acima e mudam se a ordem mudar. Toda m
 ---
 
 ## 3. Escopo de cada PR
-
-### PR 14 — Item 7: sugestões do organograma no wizard
-- **Pré-preenchimento da Tela 5:**
-  - os liderados diretos ativos entram como "Liderados";
-  - o líder direto é sugerido como responsável pelo feedback.
-- **Avisos que não bloqueiam:**
-  - um liderado foi removido da avaliação do líder;
-  - "Liderados" não foi marcada na Tela 3.
 
 ### PR 15 — Item 5: filtro de comentários
 - **Função pura, com testes, igual no cliente e no servidor:** se passa no cliente, passa no servidor.
@@ -132,6 +123,10 @@ Preenchidos à medida que cada PR entra; viram o roteiro da rodada de teste com 
 - **Cron:** o ciclo de teste fecha sozinho na primeira execução do cron (03:00 UTC) depois do fim da janela, com `cron.daily_run` e `cyclesClosed: 1` no Better Stack.
 - **Ciclo com prazo vencido e ainda aberto:** na lista de ciclos e na home do admin ele aparece como "Aguardando encerramento". Nos detalhes, um aviso diz quando o prazo terminou e traz o botão "Encerrar ciclo" em destaque; encerrar por ali libera os relatórios na hora. As datas da página de detalhes seguem o horário de Brasília (o prazo "até 09/12" não aparece mais como 10/12).
 - **Admin que avaliou alguém (M0037):** na página do ciclo encerrado, a pessoa que ele avaliou aparece com "Você avaliou" no lugar de "Baixar PDF", e o link direto do PDF responde com a mesma explicação. Na planilha, a linha dela vem completa se houve 3 ou mais avaliadores; com exatamente 2, as notas vêm em branco com "Nota oculta: você avaliou esta pessoa". Os demais PDFs e notas continuam disponíveis, e o admin continua lendo o próprio relatório.
+- **Sugestões do organograma (item 7):**
+  - com "Liderados" marcada na Tela 3, a Tela 5 de um ciclo novo já traz os liderados diretos de cada avaliado em "Liderados", e o líder direto como responsável pelo feedback;
+  - tirar um liderado da avaliação do líder mostra "Liderados diretos fora desta avaliação: …" no card e um resumo na Tela 6, sem impedir de seguir;
+  - sem "Liderados" na Tela 3, a Tela 5 avisa que os liderados não foram sugeridos.
 - **Avaliação identificada do responsável (item 1c, M0043):**
   - ao iniciar o ciclo, o responsável recebe uma avaliação da pessoa em "Avaliações pendentes", na categoria "Responsável pelo feedback"; a tela avisa que a avaliação é identificada, sem o "?" de orientação de anonimato;
   - no relatório e no PDF, as notas dele entram na média dos avaliadores e na nota final; a composição mostra "Responsável pelo feedback: Nome"; o comentário dele aparece com esse rótulo, separado dos comentários anônimos;

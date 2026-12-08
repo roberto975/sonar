@@ -7,6 +7,7 @@ import { formatDateBRT } from "@/lib/dates";
 
 import { activateCycle } from "../actions";
 import { feedbackOwnerProblem } from "../feedback-owner";
+import { missingDirectReports, SUBORDINATE_SLUG } from "../org-chart";
 import type {
   AvailableCategoryRow,
   AvailableScaleRow,
@@ -142,6 +143,38 @@ export function Step6Review({
     [evaluateeIds, userById],
   );
 
+  // Org chart (board item 7): direct reports left out of their leader's
+  // evaluation, and leaders whose reports could not be suggested because
+  // "Liderados" is not participating. Notices, never blockers.
+  const orgChartGaps = useMemo(() => {
+    const hasSubordinateCategory = participatingCategories.some(
+      (c) => c.slug === SUBORDINATE_SLUG,
+    );
+    const gaps: { evaluatee: string; missing: string[] }[] = [];
+    for (const id of evaluateeIds) {
+      const missing = missingDirectReports({
+        evaluateeId: id,
+        users: availableUsers,
+        evaluatorIds: (respondentsByEvaluatee[id] ?? []).map((e) => e.evaluatorId),
+        ownerId: feedbackOwners[id],
+      });
+      if (missing.length > 0) {
+        gaps.push({
+          evaluatee: userById.get(id)?.name ?? "—",
+          missing: missing.map((m) => userById.get(m)?.name ?? "—"),
+        });
+      }
+    }
+    return { hasSubordinateCategory, gaps };
+  }, [
+    participatingCategories,
+    evaluateeIds,
+    availableUsers,
+    respondentsByEvaluatee,
+    feedbackOwners,
+    userById,
+  ]);
+
   function onActivate() {
     setError(null);
     const form = new FormData();
@@ -261,6 +294,13 @@ export function Step6Review({
 
       {evaluateesWithoutTitle.length > 0 && (
         <MissingTitlesNotice names={evaluateesWithoutTitle} />
+      )}
+
+      {orgChartGaps.gaps.length > 0 && (
+        <OrgChartNotice
+          gaps={orgChartGaps.gaps}
+          hasSubordinateCategory={orgChartGaps.hasSubordinateCategory}
+        />
       )}
 
       {error && (
@@ -570,6 +610,45 @@ function EvaluateeReviewRow({
         </div>
       </details>
     </li>
+  );
+}
+
+/** Direct reports left out of their leader's evaluation (board item 7).
+ *  A notice, not a blocker: the admin may have reasons. */
+function OrgChartNotice({
+  gaps,
+  hasSubordinateCategory,
+}: {
+  gaps: { evaluatee: string; missing: string[] }[];
+  hasSubordinateCategory: boolean;
+}) {
+  return (
+    <div
+      role="status"
+      className="rounded-[var(--radius-md)] border px-4 py-3 text-sm"
+      style={{
+        background: "color-mix(in oklab, var(--color-warning) 8%, transparent)",
+        borderColor:
+          "color-mix(in oklab, var(--color-warning) 30%, transparent)",
+        color: "var(--text-primary)",
+      }}
+    >
+      <p className="mb-1 font-medium">
+        Liderados diretos fora da avaliação do líder (não impede iniciar):
+      </p>
+      <ul className="list-disc pl-5 text-xs text-text-secondary">
+        {gaps.map((gap) => (
+          <li key={gap.evaluatee}>
+            {gap.evaluatee}: {gap.missing.join(", ")}
+          </li>
+        ))}
+      </ul>
+      {!hasSubordinateCategory && (
+        <p className="mt-1 text-xs text-text-secondary">
+          A categoria “Liderados” não está marcada na Tela 3.
+        </p>
+      )}
+    </div>
   );
 }
 

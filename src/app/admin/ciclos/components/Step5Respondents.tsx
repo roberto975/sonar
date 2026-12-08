@@ -6,6 +6,12 @@ import { simulateGrouping } from "@/lib/anonymity/grouping";
 
 import { updateCycleStep5 } from "../actions";
 import { defaultFeedbackOwner, feedbackOwnerProblem } from "../feedback-owner";
+import {
+  directReports,
+  missingDirectReports,
+  SUBORDINATE_SLUG,
+  suggestedSubordinateEntries,
+} from "../org-chart";
 import type {
   AvailableCategoryRow,
   AvailableTemplateRow,
@@ -40,6 +46,12 @@ import type { RespondentEntry } from "../schema";
  * ANONYMOUS evaluators listed here (the evaluator picker leaves them out,
  * the owner picker leaves the evaluators out, and the database enforces
  * it — docs/ANONYMITY.md §3.16).
+ *
+ * Org chart (board item 7, M0040): the first time an evaluatee shows up
+ * here (nothing saved for them yet), their direct reports come pre-filled
+ * as "Liderados". Leaving a direct report out, or not having "Liderados"
+ * among the participating categories, shows a warning that does not block
+ * (org-chart.ts).
  *
  * Why the preview is critical: a category with 1–2 avaliadores
  * cascades into a neighbor (or "Geral"), and the admin should see
@@ -94,11 +106,37 @@ export function Step5Respondents({
     return m;
   }, [availableUsers]);
 
+  const subordinateCategoryId =
+    participatingCategories.find((c) => c.slug === SUBORDINATE_SLUG)?.id ?? null;
+
+  // Saved evaluators, else the direct reports as "Liderados" (never the
+  // saved owner nor the leader, who is the suggested owner).
   const [byEvaluatee, setByEvaluatee] = useState<RespondentsMap>(() => {
     const m: RespondentsMap = {};
-    for (const id of evaluateeIds) m[id] = initial[id] ?? [];
+    for (const id of evaluateeIds) {
+      m[id] =
+        initial[id] ??
+        suggestedSubordinateEntries({
+          evaluateeId: id,
+          users: availableUsers,
+          subordinateCategoryId,
+          excludedIds: [initialOwners[id], userById.get(id)?.directLeaderId],
+        });
+    }
     return m;
   });
+
+  // Evaluatees with direct reports while "Liderados" is not participating:
+  // nobody was pre-filled for them (Tela 3 decides the categories).
+  const unsuggestedLeaders = useMemo(
+    () =>
+      subordinateCategoryId
+        ? []
+        : evaluateeIds.filter(
+            (id) => directReports(id, availableUsers).length > 0,
+          ),
+    [subordinateCategoryId, evaluateeIds, availableUsers],
+  );
 
   // Saved owner, else the direct leader when they can be one.
   const [owners, setOwners] = useState<Record<string, string>>(() => {
@@ -109,7 +147,7 @@ export function Step5Respondents({
         evaluateeId: id,
         directLeaderId: userById.get(id)?.directLeaderId ?? null,
         eligibleUserIds,
-        evaluatorIds: new Set((initial[id] ?? []).map((e) => e.evaluatorId)),
+        evaluatorIds: new Set((byEvaluatee[id] ?? []).map((e) => e.evaluatorId)),
       });
       const owner = initialOwners[id] ?? suggested;
       if (owner) m[id] = owner;
@@ -190,6 +228,23 @@ export function Step5Respondents({
         </p>
       </div>
 
+      {unsuggestedLeaders.length > 0 && (
+        <p
+          role="status"
+          className="rounded-[var(--radius-md)] border px-4 py-3 text-xs text-text-secondary"
+          style={{
+            background: "color-mix(in oklab, var(--color-warning) 8%, transparent)",
+            borderColor:
+              "color-mix(in oklab, var(--color-warning) 30%, transparent)",
+          }}
+        >
+          A categoria “Liderados” não está marcada na Tela 3, então os
+          liderados diretos de {unsuggestedLeaders.length} avaliado(s) não
+          foram sugeridos como avaliadores. Para incluí-los, volte à Tela 3. Não
+          impede seguir.
+        </p>
+      )}
+
       {participatingCategories.length === 0 ? (
         <p className="rounded-[var(--radius-md)] border border-border-subtle px-4 py-3 text-sm text-text-secondary">
           Nenhuma categoria participante. Volte à Tela 3.
@@ -214,6 +269,16 @@ export function Step5Respondents({
                 hasSelfAssessment={hasSelfAssessment}
                 ownerId={owners[eid] ?? ""}
                 onOwnerChange={(ownerId) => setOwner(eid, ownerId)}
+                missingReports={
+                  subordinateCategoryId
+                    ? missingDirectReports({
+                        evaluateeId: eid,
+                        users: availableUsers,
+                        evaluatorIds: entries.map((e) => e.evaluatorId),
+                        ownerId: owners[eid],
+                      }).map((id) => userById.get(id)?.name ?? "—")
+                    : []
+                }
                 onAdd={(entry) => addEntry(eid, entry)}
                 onRemove={(idx) => removeEntry(eid, idx)}
               />
@@ -263,6 +328,7 @@ function EvaluateeCard({
   hasSelfAssessment,
   ownerId,
   onOwnerChange,
+  missingReports,
   onAdd,
   onRemove,
 }: {
@@ -275,6 +341,8 @@ function EvaluateeCard({
   hasSelfAssessment: boolean;
   ownerId: string;
   onOwnerChange: (ownerId: string) => void;
+  /** Names of direct reports left out of this evaluation (org chart). */
+  missingReports: string[];
   onAdd: (entry: RespondentEntry) => void;
   onRemove: (index: number) => void;
 }) {
@@ -394,6 +462,13 @@ function EvaluateeCard({
           isso não pode estar entre os avaliadores anônimos abaixo.
         </span>
       </label>
+
+      {missingReports.length > 0 && (
+        <p className="text-xs" style={{ color: "var(--color-warning)" }}>
+          Liderados diretos fora desta avaliação: {missingReports.join(", ")}.
+          Não impede seguir.
+        </p>
+      )}
 
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_auto]">
         <select
