@@ -170,6 +170,7 @@ Nenhuma aberta hoje. As decisões de arquitetura do pedido da diretoria (07/12/2
 - `strict: true` no `tsconfig.json`.
 - Nunca usar `any`. Em casos genuinamente desconhecidos, `unknown` + narrowing.
 - Tipos de domínio (User, Cycle, Assignment, Response, Question, Template) definidos em `src/lib/types.ts` ou inferidos do Drizzle schema via `InferSelectModel` / `InferInsertModel`.
+- **Datas sempre no horário de Brasília**, lidas e formatadas por `src/lib/dates.ts` (`formatDateBRT`, `toDateInputBRT`, `parseEndDateBRT`...). O servidor roda em UTC, e um prazo que termina às 23:59 de Brasília já é o dia seguinte lá. O ESLint (`eslint.config.mjs`) barra os getters de hora local (`getDate`, `getMonth`...), `toLocaleDateString` e `Intl.DateTimeFormat` fora desse arquivo.
 
 ### React / Next
 - Server Components por padrão. `'use client'` só quando necessário (interatividade, hooks).
