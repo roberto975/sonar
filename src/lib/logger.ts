@@ -1,5 +1,7 @@
 import { after } from "next/server";
 
+import type { CronRejectionReason } from "@/lib/cron/authorization";
+
 /**
  * Sonar — central audit logger. PRIVACY-CRITICAL (docs/ANONYMITY.md §3.7 +
  * §3.11 Mitigação 1; CLAUDE.md §2.3/§7).
@@ -47,6 +49,9 @@ if (!SOURCE_TOKEN && process.env.NODE_ENV === "production") {
 type AuditLevel = "info" | "warn" | "error";
 
 type AuditValue = string | number | boolean | null;
+
+/** The daily cron's steps, in run order (src/app/api/cron/daily/route.ts). */
+export type CronStep = "close_cycles" | "closing_shuffle" | "reminders" | "results";
 
 const MAX_STRING = 256;
 
@@ -144,8 +149,13 @@ export const audit = {
     dispatchAuditLine("cycle", "cycle_closed_manually", "info", p);
   },
 
-  /** The daily cron ran (lifecycle + shuffle + reminders), counts only. */
+  /** The daily cron ran (lifecycle + shuffle + reminders), counts only.
+   *  `cyclesClosed` = cycles whose response window had ended (0 on most
+   *  days); with it, a cycle still open after its deadline points at a
+   *  run that did not happen rather than one that skipped the cycle.
+   *  null = cycle_run_daily replied in an unexpected shape. */
   cronRun(p: {
+    cyclesClosed: number | null;
     shuffled: number;
     omitted: number;
     evaluatees: number;
@@ -154,6 +164,27 @@ export const audit = {
     remindersFailed: number;
   }): void {
     dispatchAuditLine("cron", "daily_run", "info", p);
+  },
+
+  /** The cron route refused a request (401). The reason only, never the
+   *  received header or the secret. A missing CRON_SECRET is an error: no
+   *  scheduled run can succeed until the deployment has it. */
+  cronRejected(p: { reason: CronRejectionReason }): void {
+    const level = p.reason === "secret_not_configured" ? "error" : "warn";
+    dispatchAuditLine("cron", "request_rejected", level, p);
+  },
+
+  /** A step of the daily cron threw. The error's name and code only
+   *  (src/lib/error-summary.ts): messages can carry query parameters, such
+   *  as comments in a failed shuffle insert. `fatal` = the run stopped
+   *  there and answered 500; reminders and results failing do not stop it. */
+  cronStepFailed(p: {
+    step: CronStep;
+    errorName: string;
+    errorCode: string | null;
+    fatal: boolean;
+  }): void {
+    dispatchAuditLine("cron", "step_failed", "error", p);
   },
 
   /** The cycle-results email batch went out to a cycle's evaluatees

@@ -45,9 +45,7 @@ export default function CyclesOverview({
                 {cycle.cycleName}
               </span>
               <span className="text-xs text-text-tertiary">
-                {cycle.cycleStatus === "active"
-                  ? `Em andamento · prazo até ${formatDate(cycle.responseWindowEnd)}`
-                  : `Encerrado em ${formatDate(cycle.responseWindowEnd)}`}
+                {cycleStatusLine(cycle)}
                 {" · "}
                 {cycle.evaluatees.length}{" "}
                 {cycle.evaluatees.length === 1 ? "avaliado" : "avaliados"}
@@ -118,3 +116,13 @@ export default function CyclesOverview({
 }
 
 const formatDate = formatDateBRT;
+
+function cycleStatusLine(cycle: CycleOverview): string {
+  const deadline = formatDate(cycle.responseWindowEnd);
+  if (cycle.awaitingClose) {
+    return `Prazo encerrado em ${deadline} · aguardando encerramento`;
+  }
+  return cycle.cycleStatus === "active"
+    ? `Em andamento · prazo até ${deadline}`
+    : `Encerrado em ${deadline}`;
+}

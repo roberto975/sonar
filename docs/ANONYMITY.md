@@ -179,6 +179,7 @@ Isso transforma uma regra escondida no backend em decisão consciente do admin. 
 - Rotas de submissão de resposta **nunca** registram nos logs a identidade do respondente em conjunto com o conteúdo da resposta. O evento de submissão (`buffer_write`) carrega apenas o id do ciclo e a contagem de linhas — sem avaliador, sem avaliado, sem notas, sem comentários.
 - O logger central (`src/lib/logger.ts`) só aceita **eventos tipados**: cada tipo de evento declara exatamente quais campos saem, e não existe caminho de payload livre — um valor acidental (e-mail cru, fragmento de senha, conteúdo de resposta) não tem por onde vazar pra uma linha de log.
 - Logs externos (workspace isolado no Better Stack — §3.11) registram o catálogo tipado: eventos de autenticação, escritas/drenagens do buffer (contagens), execuções do cron, encerramentos de ciclo e exports de relatório. Nunca conteúdo de resposta.
+- **Erros não são registrados com a mensagem** nos caminhos que tocam respostas. O Drizzle monta a mensagem do erro com a query e os parâmetros dela, então uma falha ao gravar `responses` no shuffle de fechamento imprimiria comentários e notas. Nesses caminhos (cron e encerramento manual), o erro vira só nome + código (SQLSTATE do Postgres ou código de rede), pela função `summarizeError` em `src/lib/error-summary.ts`. As recusas e falhas do cron entram no catálogo com o motivo ou a etapa: `cron.request_rejected` e `cron.step_failed`.
 
 ### 3.8 Isolamento entre empresas (multi-tenancy)
 
@@ -554,7 +555,9 @@ Se você encontrar uma falha que vaze anonimato, abra uma issue no GitHub — ou
 
 Cada mudança neste documento é registrada em commit no repositório público. Não há versão "interna" deste documento — o que está aqui é o que está no produto.
 
-**Última atualização** (2026-12-08): nova §3.13. O admin que avaliou uma pessoa num ciclo não baixa o relatório dela e, quando foi um de exatamente 2 avaliadores, não vê a nota final dela na planilha. A regra fecha o ataque de subtração aberto desde a M0030 + M0033 e é aplicada em RLS (M0037) e na aplicação.
+**Última atualização** (2026-12-08, segunda revisão): §3.7 registra que erros nos caminhos que tocam respostas saem só com nome + código, nunca com a mensagem, e inclui no catálogo as recusas e falhas do cron.
+
+**2026-12-08**: nova §3.13. O admin que avaliou uma pessoa num ciclo não baixa o relatório dela e, quando foi um de exatamente 2 avaliadores, não vê a nota final dela na planilha. A regra fecha o ataque de subtração aberto desde a M0030 + M0033 e é aplicada em RLS (M0037) e na aplicação.
 
 **2026-12-07**: correções de texto sem mudança de comportamento — §3.3 não cita mais comentário final; §3.6 aponta a simulação de agrupamento para a Tela 5 (e o resumo na Tela 6), onde ela de fato está; §3.10 registra que `cycle_run_daily()` só fecha ciclos desde a M0029; §6 aponta a server action de submissão real.
 

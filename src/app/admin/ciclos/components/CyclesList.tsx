@@ -25,6 +25,13 @@ const STATUS_TOKEN: Record<CycleStatus, string> = {
   closed: "var(--color-muted)",
 };
 
+/** An active cycle past its deadline (src/lib/cycles/awaiting-close.ts).
+ *  It stays under the "Ativo" filter: its status is still active. */
+const AWAITING_CLOSE_BADGE = {
+  label: "Aguardando encerramento",
+  token: "var(--color-warning)",
+};
+
 type StatusFilter = "all" | CycleStatus;
 
 const formatDate = formatDateBRT;
@@ -133,7 +140,9 @@ function CycleCard({
   row: CycleRow;
   onOpen: () => void;
 }) {
-  const token = STATUS_TOKEN[row.status];
+  const badge = row.awaitingClose
+    ? AWAITING_CLOSE_BADGE
+    : { label: STATUS_LABEL[row.status], token: STATUS_TOKEN[row.status] };
   return (
     <article
       className="flex flex-col gap-3 rounded-[var(--radius-lg)] border border-border-default bg-surface-card px-5 py-4"
@@ -157,11 +166,11 @@ function CycleCard({
         <span
           className="rounded-full px-2.5 py-0.5 text-[11px] font-medium uppercase"
           style={{
-            background: `color-mix(in oklab, ${token} 16%, transparent)`,
-            color: token,
+            background: `color-mix(in oklab, ${badge.token} 16%, transparent)`,
+            color: badge.token,
           }}
         >
-          {STATUS_LABEL[row.status]}
+          {badge.label}
         </span>
       </div>
 

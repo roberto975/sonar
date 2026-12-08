@@ -27,7 +27,6 @@ O próximo ciclo da Jobin é um **teste das funcionalidades novas**. A ordem da 
 
 | # | PR | Migration | Necessário até |
 |---|---|---|---|
-| 5 | fix(cron): diagnóstico, correção e estado "janela encerrada" no admin | — | fim da janela |
 | 6 | fix(avaliar): o envio nunca perde respostas | — | quarta |
 | 7 | Item 4 — período avaliado no cabeçalho | — | quarta |
 | 8 | Item 6 — autoavaliação identificada + comentário de self no relatório | M0038 | quarta |
@@ -47,13 +46,6 @@ Os números das migrations seguem a ordem acima e mudam se a ordem mudar. Toda m
 ---
 
 ## 3. Escopo de cada PR
-
-### PR 5 — fix(cron)
-- **Causa encontrada e corrigida por configuração em 08/12:** o cron nunca tinha rodado com sucesso porque o `CRON_SECRET` estava ausente ou divergente no ambiente Production da Vercel. A rota respondia 401 sem registrar nada. Depois de recriar a variável e fazer o redeploy, o "Run" fechou o ciclo demo da Serraggio e enviou os resultados.
-- Os erros `Failed to find Server Action "x"` vistos nos logs **não são do cron**: têm a assinatura de sondas automáticas de scanners (POST com cabeçalho `Next-Action: x`, procurando servidores vulneráveis à CVE-2025-55182). A versão em uso já tem a correção.
-- **O que o PR ainda entrega:** a rota deixa de falhar em silêncio. O 401 passa a registrar o motivo (secret não configurado, cabeçalho ausente ou diferente; nunca o valor) e o 500 registra o tipo do erro e a etapa, sem dados, com um evento de auditoria de falha.
-- O admin passa a ver o estado "janela encerrada — aguardando encerramento", com o botão "Encerrar" em destaque, para o caso de o cron falhar de novo.
-- **Por que é pré-requisito do item 1:** a garantia de que o relatório "não fica retido indefinidamente" depende de o ciclo fechar sozinho no fim da janela.
 
 ### PR 6 — fix(avaliar): o envio nunca perde respostas
 Critério de aceite (decisão 07/12): **se o botão de enviar pôde ser clicado e a memória local foi descartada, a avaliação está gravada.** Nada apaga as respostas da tela, a não ser fechar o navegador sem enviar.
@@ -207,7 +199,9 @@ Como apontar para o `dev` sem mexer no `.env.local`:
 4. Produção continua com `npm run db:migrate` e `npm run db:check`.
 
 **Cron (funcionando desde 08/12):**
-- Sinal de execução bem-sucedida: a linha `daily_run` nos logs da Vercel e o evento `cron.daily_run` no Better Stack. Sem essa linha, o cron não rodou.
+- Sinal de execução bem-sucedida: a linha `daily_run` nos logs da Vercel e o evento `cron.daily_run` no Better Stack, com `cyclesClosed` (ciclos fechados naquela execução).
+- Recusa: `cron.request_rejected` com o motivo (`secret_not_configured`, `header_missing` ou `header_mismatch`). Falha: `cron.step_failed` com a etapa (`close_cycles`, `closing_shuffle`, `reminders`, `results`), o nome e o código do erro; `fatal: true` quando a execução parou ali e respondeu 500. Nenhuma das três linhas = a Vercel não chamou a rota.
+- Os erros `Failed to find Server Action "x"` nos logs **não são do cron**: são sondas automáticas de scanners (POST com cabeçalho `Next-Action: x`, procurando a CVE-2025-55182). A versão em uso já tem a correção.
 - Se o `CRON_SECRET` for trocado, a variável precisa estar marcada para **Production** e o deploy de produção precisa ser refeito; sem isso a rota responde 401.
 - O botão "Run" da Vercel **executa o job real** (fecha ciclos com janela vencida, drena o buffer, envia lembretes e resultados). Antes de usá-lo, rodar o preview somente leitura (`scripts/smoke-cron-preview.mjs`, local e fora do git), que lista o que o cron faria agora.
 
@@ -218,6 +212,7 @@ Como apontar para o `dev` sem mexer no `.env.local`:
 Preenchidos à medida que cada PR entra; viram o roteiro da rodada de teste com a diretoria.
 
 - **Base atualizada (dependências, 08/12):** login, definição de senha no onboarding, envio de avaliação, relatório e PDF do avaliado, PDF e planilha do admin e importação de colaboradores por Excel funcionam como antes.
-- **Cron:** o ciclo de teste fecha sozinho na primeira execução do cron (03:00 UTC) depois do fim da janela, com `cron.daily_run` no Better Stack.
+- **Cron:** o ciclo de teste fecha sozinho na primeira execução do cron (03:00 UTC) depois do fim da janela, com `cron.daily_run` e `cyclesClosed: 1` no Better Stack.
+- **Ciclo com prazo vencido e ainda aberto:** na lista de ciclos e na home do admin ele aparece como "Aguardando encerramento". Nos detalhes, um aviso diz quando o prazo terminou e traz o botão "Encerrar ciclo" em destaque; encerrar por ali libera os relatórios na hora. As datas da página de detalhes seguem o horário de Brasília (o prazo "até 09/12" não aparece mais como 10/12).
 - **Admin que avaliou alguém (M0037):** na página do ciclo encerrado, a pessoa que ele avaliou aparece com "Você avaliou" no lugar de "Baixar PDF", e o link direto do PDF responde com a mesma explicação. Na planilha, a linha dela vem completa se houve 3 ou mais avaliadores; com exatamente 2, as notas vêm em branco com "Nota oculta: você avaliou esta pessoa". Os demais PDFs e notas continuam disponíveis, e o admin continua lendo o próprio relatório.
 - **Envio da avaliação (PR 6 / PR 15):** se o botão de enviar pôde ser clicado e a memória local foi descartada, a avaliação está gravada. Sessão expirada, queda de rede ou comentário reprovado nunca apagam as respostas da tela.
