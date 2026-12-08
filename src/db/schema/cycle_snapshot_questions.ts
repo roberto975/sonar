@@ -34,6 +34,9 @@
  * was first written). The cycle-level `comments_required` flag (cycles.* )
  * combines with per-question `supports_comment` at render time —
  * the snapshot stores the question's intent at activation.
+ * `description` (M0039) is the "how to interpret" text, copied the same
+ * way: the respondents of a cycle read the text that was in the pool when
+ * it started.
  *
  * RLS triplet matches cycle_snapshot_sections (super_admin all /
  * admin company-scoped via cycle_id → cycles.company_id / member
@@ -80,6 +83,8 @@ export const cycleSnapshotQuestions = pgTable(
         onDelete: "cascade",
       }),
     text: text("text").notNull(),
+    // How to interpret the question, frozen at activation (M0039).
+    description: text("description"),
     supportsComment: boolean("supports_comment").notNull().default(true),
     // Intra-section question order, copied from questions.display_order at
     // activation (M0022). The sibling cycle_snapshot_sections already

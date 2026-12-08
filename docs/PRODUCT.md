@@ -17,7 +17,7 @@
   - **Janela de resposta** (`response_window_start`/`_end`): quando o respondente pode submeter (ex.: 5/abr–30/abr). Constraint: `response_window_start ≥ evaluation_period_end`.
 
   Estado (`draft` / `active` / `closed`, **irreversível** — ver §3.10).
-- **Pergunta** (`questions`): questão de escala Likert 1-5, pertencente a uma **Seção** (ex.: "Liderança", "Competências Técnicas"). Editável no pool da empresa.
+- **Pergunta** (`questions`): questão de escala Likert 1-5, pertencente a uma **Seção** (ex.: "Liderança", "Competências Técnicas"). Editável no pool da empresa. Pode ter um texto opcional **"Como interpretar esta pergunta"** (`questions.description`, até 1000 caracteres, M0039 — decisão 07/12/2026), que o respondente vê recolhido abaixo da pergunta e que o relatório também mostra. Congelado no snapshot na ativação, como o texto da pergunta.
 - **Seção** (`sections`): agrupamento temático de perguntas (ex.: "Comportamental", "Engajamento"). Editável no pool. Perguntas e seções são por empresa — cada empresa tem as suas.
 - **Template de Avaliação** (`templates`): conjunto de seções/perguntas que define a pesquisa **aplicada a um avaliado específico**, com base no cargo do avaliado (não do avaliador — ver "Modelo de avaliação 360" abaixo). Editável no pool.
 - **Categoria de avaliador** (`evaluator_role_categories`, per-empresa): hierarquia dos papéis que um respondente pode ter. Cada categoria tem `slug`, `display_name`, `hierarchy_level` (int — defaults `self=0`, `subordinate=10`, `peer=20`, `leader=30`, `manager=40`; gaps de 10 permitem inserção de customizadas) e `is_system` (true pros 5 defaults, false pras customizadas). Empresa pode adicionar customizadas (ex.: "Cliente interno") via tela admin "Categorias de avaliadores" (Sprint 1 dia 4-5+); **não pode** deletar nem alterar `slug`/`hierarchy_level` das 5 system, mas pode renomear `display_name`. Categorias customizadas usam soft-delete (`is_deleted`); relatórios antigos preservam o `display_name`. Ver §3.6.
@@ -110,6 +110,7 @@ V1 **sem gráfico de linha temporal** nem comparação entre ciclos (§4).
 - Cabeçalho: nome do ciclo, período avaliado (o período sobre o qual a pessoa responde), avaliado, papel.
 - Lista de perguntas, agrupadas por seção. Member pode **navegar livremente entre perguntas e alterar respostas anteriores** dentro da sessão (estado em memória React, zero escrita no banco antes do submit final — §3.11).
 - Cada pergunta tem o componente Likert 1-5 (do design system).
+- Quando a pergunta tem interpretação (M0039), um "Como interpretar esta pergunta" recolhido aparece logo abaixo do texto; abre com um clique.
 - **Comentário por pergunta** (modelo C1, somente nas perguntas com `questions.supports_comment = true`): logo abaixo da pergunta, campo de texto livre. Opcional por padrão; **obrigatório** quando o ciclo tem `comments_required = true` (ver §3.5). Não há comentário final na V1.
 - **Ícone de informação ao lado de cada campo de comentário** com tooltip "Boas práticas pra preservar seu anonimato". O tooltip expande pra modal/popover com dois recursos:
   1. **Lista de boas práticas**: evite bordões pessoais, expressões idiomáticas regionais, referências a eventos específicos identificáveis, frases que você sabe que são suas marca registrada.
@@ -133,6 +134,7 @@ Aparece apenas quando o ciclo terminou e há respondentes suficientes (ver `ANON
   - Autoavaliação (`self`) sempre destacada separadamente, mesmo com 1 respondente (exceção estrutural — o avaliado já sabe o que respondeu).
 - **Por pergunta**: detalhamento por pergunta individual com nota média e distribuição.
 - **Comentários por pergunta** (nas perguntas com `supports_comment`, modelo C1): comentários textuais embaralhados (ver `ANONYMITY.md` §3.4), exibidos dentro do bloco da pergunta correspondente, rotulados pelo bucket de origem (mesma regra de agrupamento das notas). Não existe comentário final.
+- **Interpretação da pergunta** (M0039): quando a pergunta tem, aparece recolhida abaixo dela no relatório; no PDF, em texto menor logo depois da pergunta.
 - **Comentário da autoavaliação** (M0038): aparece no bloco da pergunta, rotulado "Comentário da autoavaliação" e separado dos comentários anônimos, no relatório e no PDF. Nos ciclos criados antes da M0038, só o próprio avaliado o vê (`ANONYMITY.md` §3.14).
 - Botão "Baixar PDF": gera versão imprimível do relatório.
 

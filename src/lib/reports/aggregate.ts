@@ -59,6 +59,8 @@ export interface ReportQuestion {
   id: string;
   sectionId: string;
   text: string;
+  /** "Como interpretar esta pergunta", from the cycle's snapshot (M0039). */
+  description: string | null;
   /** Display order within the section (ascending). */
   position: number;
 }
@@ -123,6 +125,8 @@ export interface QuestionReport {
   questionId: string;
   sectionId: string;
   text: string;
+  /** "Como interpretar esta pergunta" (M0039); null when none. */
+  description: string | null;
   /** Non-self mean for this question. Null when no non-self answers. */
   overall: ScoreStats | null;
   /** Non-self counts per score, index 0→score 1 … index 4→score 5. */
@@ -286,6 +290,7 @@ export function aggregateReport(input: AggregationInput): ReportData {
       questionId: q.id,
       sectionId: q.sectionId,
       text: q.text,
+      description: q.description,
       overall: stats(nonSelf),
       distribution: distribution(nonSelf),
       buckets: bucketScores(rs, input.buckets),

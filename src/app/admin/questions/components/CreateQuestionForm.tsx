@@ -4,6 +4,10 @@ import { useState, useTransition } from "react";
 
 import { createQuestion } from "../actions";
 import type { ActiveSection } from "../queries";
+import {
+  INTERPRETATION_MAX,
+  InterpretationField,
+} from "./InterpretationField";
 
 const INPUT_CLASS =
   "w-full rounded-md border border-border-strong bg-surface-card text-base text-text-primary focus:border-sonar-500 focus:outline-none focus:shadow-[0_0_0_3px_color-mix(in_oklab,var(--sonar-500)_18%,transparent)] disabled:cursor-not-allowed disabled:bg-neutral-100 disabled:text-text-tertiary";
@@ -40,11 +44,13 @@ export function CreateQuestionForm({
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [text, setText] = useState("");
+  const [description, setDescription] = useState("");
   // Controlled so submit can require a real section (no auto-pick of
   // the first one — D: "Selecione" placeholder, blocked until chosen).
   const [sectionId, setSectionId] = useState(defaultSectionId ?? "");
 
-  const over = text.length > MAX;
+  const over =
+    text.length > MAX || description.length > INTERPRETATION_MAX;
   const noSections = activeSections.length === 0;
 
   function handleSubmit(formData: FormData) {
@@ -120,7 +126,8 @@ export function CreateQuestionForm({
         <span
           className="self-end text-xs"
           style={{
-            color: over ? "var(--color-danger)" : "var(--text-tertiary)",
+            color:
+              text.length > MAX ? "var(--color-danger)" : "var(--text-tertiary)",
           }}
         >
           {text.length} / {MAX}
@@ -131,6 +138,15 @@ export function CreateQuestionForm({
           </span>
         )}
       </div>
+
+      <InterpretationField
+        value={description}
+        onChange={setDescription}
+        disabled={isPending}
+        error={fieldErrors.description}
+        inputClassName={INPUT_CLASS}
+        inputStyle={INPUT_STYLE}
+      />
 
       <div className="flex flex-col gap-1.5">
         <label

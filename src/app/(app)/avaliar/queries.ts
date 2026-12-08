@@ -32,6 +32,8 @@ import { type CompanyContext } from "@/lib/auth/context";
 export interface ResponseQuestion {
   id: string;
   text: string;
+  /** "Como interpretar esta pergunta", frozen at activation (M0039). */
+  description: string | null;
   supportsComment: boolean;
 }
 
@@ -163,6 +165,7 @@ export async function loadAssignmentForResponse(
           .select({
             id: cycleSnapshotQuestions.id,
             text: cycleSnapshotQuestions.text,
+            description: cycleSnapshotQuestions.description,
             supportsComment: cycleSnapshotQuestions.supportsComment,
             snapshotSectionId: cycleSnapshotQuestions.snapshotSectionId,
           })
@@ -180,6 +183,7 @@ export async function loadAssignmentForResponse(
           .map((question) => ({
             id: question.id,
             text: question.text,
+            description: question.description,
             supportsComment: question.supportsComment,
           })),
       }))

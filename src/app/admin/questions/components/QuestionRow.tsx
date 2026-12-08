@@ -51,8 +51,17 @@ export function QuestionRow({
         >
           {index}.
         </span>
-        <span className="text-text-primary" style={{ lineHeight: 1.55 }}>
-          {question.text}
+        <span className="flex flex-col gap-0.5">
+          <span className="text-text-primary" style={{ lineHeight: 1.55 }}>
+            {question.text}
+          </span>
+          {question.description && (
+            // The "como interpretar" text (M0039), clipped: the full text
+            // is in the edit form.
+            <span className="line-clamp-2 text-xs text-text-tertiary">
+              Como interpretar: {question.description}
+            </span>
+          )}
         </span>
       </div>
 
