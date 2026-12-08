@@ -3,6 +3,7 @@
 import { useMemo, useState, useTransition } from "react";
 
 import { simulateGrouping } from "@/lib/anonymity/grouping";
+import { formatDateBRT } from "@/lib/dates";
 
 import { activateCycle } from "../actions";
 import type {
@@ -14,12 +15,10 @@ import type {
 import type { DraftState, RespondentEntry } from "../schema";
 import type { WizardCycle } from "./WizardShell";
 
+/** Brasília calendar day: the server renders this page in UTC, where a
+ *  window ending 23:59 BRT is already the next day (src/lib/dates.ts). */
 function formatDate(iso: string) {
-  return new Date(iso).toLocaleDateString("pt-BR", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
+  return formatDateBRT(new Date(iso));
 }
 
 /**

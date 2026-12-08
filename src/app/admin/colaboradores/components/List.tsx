@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 
 import { Modal } from "@/components/Modal";
+import { formatDateBRT } from "@/lib/dates";
 import { truncateWithEllipsis } from "@/lib/strings";
 
 import type { MemberRow, MemberSortKey, SortDir } from "../queries";
@@ -39,8 +40,6 @@ const LIST_PATH = "/admin/colaboradores";
  * onboardingCompleted, so the right pair shows without branching
  * here. Nome/E-mail/Criado por are truncated (full value in title).
  */
-
-const DATE_FMT = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short" });
 
 /** Inline role pill: Admin highlighted (sonar), Membro subtle. */
 function RoleBadge({ role }: { role: MemberRow["role"] }) {
@@ -359,7 +358,7 @@ export function List({
                     <StatusBadge status={m.status} />
                   </td>
                   <td className="px-4 py-3 text-text-secondary">
-                    {DATE_FMT.format(m.createdAt)}
+                    {formatDateBRT(m.createdAt)}
                   </td>
                   <td
                     className="px-4 py-3 text-text-secondary"
