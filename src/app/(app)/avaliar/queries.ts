@@ -44,6 +44,10 @@ export interface ResponseSection {
 export interface AssignmentForResponse {
   assignmentId: string;
   cycleName: string;
+  /** The period the answers reflect on (PRODUCT.md §3.10), shown in the
+   *  form's header next to the cycle name. */
+  evaluationPeriodStart: Date;
+  evaluationPeriodEnd: Date;
   evaluateeName: string;
   evaluateeEmail: string;
   roleName: string;
@@ -87,6 +91,8 @@ export async function loadAssignmentForResponse(
         isCompleted: cycleAssignments.isCompleted,
         snapshotTemplateId: cycleAssignments.snapshotTemplateId,
         cycleName: cycles.name,
+        evaluationPeriodStart: cycles.evaluationPeriodStart,
+        evaluationPeriodEnd: cycles.evaluationPeriodEnd,
         cycleStatus: cycles.status,
         commentsRequired: cycles.commentsRequired,
         scaleLabels: cycles.scaleLabels,
@@ -180,6 +186,8 @@ export async function loadAssignmentForResponse(
       data: {
         assignmentId: row.assignmentId,
         cycleName: row.cycleName,
+        evaluationPeriodStart: row.evaluationPeriodStart,
+        evaluationPeriodEnd: row.evaluationPeriodEnd,
         evaluateeName: row.evaluateeName,
         evaluateeEmail: row.evaluateeEmail,
         roleName: row.roleName,
