@@ -42,6 +42,7 @@ export function ImportMembersForm({
   const [hasFile, setHasFile] = useState(false);
   const [done, setDone] = useState<{
     imported: number;
+    updated: number;
     emailsSent: number;
     emailsFailed: number;
   } | null>(null);
@@ -54,6 +55,7 @@ export function ImportMembersForm({
       if (result.ok) {
         setDone({
           imported: result.imported,
+          updated: result.updated,
           emailsSent: result.emailsSent,
           emailsFailed: result.emailsFailed,
         });
@@ -72,7 +74,8 @@ export function ImportMembersForm({
           className="rounded-md border border-border-subtle bg-surface-shallow px-4 py-3 text-sm text-text-primary"
         >
           <p className="font-medium">
-            {done.imported} colaborador(es) importado(s) com sucesso.
+            Importação concluída: {done.imported} colaborador(es)
+            cadastrado(s) e {done.updated} atualizado(s).
           </p>
           {done.emailsSent > 0 && (
             <p className="mt-1 text-text-secondary">
@@ -115,8 +118,10 @@ export function ImportMembersForm({
       )}
 
       <p className="text-sm text-text-secondary">
-        Baixe o modelo, preencha uma linha por colaborador (Nome e E-mail) e
-        envie aqui.{" "}
+        Baixe o modelo, preencha uma linha por colaborador (Nome e E-mail;
+        Cargo e E-mail do líder direto são opcionais) e envie aqui. Quem já
+        está cadastrado tem nome, cargo e líder atualizados; cargo ou líder em
+        branco mantêm o valor atual.{" "}
         <a
           href="/api/colaboradores/template"
           download

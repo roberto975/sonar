@@ -346,6 +346,8 @@ export interface AvailableUserRow {
   name: string;
   email: string;
   onboardingCompleted: boolean;
+  /** Current title (M0040); frozen per cycle at activation. */
+  jobTitle: string | null;
 }
 
 /**
@@ -367,6 +369,7 @@ export async function listAvailableUsers(
         name: users.name,
         email: users.email,
         onboardingCompleted: users.onboardingCompleted,
+        jobTitle: users.jobTitle,
       })
       .from(users)
       .where(

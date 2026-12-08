@@ -1619,6 +1619,180 @@ try {
     }
   }
 
+  // 3n. M0040 structural + behavioral — users.job_title / direct_leader_id
+  //     (CHECKs, same-company trigger) and cycle_evaluatees (RLS, grants,
+  //     job title frozen at activation, member reads only own/evaluated).
+  {
+    const client = await pool.connect();
+    try {
+      const cols = await client.query(
+        `SELECT column_name FROM information_schema.columns
+          WHERE table_schema='public' AND table_name='users'
+            AND column_name IN ('job_title', 'direct_leader_id')`,
+      );
+      if (cols.rows.length !== 2) {
+        throw new Error("M0040: users.job_title / direct_leader_id missing");
+      }
+      const rls = await client.query(
+        `SELECT relrowsecurity, relforcerowsecurity FROM pg_class
+          WHERE relname='cycle_evaluatees' AND relnamespace='public'::regnamespace`,
+      );
+      if (!rls.rows[0]?.relrowsecurity || !rls.rows[0]?.relforcerowsecurity) {
+        throw new Error("M0040: cycle_evaluatees RLS not ENABLE + FORCE");
+      }
+      const privileges = await client.query(
+        `SELECT privilege_type FROM information_schema.table_privileges
+          WHERE grantee='sonar_app' AND table_name='cycle_evaluatees'
+          ORDER BY privilege_type`,
+      );
+      const granted = privileges.rows.map((r) => r.privilege_type).join(",");
+      if (granted !== "INSERT,SELECT") {
+        throw new Error(
+          `M0040: cycle_evaluatees grants=${granted} (expected INSERT,SELECT)`,
+        );
+      }
+
+      await client.query("BEGIN");
+      try {
+        await client.query(
+          "SELECT set_config('app.current_user_role', 'super_admin', true)",
+        );
+        // A company with a system scale, a peer category and 3 users.
+        const fixture = await client.query(
+          `SELECT c.id AS company_id, s.id AS scale_id, erc.id AS peer_id,
+                  (SELECT array_agg(u.id ORDER BY u.created_at)
+                     FROM users u WHERE u.company_id = c.id) AS user_ids,
+                  (SELECT u.id FROM users u
+                    WHERE u.company_id IS DISTINCT FROM c.id
+                      AND u.company_id IS NOT NULL LIMIT 1) AS foreign_user_id
+             FROM companies c
+             JOIN scales s ON s.company_id = c.id AND s.is_system = true
+             JOIN evaluator_role_categories erc
+               ON erc.company_id = c.id AND erc.slug = 'peer' AND erc.is_system = true
+            WHERE (SELECT count(*) FROM users u WHERE u.company_id = c.id) >= 3
+            LIMIT 1`,
+        );
+        if (fixture.rows.length === 0) {
+          console.log(
+            "M0040 structural OK: columns, RLS, grants (behavioral skipped — no company with 3 users)",
+          );
+        } else {
+          const { company_id, scale_id, peer_id, user_ids, foreign_user_id } =
+            fixture.rows[0];
+          const [evaluator, evaluatee, outsider] = user_ids;
+
+          const expectRejected = async (label, statement, params) => {
+            await client.query("SAVEPOINT m40_reject");
+            let rejected = false;
+            try {
+              await client.query(statement, params);
+            } catch {
+              rejected = true;
+              await client.query("ROLLBACK TO SAVEPOINT m40_reject");
+            }
+            if (!rejected) throw new Error(`M0040: ${label} was NOT rejected`);
+          };
+          await expectRejected(
+            "a 101-char job title",
+            `UPDATE users SET job_title=$2 WHERE id=$1`,
+            [evaluatee, "x".repeat(101)],
+          );
+          await expectRejected(
+            "a user as their own leader",
+            `UPDATE users SET direct_leader_id=id WHERE id=$1`,
+            [evaluatee],
+          );
+          if (foreign_user_id) {
+            await expectRejected(
+              "a leader from another company",
+              `UPDATE users SET direct_leader_id=$2 WHERE id=$1`,
+              [evaluatee, foreign_user_id],
+            );
+          }
+          await client.query(
+            `UPDATE users SET direct_leader_id=$2, job_title='Analista M0040'
+              WHERE id=$1`,
+            [evaluatee, evaluator],
+          );
+
+          // Activation freezes the evaluatee's title in cycle_evaluatees.
+          const template = await client.query(
+            `INSERT INTO templates (company_id, name, description)
+             VALUES ($1, 'M0040 template', '') RETURNING id`,
+            [company_id],
+          );
+          const cycle = await client.query(
+            `INSERT INTO cycles (company_id, name, status,
+                evaluation_period_start, evaluation_period_end,
+                response_window_start, response_window_end, scale_id)
+             VALUES ($1, 'M0040 freeze test', 'draft',
+                now() - interval '20 days', now() - interval '10 days',
+                now() - interval '5 days',  now() + interval '5 days', $2)
+             RETURNING id`,
+            [company_id, scale_id],
+          );
+          const cycleId = cycle.rows[0].id;
+          await client.query(
+            `INSERT INTO cycle_assignments (cycle_id, evaluator_id, evaluatee_id,
+                evaluator_role_category_id, template_id)
+             VALUES ($1, $2, $3, $4, $5)`,
+            [cycleId, evaluator, evaluatee, peer_id, template.rows[0].id],
+          );
+          await client.query(`UPDATE cycles SET status='active' WHERE id=$1`, [
+            cycleId,
+          ]);
+          await client.query(
+            `UPDATE users SET job_title='Gerente M0040' WHERE id=$1`,
+            [evaluatee],
+          );
+          const frozen = await client.query(
+            `SELECT evaluatee_id, job_title FROM cycle_evaluatees WHERE cycle_id=$1`,
+            [cycleId],
+          );
+          if (
+            frozen.rows.length !== 1 ||
+            frozen.rows[0].evaluatee_id !== evaluatee ||
+            frozen.rows[0].job_title !== "Analista M0040"
+          ) {
+            throw new Error(
+              `M0040: activation did not freeze the title: ${JSON.stringify(frozen.rows)}`,
+            );
+          }
+
+          // Member RLS: the evaluator reads the row, an outsider does not.
+          const memberRows = async (userId) => {
+            await client.query(
+              `SELECT set_config('app.current_user_role', 'member', true),
+                      set_config('app.current_user_id', $1, true),
+                      set_config('app.current_company_id', $2, true)`,
+              [userId, company_id],
+            );
+            const r = await client.query(
+              `SELECT 1 FROM cycle_evaluatees WHERE cycle_id=$1`,
+              [cycleId],
+            );
+            return r.rows.length;
+          };
+          const evaluatorSees = await memberRows(evaluator);
+          const evaluateeSees = await memberRows(evaluatee);
+          const outsiderSees = await memberRows(outsider);
+          if (evaluatorSees !== 1 || evaluateeSees !== 1 || outsiderSees !== 0) {
+            throw new Error(
+              `M0040: member RLS wrong — evaluator ${evaluatorSees}, evaluatee ${evaluateeSees}, outsider ${outsiderSees} (expected 1/1/0)`,
+            );
+          }
+          console.log(
+            "M0040 OK: users.job_title (≤100) + direct_leader_id (not self, same company); cycle_evaluatees RLS forced, SELECT+INSERT only; activation froze the title (a later change does not reach it); member sees own/evaluated rows only",
+          );
+        }
+      } finally {
+        await client.query("ROLLBACK");
+      }
+    } finally {
+      client.release();
+    }
+  }
+
   // 4. RLS isolation — seed + walkthrough across roles, ROLLBACK at end.
   //
   // The raw `client.query(...)` calls here are equivalent to what
@@ -4486,15 +4660,16 @@ try {
     //       responses            → SELECT, INSERT (2, M0017; M0034 revoked UPDATE+DELETE)
     //       scales               → SELECT, INSERT, UPDATE, DELETE (4, M0025)
     //       cycle_report_meta    → SELECT, INSERT, UPDATE, DELETE (4, M0028)
+    //       cycle_evaluatees     → SELECT, INSERT (2, M0040; UPDATE+DELETE revoked)
     //       (M0019 dropped template_questions + cycle_snapshot_template_questions → -8)
-    //                                                       total 80
+    //                                                       total 82
     const grants = await pool.query(
       `SELECT table_name, privilege_type
        FROM information_schema.table_privileges
        WHERE grantee = 'sonar_app' AND table_schema = 'public'
        ORDER BY table_name, privilege_type`,
     );
-    const EXPECTED_GRANT_COUNT = 80;
+    const EXPECTED_GRANT_COUNT = 82;
     if (grants.rows.length !== EXPECTED_GRANT_COUNT) {
       throw new Error(
         `expected ${EXPECTED_GRANT_COUNT} grants for sonar_app on public.*, got ${grants.rows.length}: ${JSON.stringify(grants.rows)}`,
@@ -4504,7 +4679,7 @@ try {
     console.log("post-migration role state OK:");
     console.log(`  - current_user: ${rolname}, rolbypassrls=${rolbypassrls}`);
     console.log(
-      `  - sonar_app grants on public: ${grants.rows.length} rows (4+4 base + 1+2 restrictive + 4×3 templates pool + 4×3 auth adapter + 4×2 M0014 + 4×5 M0015 + 4×1 M0016 + 3+2 M0017/M0034 + 4×1 M0025 + 4×1 M0028)`,
+      `  - sonar_app grants on public: ${grants.rows.length} rows (4+4 base + 1+2 restrictive + 4×3 templates pool + 4×3 auth adapter + 4×2 M0014 + 4×5 M0015 + 4×1 M0016 + 3+2 M0017/M0034 + 4×1 M0025 + 4×1 M0028 + 2 M0040)`,
     );
   }
 } catch (err) {

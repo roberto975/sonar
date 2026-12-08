@@ -32,9 +32,27 @@ const nameField = z
   .min(1, "Nome é obrigatório.")
   .max(255, "Nome muito longo.");
 
+// Job title (M0040): optional, up to 100 chars; trimmed, empty → null so
+// "no title" has one representation (DB CHECK users_job_title_length).
+export const jobTitleField = z
+  .string()
+  .trim()
+  .max(100, "Cargo muito longo (máximo 100 caracteres).")
+  .nullish()
+  .transform((value) => (value ? value : null));
+
+// Direct leader (M0040): optional user id; the action checks it belongs to
+// the same company and is not the person themself.
+const directLeaderIdField = z.preprocess(
+  (v) => (v === "" || v == null ? null : v),
+  z.uuid("Líder inválido.").nullable(),
+);
+
 export const CreateMemberSchema = z.object({
   name: nameField,
   email: emailField,
+  jobTitle: jobTitleField,
+  directLeaderId: directLeaderIdField,
   // Only meaningful for super_admin (admin's company comes from the
   // session and any submitted value is ignored). Empty string from a
   // form field is normalized to undefined before the UUID check.
@@ -47,6 +65,8 @@ export const CreateMemberSchema = z.object({
 export const UpdateMemberSchema = z.object({
   name: nameField,
   email: emailField,
+  jobTitle: jobTitleField,
+  directLeaderId: directLeaderIdField,
 });
 
 export type CreateMemberInput = z.infer<typeof CreateMemberSchema>;

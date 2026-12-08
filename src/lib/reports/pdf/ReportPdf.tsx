@@ -95,6 +95,8 @@ const styles = StyleSheet.create({
 
 export interface ReportPdfInput {
   evaluateeName: string;
+  /** Frozen at activation (M0040); null when none. */
+  evaluateeJobTitle: string | null;
   cycle: ReportCycleMeta;
   data: ReportData;
   finalScore: ReportFinalScore | null;
@@ -255,6 +257,11 @@ function CoverPage({ input }: { input: ReportPdfInput }) {
         >
           {input.evaluateeName}
         </Text>
+        {input.evaluateeJobTitle ? (
+          <Text style={{ fontSize: 11, color: C.text2, marginTop: 4 }}>
+            {input.evaluateeJobTitle}
+          </Text>
+        ) : null}
         <Text style={{ fontSize: 11, color: C.text2, marginTop: 6 }}>
           {input.cycle.name}
         </Text>
@@ -303,6 +310,9 @@ function DetailsSection({
       <View style={styles.accentBar} />
 
       <DetailRow label="Avaliado(a)" value={input.evaluateeName} />
+      {input.evaluateeJobTitle ? (
+        <DetailRow label="Cargo" value={input.evaluateeJobTitle} />
+      ) : null}
       <DetailRow label="Ciclo" value={cycle.name} />
       {cycle.description ? (
         <DetailRow label="Descrição" value={cycle.description} />

@@ -58,6 +58,7 @@ export async function GET(
 
   return renderReportPdfResponse({
     evaluateeName,
+    evaluateeJobTitle: view.evaluateeJobTitle,
     cycle: view.cycle,
     data: view.data,
     finalScore: view.finalScore,

@@ -44,6 +44,9 @@ export interface MemberRow {
   onboardingCompleted: boolean;
   createdAt: Date;
   createdByEmail: string | null;
+  /** M0040: optional job title and direct leader. */
+  jobTitle: string | null;
+  directLeaderId: string | null;
 }
 
 /** Shared action result shape. Lives here (not actions.ts) so client
@@ -136,6 +139,8 @@ export async function listMembers(
         onboardingCompleted: users.onboardingCompleted,
         createdAt: users.createdAt,
         createdByEmail: creator.email,
+        jobTitle: users.jobTitle,
+        directLeaderId: users.directLeaderId,
       })
       .from(users)
       .leftJoin(creator, eq(users.createdBy, creator.id))
@@ -155,6 +160,8 @@ export async function listMembers(
     onboardingCompleted: r.onboardingCompleted,
     createdAt: r.createdAt,
     createdByEmail: r.createdByEmail,
+    jobTitle: r.jobTitle,
+    directLeaderId: r.directLeaderId,
   }));
 }
 
@@ -213,7 +220,15 @@ export interface ImportRowError {
  * "use server" module.
  */
 export type ImportMembersResult =
-  | { ok: true; imported: number; emailsSent: number; emailsFailed: number }
+  | {
+      ok: true;
+      /** New people registered. */
+      imported: number;
+      /** People already in the company whose data the sheet updated. */
+      updated: number;
+      emailsSent: number;
+      emailsFailed: number;
+    }
   | { ok: false; error: string; rowErrors?: ImportRowError[] };
 
 /**
