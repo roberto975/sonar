@@ -1,3 +1,4 @@
+import { formatDateBRT } from "@/lib/dates";
 import { type ReportStatus } from "@/lib/reports/status";
 
 /**
@@ -10,6 +11,8 @@ import { type ReportStatus } from "@/lib/reports/status";
  *
  *   collecting  → text-tertiary  (neutral grey, cycle still open — the
  *                                  report is released only at close)
+ *   scheduled   → sonar-500      (closed; the report reaches the
+ *                                  evaluatee on the release date, M0041)
  *   available   → color-success  (green, PDF unlocked)
  *   unavailable → color-warning  (amber, NOT danger — the quorum
  *                                  failure isn't an error, it's a
@@ -17,6 +20,8 @@ import { type ReportStatus } from "@/lib/reports/status";
  */
 interface ReportStatusBadgeProps {
   status: ReportStatus;
+  /** For "scheduled": the release instant, shown as "Disponível em DD/MM/AAAA". */
+  releaseAt?: Date | null;
 }
 
 const STYLES: Record<
@@ -28,6 +33,12 @@ const STYLES: Record<
     token: "var(--text-tertiary)",
     title:
       "O relatório fica disponível quando o ciclo for encerrado.",
+  },
+  scheduled: {
+    label: "Disponível em breve",
+    token: "var(--sonar-500)",
+    title:
+      "Ciclo encerrado. O relatório fica disponível para você na data de liberação.",
   },
   available: {
     label: "Relatório disponível",
@@ -42,8 +53,15 @@ const STYLES: Record<
   },
 };
 
-export default function ReportStatusBadge({ status }: ReportStatusBadgeProps) {
+export default function ReportStatusBadge({
+  status,
+  releaseAt,
+}: ReportStatusBadgeProps) {
   const style = STYLES[status];
+  const label =
+    status === "scheduled" && releaseAt
+      ? `Disponível em ${formatDateBRT(releaseAt)}`
+      : style.label;
   return (
     <span
       className="inline-flex items-center rounded-[var(--radius-sm)] px-2 py-1 text-xs font-medium"
@@ -53,7 +71,7 @@ export default function ReportStatusBadge({ status }: ReportStatusBadgeProps) {
       }}
       title={style.title}
     >
-      {style.label}
+      {label}
     </span>
   );
 }

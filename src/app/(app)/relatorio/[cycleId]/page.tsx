@@ -102,6 +102,19 @@ function ReportBody({ view }: { view: ReportView }) {
     );
   }
 
+  if (view.status === "scheduled" && view.cycle.reportReleaseAt) {
+    // M0041: closed, but the release date has not come for the evaluatee.
+    return (
+      <Notice
+        tone="info"
+        title={`Seu relatório fica disponível em ${formatDate(view.cycle.reportReleaseAt)}`}
+      >
+        O ciclo foi encerrado. Até essa data, a empresa prepara a devolutiva
+        com base no relatório. Você recebe um e-mail quando ele for liberado.
+      </Notice>
+    );
+  }
+
   if (view.status === "unavailable") {
     return (
       <Notice tone="warning" title="Relatório não disponível para este ciclo">

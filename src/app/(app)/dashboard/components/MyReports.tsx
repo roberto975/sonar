@@ -42,7 +42,10 @@ export default function MyReports({ items }: { items: MyReport[] }) {
                 <span className="text-sm font-semibold text-text-primary">
                   {item.cycleName}
                 </span>
-                <ReportStatusBadge status={item.status} />
+                <ReportStatusBadge
+                  status={item.status}
+                  releaseAt={item.releaseAt}
+                />
               </div>
               {canOpen && (
                 <a

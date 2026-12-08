@@ -27,7 +27,6 @@ O próximo ciclo da Jobin é um **teste das funcionalidades novas**. A ordem da 
 
 | # | PR | Migration | Necessário até |
 |---|---|---|---|
-| 11 | Item 1a — data de liberação + hiato | M0041 | quarta |
 | 12 | Item 1b — responsável pelo feedback: designação + área de devolutivas | M0042 | quarta (designação); fim da janela (leitura) |
 | 13 | Item 1c — avaliação identificada do responsável | M0043 | quarta |
 | 14 | Item 7 — sugestões do organograma no wizard | — | quarta |
@@ -41,17 +40,6 @@ Os números das migrations seguem a ordem acima e mudam se a ordem mudar. Toda m
 ---
 
 ## 3. Escopo de cada PR
-
-### PR 11 — Item 1a: data de liberação
-- **Banco:** `cycles.report_release_at`, definida na Tela 1. Padrão: fim da janela + 14 dias; mínimo: 1 dia depois do fim da janela.
-  - Ciclos antigos ficam `NULL`, que significa "libera no encerramento" (comportamento de hoje).
-- **A liberação é checada na leitura, não feita pelo cron:** acontece no horário mesmo se o cron falhar. A RLS de leitura do avaliado também passa a checar a data.
-- **O avaliado sabe quando o relatório libera:**
-  - status "disponível em DD/MM" no dashboard;
-  - aviso na página do relatório;
-  - e-mail no encerramento com a data.
-- **O admin não vê o próprio relatório antes da liberação** (página, PDF, planilha e RLS). Ele também tem um responsável pelo feedback.
-- O e-mail de resultados ao avaliado sai na data de liberação.
 
 ### PR 12 — Item 1b: responsável pelo feedback
 - **Designação:** obrigatória, uma pessoa por avaliado, na Tela 5. Padrão: o líder direto. Gravada em `cycle_evaluatees.feedback_owner_id`.
@@ -166,6 +154,12 @@ Preenchidos à medida que cada PR entra; viram o roteiro da rodada de teste com 
 - **Cron:** o ciclo de teste fecha sozinho na primeira execução do cron (03:00 UTC) depois do fim da janela, com `cron.daily_run` e `cyclesClosed: 1` no Better Stack.
 - **Ciclo com prazo vencido e ainda aberto:** na lista de ciclos e na home do admin ele aparece como "Aguardando encerramento". Nos detalhes, um aviso diz quando o prazo terminou e traz o botão "Encerrar ciclo" em destaque; encerrar por ali libera os relatórios na hora. As datas da página de detalhes seguem o horário de Brasília (o prazo "até 09/12" não aparece mais como 10/12).
 - **Admin que avaliou alguém (M0037):** na página do ciclo encerrado, a pessoa que ele avaliou aparece com "Você avaliou" no lugar de "Baixar PDF", e o link direto do PDF responde com a mesma explicação. Na planilha, a linha dela vem completa se houve 3 ou mais avaliadores; com exatamente 2, as notas vêm em branco com "Nota oculta: você avaliou esta pessoa". Os demais PDFs e notas continuam disponíveis, e o admin continua lendo o próprio relatório.
+- **Data de liberação (item 1a, M0041):**
+  - na Tela 1, "Liberação do relatório ao avaliado" vem com o fim da janela + 14 dias; uma data no último dia da janela ou antes é recusada; a Tela 6 e a página do ciclo mostram a data;
+  - ao encerrar, cada avaliado recebe o e-mail "o ciclo foi encerrado; o resultado fica disponível em DD/MM", e não o de resultados;
+  - antes da data, o avaliado vê "Disponível em DD/MM" no dashboard e "Seu relatório fica disponível em DD/MM" na página do relatório; o PDF não abre;
+  - antes da data, o admin lê e baixa o relatório dos outros, mas não o próprio: na página do ciclo, a linha dele mostra a data; o PDF responde com a data; na planilha, a linha dele vem em branco com "Seu resultado: disponível em DD/MM";
+  - na data (a partir de 00:00 de Brasília), o relatório abre para o avaliado mesmo sem o cron, e o e-mail de resultados sai na execução do cron daquela madrugada.
 - **Cargo e líder direto (itens 3 e 7, M0040):**
   - em Colaboradores, cadastrar e editar com Cargo e Líder direto (opcionais); a lista mostra os dois abaixo do nome; o líder não pode ser a própria pessoa;
   - importar o modelo novo (Nome, E-mail, Cargo, E-mail do líder direto) misturando pessoas novas e já cadastradas: as novas são cadastradas, as existentes têm nome, cargo e líder atualizados; cargo ou líder em branco não apagam nada; um líder inexistente ou uma linha com erro cancelam tudo, e a lista de problemas aponta a linha;

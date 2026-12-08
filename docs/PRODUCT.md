@@ -98,7 +98,7 @@ Seções:
 #### Dashboard (`/dashboard`)
 A tela inicial do member após login (admins chegam em `/admin`, cuja home mostra as mesmas seções de participante — admin também avalia e é avaliado). Três seções colapsáveis, cada uma com contador no título:
 
-- **Meus relatórios** (aberta por padrão): ciclos em que o member é avaliado, com status qualitativo — "Em andamento" (ciclo aberto, ainda sem relatório), "Relatório disponível" (encerrado com quórum; link pra `/relatorio/[cycle_id]`) ou "Quórum insuficiente" (encerrado sem o mínimo de respondentes — por design, sem relatório). Nunca mostra contagem de quem respondeu.
+- **Meus relatórios** (aberta por padrão): ciclos em que o member é avaliado, com status qualitativo — "Em andamento" (ciclo aberto, ainda sem relatório), "Disponível em DD/MM" (encerrado, antes da data de liberação — M0041), "Relatório disponível" (encerrado com quórum; link pra `/relatorio/[cycle_id]`) ou "Quórum insuficiente" (encerrado sem o mínimo de respondentes — por design, sem relatório). Nunca mostra contagem de quem respondeu. Antes da data, a página do relatório mostra "Seu relatório fica disponível em DD/MM".
 - **Avaliações pendentes** (aberta quando há pendência): uma linha por avaliação a responder dentro da janela — avaliado (ou "Autoavaliação"), ciclo, prazo (`response_window_end`) e botão "Responder" (`/avaliar/[assignment_id]`).
 - **Histórico de avaliações**: o que o member já respondeu, agrupado por ciclo.
 
@@ -174,6 +174,7 @@ Wizard de **6 telas**, navegação linear com indicador de progresso (stepper do
 - Nome do ciclo
 - Descrição
 - Período de avaliação (data início + data fim)
+- **Liberação do relatório ao avaliado** (`cycles.report_release_at`, M0041 — decisão 07/12/2026): data em que o avaliado passa a ler o próprio relatório. Padrão: 14 dias depois do fim da janela de resposta; mínimo: o dia seguinte. Entre o encerramento e a data, só a administração e o responsável pelo feedback leem os relatórios (para preparar a devolutiva). A liberação é checada na leitura, então acontece no horário mesmo se o cron falhar. Ver `ANONYMITY.md` §3.15.
 - **Escala de resposta**: select com as escalas ativas da empresa (default: "Concordância"), com **prévia ao vivo** dos 5 rótulos como aparecerão em cada pergunta. A escala é congelada no ciclo ao iniciar (`cycles.scale_id` → `scale_name`/`scale_labels`; ver `ANONYMITY.md` §3.12).
 - **Autoavaliação** (`cycles.has_self_assessment`, default: true): toggle **único do ciclo** — não é por colaborador (M0016). Quando ligado, a ativação cria automaticamente 1 assignment de self por avaliado (`populate_cycle_self_assignments`); quando desligado, nenhuma autoavaliação é gerada e qualquer INSERT manual de self-pair é rejeitado por trigger (`validate_cycle_assignment`).
 - **Configuração de comentários** (modelo C1):
@@ -329,7 +330,7 @@ Ciclos têm 3 estados: **`draft` → `active` → `closed`**, transições **irr
 - **`draft`**: admin montando o ciclo. Pode editar tudo — lista de avaliados, atribuições, templates aplicados. Snapshot **ainda não existe**. Admin pode descartar o ciclo (delete) enquanto estiver em `draft`.
 - **`active`**: pesquisa em curso. Snapshot foi criado (imutável — `cycle_snapshot_*`, ver `ANONYMITY.md` §3.12). Respondentes podem submeter. Admin **não pode mais** editar a estrutura do ciclo.
   - **Aguardando encerramento** (estado de exibição, não de banco): a janela de resposta terminou, mas o ciclo continua `active` até o cron (logo depois da meia-noite de Brasília) ou o admin encerrá-lo. Ninguém responde mais e ainda não há relatório. O admin vê "Aguardando encerramento" na lista, na home e nos detalhes do ciclo; nos detalhes, um aviso explica que ver esse estado durante o dia significa que o cron não rodou e traz o botão "Encerrar ciclo" em destaque. A comparação é a mesma do `cycle_run_daily()` (`response_window_end <= now()`).
-- **`closed`**: pesquisa fechada. Ninguém mais responde. O shuffle de fechamento drena `pending_submissions` → `responses` (no encerramento manual, imediatamente; no fechamento pelo cron, na mesma transação) e cada avaliado passa a ver o próprio relatório.
+- **`closed`**: pesquisa fechada. Ninguém mais responde. O shuffle de fechamento drena `pending_submissions` → `responses` (no encerramento manual, imediatamente; no fechamento pelo cron, na mesma transação). A administração lê os relatórios a partir daí; cada avaliado passa a ver o próprio relatório na **data de liberação** do ciclo (M0041; ciclos sem data liberam no encerramento).
 
 **Dois períodos distintos** (entidade `Ciclo`, §1):
 - **Período avaliado** (`evaluation_period_start`/`_end`): sobre qual período o respondente reflete (ex.: Q1 2026, 1/jan–31/mar).
@@ -347,7 +348,8 @@ UI no admin mostra ambos os períodos explícitos: "Você está criando ciclo Q1
 **Pipeline de e-mail** (Resend; estado real confirmado na auditoria de 2026-06-11/12):
 - **Convite do ciclo** (pros avaliadores): quando o ciclo vira `active`. Um e-mail por avaliador distinto, conteúdo idêntico pra novos e existentes.
 - **Lembretes a cada 3 dias** (pros avaliadores com pendência): throttle por ciclo via `last_reminded_at` (M0027).
-- **Resultados do ciclo** (pros AVALIADOS): quando o ciclo vira `closed` (M0035, 2026-06-12). Duas variantes, decididas pelo quórum de anonimato do §3.4 (≥2 respondentes não-self, a mesma fonte do relatório): "seus resultados estão disponíveis" ou, sem quórum, a versão honesta — ciclo encerrado **sem** relatório, por proteção deliberada do anonimato. Idempotente entre encerramento manual (envia na hora) e cron (retry/backstop) via `cycles.results_notified_at`. O e-mail nunca diz quem nem quantos responderam.
+- **Aviso de encerramento** (pros AVALIADOS, M0041): quando um ciclo com data de liberação futura encerra — "o ciclo foi encerrado; o resultado da sua avaliação fica disponível em DD/MM". Texto neutro (não promete relatório; o quórum só é dito no e-mail de resultados). Idempotente via `cycles.close_notice_sent_at`, como o de resultados.
+- **Resultados do ciclo** (pros AVALIADOS): quando o relatório é liberado ao avaliado — na data de liberação (M0041), ou no encerramento para ciclos sem data (M0035, 2026-06-12). Duas variantes, decididas pelo quórum de anonimato do §3.4 (≥2 respondentes não-self, a mesma fonte do relatório): "seus resultados estão disponíveis" ou, sem quórum, a versão honesta — ciclo encerrado **sem** relatório, por proteção deliberada do anonimato. Idempotente entre encerramento manual (envia na hora) e cron (retry/backstop) via `cycles.results_notified_at`. O e-mail nunca diz quem nem quantos responderam.
 - ~~**E-mail final 24h antes do fim**~~ — **cortado do V1** (decisão 2026-06-12): os lembretes de 3 dias cobrem a cadência; um aviso de véspera entra em V1.1 se o uso real mostrar necessidade.
 
 E-mails **não contêm link de login direto** (token-in-link só pro fluxo de onboarding, M0012). O botão CTA leva pra `/login` → member loga normal → dashboard.

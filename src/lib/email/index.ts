@@ -16,3 +16,7 @@ export {
   buildCycleResults,
   type CycleResultsParams,
 } from "./templates/cycle-results";
+export {
+  buildCycleCloseNotice,
+  type CycleCloseNoticeParams,
+} from "./templates/cycle-close-notice";

@@ -4,6 +4,7 @@ import { withTenant } from "@/db";
 import { runClosingShuffle, type ShuffleResult } from "@/lib/anonymity/shuffle";
 import { SYSTEM_CONTEXT } from "@/lib/auth/system-context";
 import { checkCronAuthorization } from "@/lib/cron/authorization";
+import { dispatchCycleCloseNotices } from "@/lib/cycles/dispatch-close-notices";
 import { dispatchCycleReminders } from "@/lib/cycles/dispatch-reminders";
 import { dispatchCycleResults } from "@/lib/cycles/dispatch-results";
 import { summarizeError } from "@/lib/error-summary";
@@ -31,6 +32,7 @@ import { audit, type CronStep } from "@/lib/logger";
 
 const NO_REMINDERS = { cyclesReminded: 0, sent: 0, failed: 0 };
 const NO_RESULTS = { cycles: 0, sent: 0, failed: 0 };
+const NO_CLOSE_NOTICES = { cycles: 0, sent: 0, failed: 0 };
 
 export async function GET(request: Request): Promise<Response> {
   const rejection = checkCronAuthorization(
@@ -60,10 +62,17 @@ export async function GET(request: Request): Promise<Response> {
   // must not hold a DB transaction open). Each is isolated: a failure is
   // logged and never masks the closes and the shuffle that already happened.
   // Results also retries a manual close whose dispatch crashed (M0035).
+  // Close notices go to cycles whose report release is still ahead; the
+  // results e-mail goes out from the release day on (M0041).
   const reminders = await runIsolatedStep(
     "reminders",
     () => dispatchCycleReminders(SYSTEM_CONTEXT),
     NO_REMINDERS,
+  );
+  const closeNotices = await runIsolatedStep(
+    "close_notices",
+    () => dispatchCycleCloseNotices(SYSTEM_CONTEXT, "cron"),
+    NO_CLOSE_NOTICES,
   );
   const results = await runIsolatedStep(
     "results",
@@ -83,7 +92,14 @@ export async function GET(request: Request): Promise<Response> {
     remindersFailed: reminders.failed,
   });
 
-  return Response.json({ ok: true, cyclesClosed, shuffle, reminders, results });
+  return Response.json({
+    ok: true,
+    cyclesClosed,
+    shuffle,
+    reminders,
+    closeNotices,
+    results,
+  });
 }
 
 interface LifecycleResult {

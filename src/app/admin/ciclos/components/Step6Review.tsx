@@ -174,6 +174,9 @@ export function Step6Review({
           <Item label="Prazo para responder">
             até {formatDate(cycle.responseWindowEnd)}
           </Item>
+          <Item label="Liberação do relatório ao avaliado">
+            {cycle.reportReleaseAt ? formatDate(cycle.reportReleaseAt) : "—"}
+          </Item>
           <Item label="Autoavaliação">
             {cycle.hasSelfAssessment ? "Habilitada" : "Desabilitada"}
           </Item>

@@ -20,9 +20,33 @@ function baseInput(overrides: Record<string, unknown> = {}) {
     commentsRequired: "false",
     hasSelfAssessment: "true",
     scaleId: VALID_SCALE_ID,
+    reportReleaseAt: "2025-08-14",
     ...overrides,
   };
 }
+
+describe("Step1Schema report release date (M0041)", () => {
+  it("stores the release at 00:00 BRT of the chosen day", () => {
+    const parsed = Step1Schema.safeParse(baseInput());
+    expect(parsed.success && parsed.data.reportReleaseAt.toISOString()).toBe(
+      "2025-08-14T03:00:00.000Z",
+    );
+  });
+
+  it("accepts the day right after the window ends", () => {
+    expect(Step1Schema.safeParse(baseInput({ reportReleaseAt: "2025-08-01" })).success).toBe(
+      true,
+    );
+  });
+
+  it("rejects a release on the window's last day", () => {
+    const parsed = Step1Schema.safeParse(baseInput({ reportReleaseAt: "2025-07-31" }));
+    expect(parsed.success).toBe(false);
+    if (!parsed.success) {
+      expect(parsed.error.issues.some((i) => i.path[0] === "reportReleaseAt")).toBe(true);
+    }
+  });
+});
 
 describe("Step1Schema dates", () => {
   it("accepts a valid past period with a window starting after it", () => {
@@ -58,6 +82,7 @@ describe("Step1Schema dates", () => {
         evaluationPeriodEnd: "2999-06-30",
         responseWindowStart: "2999-07-01",
         responseWindowEnd: "2999-07-31",
+        reportReleaseAt: "2999-08-14",
       }),
     );
     expect(parsed.success).toBe(false);

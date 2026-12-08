@@ -4,7 +4,8 @@ import { useState, useTransition } from "react";
 import Link from "next/link";
 
 import { Likert } from "@/components/ui/Likert";
-import { toDateInputBRT } from "@/lib/dates";
+import { addDaysYmd, toDateInputBRT } from "@/lib/dates";
+import { defaultReleaseYmd } from "@/lib/reports/release";
 
 import { updateCycleStep1 } from "../actions";
 import type { AvailableScaleRow } from "../queries";
@@ -180,6 +181,24 @@ export function Step1Basics({
           />
         </Field>
       </fieldset>
+
+      <Field
+        label="Liberação do relatório ao avaliado"
+        error={fieldErrors.reportReleaseAt}
+        hint="Padrão: 14 dias depois do fim da janela; no mínimo, o dia seguinte. Entre o encerramento e essa data, só a administração e o responsável pelo feedback leem o relatório, para preparar a devolutiva. No encerramento, cada avaliado recebe um e-mail com a data."
+      >
+        <DatePicker
+          name="reportReleaseAt"
+          required
+          defaultValue={
+            cycle.reportReleaseAt
+              ? toDateInput(cycle.reportReleaseAt)
+              : defaultReleaseYmd(toDateInput(cycle.responseWindowEnd))
+          }
+          min={addDaysYmd(todayYMD(), 1)}
+          ariaLabel="Data de liberação do relatório"
+        />
+      </Field>
 
       <div className="flex flex-col gap-2">
         <Field label="Escala de resposta" error={fieldErrors.scaleId}>

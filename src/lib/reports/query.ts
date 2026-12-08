@@ -63,6 +63,8 @@ export interface ReportCycleMeta {
   commentsRequired: boolean;
   /** Respondents were told the self-assessment is identified (M0038). */
   selfAssessmentDisclosed: boolean;
+  /** When the evaluatee starts reading the report (M0041); null = at close. */
+  reportReleaseAt: Date | null;
   /** Frozen scale name (M0026). NULL only while draft. */
   scaleName: string | null;
   /** Frozen Likert labels (index 0 → score 1 … 4 → score 5). NULL only while
@@ -122,6 +124,7 @@ export async function getEvaluateeReport(
         closedAt: cycles.closedAt,
         commentsRequired: cycles.commentsRequired,
         selfAssessmentDisclosed: cycles.selfAssessmentDisclosed,
+        reportReleaseAt: cycles.reportReleaseAt,
         scaleName: cycles.scaleName,
         scaleLabels: cycles.scaleLabels,
       })
@@ -155,6 +158,7 @@ export async function getEvaluateeReport(
       closedAt: cycleRow.closedAt,
       commentsRequired: cycleRow.commentsRequired,
       selfAssessmentDisclosed: cycleRow.selfAssessmentDisclosed,
+      reportReleaseAt: cycleRow.reportReleaseAt,
       scaleName: cycleRow.scaleName,
       scaleLabels: cycleRow.scaleLabels,
     };
@@ -178,7 +182,17 @@ export async function getEvaluateeReport(
       .limit(1);
 
     const nonSelfRespondentCount = meta?.nonSelfRespondentCount ?? 0;
-    const status = getReportStatus(cycle.status, nonSelfRespondentCount);
+    // The release date gates only the evaluatee reading their own report
+    // (M0041). RLS gates the same rows, so before the release the meta
+    // above came back empty and the count is 0: "scheduled" must win.
+    const readerIsEvaluatee = ctx.userId === evaluateeId;
+    const status = getReportStatus(
+      cycle.status,
+      nonSelfRespondentCount,
+      readerIsEvaluatee
+        ? { releaseAt: cycle.reportReleaseAt, now: new Date() }
+        : undefined,
+    );
     if (status !== "available") {
       return {
         cycle,
@@ -270,7 +284,7 @@ export async function getEvaluateeReport(
       nonSelfRespondentCount,
       includeSelfComments: selfCommentsVisible({
         disclosed: cycle.selfAssessmentDisclosed,
-        readerIsEvaluatee: ctx.userId === evaluateeId,
+        readerIsEvaluatee,
       }),
     });
 

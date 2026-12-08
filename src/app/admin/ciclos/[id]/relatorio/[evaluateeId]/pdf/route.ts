@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { withTenant } from "@/db";
 import { users } from "@/db/schema";
 import { getCompanyContext } from "@/lib/auth/context";
+import { formatDateBRT } from "@/lib/dates";
 import { audit } from "@/lib/logger";
 import { renderReportPdfResponse } from "@/lib/reports/pdf/serve";
 import { getEvaluateeReport } from "@/lib/reports/query";
@@ -69,6 +70,14 @@ export async function GET(
   const view = await getEvaluateeReport(ctx, cycleId, evaluateeId);
   if (!view) {
     return new Response("Ciclo não encontrado.", { status: 404 });
+  }
+  if (view.status === "scheduled" && view.cycle.reportReleaseAt) {
+    // M0041: the admin's OWN report, before the release date. Admins are
+    // evaluated too and wait like everyone else (RLS hides the rows).
+    return new Response(
+      `Seu relatório fica disponível em ${formatDateBRT(view.cycle.reportReleaseAt)}. Até lá, ele não fica disponível nem para administradores.`,
+      { status: 403, headers: { "Content-Type": "text/plain; charset=utf-8" } },
+    );
   }
   if (view.status !== "available" || !view.data?.hasAnyNonSelf) {
     return new Response(

@@ -83,3 +83,11 @@ export function toDateInputBRT(d: Date): string {
 export function startOfTodayBRT(): Date {
   return parseStartDateBRT(toDateInputBRT(new Date()));
 }
+
+/** Calendar arithmetic on a YYYY-MM-DD day: `days` later (or earlier, if
+ *  negative). Done in UTC so no timezone shifts the day. */
+export function addDaysYmd(ymd: string, days: number): string {
+  const [year, month, day] = ymd.split("-").map(Number);
+  const shifted = new Date(Date.UTC(year!, month! - 1, day! + days));
+  return shifted.toISOString().slice(0, 10);
+}

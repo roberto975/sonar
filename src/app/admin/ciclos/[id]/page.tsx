@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { getCompanyContext } from "@/lib/auth/context";
 import { isAwaitingClose } from "@/lib/cycles/awaiting-close";
 import { formatDateBRT } from "@/lib/dates";
+import { isReportReleased } from "@/lib/reports/release";
 
 import {
   getCycleAnyCompany,
@@ -40,7 +41,9 @@ export default async function CycleDetailsPage(props: {
       ? await listEvaluateesRatedByViewer(ctx, id)
       : new Set<string>();
 
-  const awaitingClose = isAwaitingClose(summary.cycle, new Date());
+  const now = new Date();
+  const awaitingClose = isAwaitingClose(summary.cycle, now);
+  const ownReportWaits = !isReportReleased(summary.cycle.reportReleaseAt, now);
   const status = statusPill(summary.cycle.status, awaitingClose);
   const progressPct =
     summary.totals.assignmentCount === 0
@@ -109,6 +112,11 @@ export default async function CycleDetailsPage(props: {
           </Item>
           <Item label="Prazo para responder">
             até {formatDate(summary.cycle.responseWindowEnd)}
+          </Item>
+          <Item label="Liberação do relatório ao avaliado">
+            {summary.cycle.reportReleaseAt
+              ? formatDate(summary.cycle.reportReleaseAt)
+              : "No encerramento"}
           </Item>
           <Item label="Autoavaliação">
             {summary.cycle.hasSelfAssessment ? "Habilitada" : "Desabilitada"}
@@ -201,7 +209,13 @@ export default async function CycleDetailsPage(props: {
                       </span>
                     </div>
                     {summary.cycle.status === "closed" &&
-                      (ratedByViewer.has(e.id) ? (
+                      (e.id === ctx.userId && ownReportWaits ? (
+                        // M0041: the admin's own report waits for the
+                        // release date like everyone else's.
+                        <span className="text-xs text-text-secondary">
+                          Seu relatório: {formatDate(summary.cycle.reportReleaseAt!)}
+                        </span>
+                      ) : ratedByViewer.has(e.id) ? (
                         // M0037: the admin rated this person, so the report
                         // would let them subtract their own answers.
                         <span className="text-xs text-text-secondary">

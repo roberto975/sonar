@@ -515,6 +515,20 @@ A flag não muda depois de criada: um trigger rejeita qualquer alteração, incl
 
 **Onde é aplicada.** Na aplicação, em `src/lib/reports/self-comment-access.ts`, chamada por `getEvaluateeReport`, o caminho único de todo leitor de relatório. Não em RLS: a policy filtra linhas, e aqui a nota da linha de self continua visível e só o comentário é retido. O aviso da tela de autoavaliação (`src/app/(app)/avaliar/[assignmentId]/RespondentNotice.tsx`) lê a mesma flag, para a promessa e o relatório não divergirem.
 
+### 3.15 Liberação do relatório ao avaliado
+
+**O que muda (M0041, decisão 2026-12-07).** Cada ciclo novo tem uma data de liberação (`cycles.report_release_at`), escolhida na Tela 1 do wizard: por padrão 14 dias depois do fim da janela de resposta, no mínimo o dia seguinte. Entre o encerramento e essa data, a administração (e, a partir do PR 12, o responsável pelo feedback) lê os relatórios para preparar a devolutiva. O avaliado lê o próprio relatório a partir da data. No encerramento, ele recebe um e-mail com a data; na data, o e-mail de resultados.
+
+**O admin também espera.** Um admin avaliado no ciclo não lê o próprio relatório antes da data: nem a página, nem o PDF, nem a linha dele na planilha de notas (que aparece com "Seu resultado: disponível em DD/MM").
+
+**Onde é aplicada.** A liberação é checada na leitura, nunca pelo cron, então acontece no horário mesmo se o cron falhar:
+- **RLS:** as policies de leitura do avaliado em `responses` e `cycle_report_meta` (member) só devolvem as linhas dele depois de `report_release_at`; as policies de admin escondem as linhas do próprio admin até a mesma data. Testes no `db:check` (M0041 L1–L8).
+- **Aplicação:** `src/lib/reports/release.ts` e `getReportStatus` mostram ao avaliado o estado "Disponível em DD/MM" em vez de um relatório vazio.
+
+Ciclos criados antes da M0041 têm a data `NULL` e liberam no encerramento, como antes.
+
+**O que isso não muda.** O anonimato de quem avaliou é o mesmo: a data só adia quando o avaliado lê, e quem lê durante o intervalo já lia o relatório no encerramento (§3.13 continua valendo para o admin que avaliou alguém).
+
 ---
 
 ## 4. O que cada parte precisa confiar
@@ -573,7 +587,9 @@ Se você encontrar uma falha que vaze anonimato, abra uma issue no GitHub — ou
 
 Cada mudança neste documento é registrada em commit no repositório público. Não há versão "interna" deste documento — o que está aqui é o que está no produto.
 
-**Última atualização** (2026-12-08, quarta revisão): nova §3.14. A autoavaliação passa a ser declarada identificada, e o comentário dela entra no relatório. Nos ciclos criados antes da M0038, o comentário continua só com o avaliado.
+**Última atualização** (2026-12-08, quinta revisão): nova §3.15. O avaliado passa a ler o relatório na data de liberação do ciclo (padrão: 14 dias depois do fim da janela), checada na leitura por RLS; o admin avaliado espera a mesma data para o próprio relatório.
+
+**2026-12-08, quarta revisão**: nova §3.14. A autoavaliação passa a ser declarada identificada, e o comentário dela entra no relatório. Nos ciclos criados antes da M0038, o comentário continua só com o avaliado.
 
 **2026-12-08, terceira revisão**: §6 aponta o novo caminho do envio da avaliação. A gravação é a mesma (mesma transação, mesmo evento `buffer_write`); mudou só a porta de entrada, de server action para a rota `POST /api/avaliacoes`, para o formulário nunca perder respostas.
 
