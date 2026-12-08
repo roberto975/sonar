@@ -302,7 +302,7 @@ A saída é a função `find_user_for_login(p_email text)`, criada em migration 
 
 A função sempre retorna **exatamente uma linha**, mesmo quando o email não existe — propriedade necessária pra estratégia de timing-side-channel descrita na próxima subseção.
 
-Reforço: essa é a **primeira de cinco** portas de bypass de RLS existentes em V1, todas estritamente no núcleo de autenticação. A segunda (`find_session_user`) cobre a hidratação de sessão; a terceira (`consume_onboarding_token`, M0010, corrigida na M0012) consome o token e ativa a conta; a quarta (`create_onboarding_token`, M0012) emite o token; a quinta (`peek_onboarding_token`, M0036, aprovada em revisão arquitetural 2026-06-12) valida o link **sem consumir**, antes do formulário — todas descritas abaixo. Toda outra rota autenticada passa por `withTenant`. As cinco estão documentadas e justificadas aqui; uma **sexta** `SECURITY DEFINER` aparecer no código exige discussão arquitetural explícita **antes** do commit (CLAUDE.md §7) — não pode ser commit casual. Cada porta dessas ignora RLS; quanto menos portas, mais o sistema é auditável.
+Reforço: essa é a **primeira de cinco** portas de bypass de RLS existentes em V1, todas estritamente no núcleo de autenticação. A segunda (`find_session_user`) cobre a hidratação de sessão; a terceira (`consume_onboarding_token`, M0010, corrigida na M0012) consome o token e ativa a conta; a quarta (`create_onboarding_token`, M0012) emite o token; a quinta (`peek_onboarding_token`, M0036, aprovada em revisão arquitetural 2026-06-12) valida o link **sem consumir**, antes do formulário — todas descritas abaixo. Desde a M0044 as três portas de token também servem ao "Esqueci minha senha", com um parâmetro de propósito, sem porta nova (ver "Reset de senha" abaixo). Toda outra rota autenticada passa por `withTenant`. As cinco estão documentadas e justificadas aqui; uma **sexta** `SECURITY DEFINER` aparecer no código exige discussão arquitetural explícita **antes** do commit (CLAUDE.md §7) — não pode ser commit casual. Cada porta dessas ignora RLS; quanto menos portas, mais o sistema é auditável.
 
 **Hidratação de sessão: segunda porta `SECURITY DEFINER`**
 
@@ -373,6 +373,24 @@ Consequências pra esta seção:
 *Boolean-only é o contrato anti-enumeração.* A função retorna um único boolean. Sem motivo, sem dado de usuário, sem metadado de token: quem sonda não distingue "nunca existiu" de "já usado" de "expirado" de "usuário desativado". É mais restrito que o `error_reason` do consume (que ao menos é visível pra aplicação como auditoria). O predicado de elegibilidade espelha exatamente o CASE de validação do consume — token existe, não consumido, não expirado (mesma fronteira `expires_at >= NOW()` do claim), usuário ativo e não-onboardado. Se os guards do consume mudarem, o peek muda na mesma migration.
 
 *UX-only, fail-open.* O peek decide só qual painel renderizar (formulário vs "este link não é mais válido"). O `consume_onboarding_token` no submit permanece a autoridade única — `peek=true` nunca é decisão de segurança (o token pode expirar entre o render e o submit). Se a chamada falhar (hiccup de banco), a página **renderiza o formulário** — degrada pro comportamento pré-M0036 em vez de assustar um usuário com link saudável. A página nunca loga o token bruto (invariante do TODO.md).
+
+**Reset de senha ("Esqueci minha senha"): as mesmas três portas, com propósito (M0044)**
+
+Decisão da diretoria (07/12/2026, opção R1): o reset por e-mail reaproveita a infraestrutura do onboarding em vez de abrir uma sexta porta. `onboarding_tokens` ganhou a coluna `purpose` (`'onboarding'` | `'password_reset'`, CHECK + default `'onboarding'`), e `create_onboarding_token`, `consume_onboarding_token` e `peek_onboarding_token` passaram a receber o propósito.
+
+*Por que não uma porta nova.* O reset precisa exatamente do que as três portas já fazem: emitir um token pré-autenticação guardando só o hash, validar o link sem consumir (scanners de e-mail) e trocar a senha de forma atômica e de uso único. Uma sexta função duplicaria esse código numa segunda cópia a manter em sincronia, e cada `SECURITY DEFINER` é uma porta a mais para auditar. Continuam **cinco**.
+
+*Um token só vale para o próprio propósito.* As três funções filtram por `purpose`. Um link de onboarding apresentado em `/redefinir-senha` (ou o contrário) é tratado como token inexistente: `consume` responde `invalid_token` sem nenhum dado de usuário, e `peek` responde `false`. Um token novo invalida apenas os tokens vivos do **mesmo** propósito.
+
+*Quem pode receber um link de reset.* Só usuário ativo, que já fez onboarding, de empresa ativa e que **não** é `super_admin`. A função recusa com `not_onboarded` (quem nunca criou senha recebe, em vez disso, um link novo de onboarding, de 72h) e com `not_allowed` (`super_admin`, cuja senha só se troca via SQL). A checagem existe na aplicação (`src/lib/auth/reset-recipient.ts`) e de novo no banco, nas três funções.
+
+*O pedido não revela se a conta existe.* A tela responde sempre a mesma coisa. A busca do usuário (`find_user_for_login`, M0007), a emissão do token e o envio do e-mail rodam **depois** da resposta (`after()` do Next), então nem o conteúdo nem o tempo da resposta dependem da conta. Freios: 20 pedidos/min por IP (mensagem "muitas tentativas") e 3 pedidos a cada 15 min por e-mail, independente do IP. Neste último o pedido é descartado em silêncio e o último link enviado continua valendo. Na Upstash a chave do limite por e-mail é o SHA-256 do endereço, nunca o endereço.
+
+*Token e link.* 32 bytes gerados no Node, só o SHA-256 no banco, validade de **1 hora**, uso único. Um pedido novo invalida o link anterior. Abrir o link só valida (`peek`); a senha só muda no envio do formulário (`consume`). Depois do reset, a conta recebe o e-mail "sua senha foi alterada", com data e hora de Brasília. Não há login automático.
+
+*Trilha.* Eventos `auth.password_reset_requested` (e-mail mascarado + resultado: link enviado, link de primeiro acesso, não elegível, limitado, falha) e `auth.password_reset_completed` (id do usuário). Nunca o token, nunca a senha. Exceções são registradas só com nome e código (`summarizeError`), porque a mensagem de erro do driver traz os parâmetros da query, token e hash incluídos.
+
+*Limite honesto.* A sessão é JWT de 1h (Plano B, §3 do CLAUDE.md). Trocar a senha **não derruba sessões já abertas** em outros dispositivos: elas valem até expirar, no máximo 1 hora. Quando a sessão voltar para o banco (`database` strategy), o reset poderá revogar as sessões na hora.
 
 **Timing-side-channel em login**
 

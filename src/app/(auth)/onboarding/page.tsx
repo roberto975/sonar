@@ -1,12 +1,12 @@
-import { sql } from "drizzle-orm";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 
 import { auth } from "@/auth";
-import { dbPublic } from "@/db";
+import { TOKEN_RE, isTokenUsable } from "@/lib/auth/password-token";
 
-import { OnboardingContent } from "./OnboardingContent";
+import { SetPasswordForm } from "../SetPasswordForm";
+import { consumeOnboardingAction } from "./actions";
 
 /**
  * Sonar — /onboarding route (Server Component wrapper). Lives in the
@@ -39,31 +39,10 @@ import { OnboardingContent } from "./OnboardingContent";
  *      remains the single authority.
  *
  * Suspense: kept for structural parallelism with /login.
- * OnboardingContent does not use useSearchParams (token arrives as a
+ * SetPasswordForm does not use useSearchParams (token arrives as a
  * prop), so it is not strictly required, but the cost is nil and the
  * two pre-auth pages stay symmetric.
  */
-const TOKEN_RE = /^[0-9a-f]{64}$/;
-
-/**
- * FAIL OPEN on errors: a DB hiccup must not turn a healthy link into
- * a scary "invalid" panel — worst case we degrade to the pre-M0036
- * behavior (form renders, consume decides at submit).
- */
-async function isTokenUsable(token: string): Promise<boolean> {
-  try {
-    const result = await dbPublic.execute(
-      sql`SELECT peek_onboarding_token(${token}) AS usable`,
-    );
-    const row = result.rows[0] as { usable: boolean } | undefined;
-    return row?.usable !== false;
-  } catch (err) {
-    // Never the raw token in logs (TODO.md invariant).
-    console.error("[onboarding] peek exception:", err);
-    return true;
-  }
-}
-
 export default async function OnboardingPage({
   searchParams,
 }: {
@@ -91,7 +70,7 @@ export default async function OnboardingPage({
     );
   }
 
-  if (!(await isTokenUsable(token))) {
+  if (!(await isTokenUsable(token, "onboarding"))) {
     return (
       <div className="flex flex-col gap-4">
         <h2 className="text-lg font-semibold text-text-primary">
@@ -118,7 +97,14 @@ export default async function OnboardingPage({
 
   return (
     <Suspense fallback={null}>
-      <OnboardingContent token={token} />
+      <SetPasswordForm
+        token={token}
+        action={consumeOnboardingAction}
+        title="Definir senha"
+        intro="Crie uma senha para acessar o Sonar."
+        submitLabel="Definir senha e continuar"
+        pendingLabel="Definindo senha…"
+      />
     </Suspense>
   );
 }

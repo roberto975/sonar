@@ -24,3 +24,8 @@ export {
   buildFeedbackOwnerNotice,
   type FeedbackOwnerNoticeParams,
 } from "./templates/feedback-owner-notice";
+export {
+  buildPasswordChangedNotice,
+  buildPasswordResetLink,
+  type PasswordResetLinkParams,
+} from "./templates/password-reset";

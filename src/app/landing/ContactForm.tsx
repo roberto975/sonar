@@ -6,7 +6,7 @@ import { submitLandingIntent, type LandingIntentState } from "./actions";
 
 /**
  * Landing contact form ("Quero na minha empresa"). Mirrors the
- * OnboardingContent form pattern: useActionState arity-3 for
+ * SetPasswordForm pattern: useActionState arity-3 for
  * isPending, the same input classes/tokens, field errors under each
  * input. On success the whole card swaps to a confirmation panel —
  * the visitor's job here is done.

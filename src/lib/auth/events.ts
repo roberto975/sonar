@@ -32,6 +32,15 @@
 import type { UserRole } from "@/lib/auth/context";
 import { dispatchAuditLine } from "@/lib/logger";
 
+/** What a "Esqueci minha senha" request ended in (audit only; the
+ *  browser always gets the same answer). */
+export type PasswordResetOutcome =
+  | "reset_link"
+  | "first_access_link"
+  | "not_eligible"
+  | "throttled"
+  | "failed";
+
 export type LoginFailureReason =
   | "invalid_credentials"
   | "user_inactive"
@@ -50,6 +59,12 @@ type AuthEvent =
       reason: LoginFailureReason;
     }
   | { type: "logout"; userId: string }
+  | {
+      type: "password_reset_requested";
+      emailRedacted: string;
+      outcome: PasswordResetOutcome;
+    }
+  | { type: "password_reset_completed"; userId: string }
   | { type: "session_expired"; userId: string }
   | {
       type: "session_revoked";
@@ -130,6 +145,21 @@ function event<T extends AuthEventType>(
     }
     case "logout": {
       const p = payload as unknown as PayloadFor<"logout">;
+      emit({ event: type, userId: p.userId });
+      return;
+    }
+    case "password_reset_requested": {
+      const p = payload as unknown as PayloadFor<"password_reset_requested">;
+      emit({
+        level: p.outcome === "failed" ? "warn" : "info",
+        event: type,
+        emailRedacted: p.emailRedacted,
+        outcome: p.outcome,
+      });
+      return;
+    }
+    case "password_reset_completed": {
+      const p = payload as unknown as PayloadFor<"password_reset_completed">;
       emit({ event: type, userId: p.userId });
       return;
     }

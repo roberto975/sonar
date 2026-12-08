@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   formatDateBRT,
+  formatDateTimeBRT,
   formatLongDateBRT,
   parseEndDateBRT,
   parseStartDateBRT,
@@ -41,6 +42,13 @@ describe("parseStartDateBRT / parseEndDateBRT", () => {
     expect(parseStartDateBRT("2026-06-30").getTime()).toBeLessThan(
       parseEndDateBRT("2026-06-30").getTime(),
     );
+  });
+});
+
+describe("formatDateTimeBRT", () => {
+  it("renders the Brasília minute, also across UTC midnight", () => {
+    expect(formatDateTimeBRT(new Date("2026-12-08T17:05:00Z"))).toBe("08/12/2026 às 14:05");
+    expect(formatDateTimeBRT(new Date("2026-12-09T01:30:00Z"))).toBe("08/12/2026 às 22:30");
   });
 });
 

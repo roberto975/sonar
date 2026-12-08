@@ -53,35 +53,7 @@ import {
   type LoginFailureReason,
 } from "@/lib/auth/events";
 import { verify } from "@/lib/auth/hash";
-
-/**
- * Shape returned by the `find_user_for_login(text)` SQL function
- * (M0007). On LEFT JOIN miss (email not in users), the function
- * leaves id / role / company_id NULL but COALESCEs password_hash to
- * the constant fake hash and user_is_active to false, so the
- * non-null columns stay non-null.
- */
-type FindUserForLoginRow = {
-  id: string | null;
-  name: string | null;
-  password_hash: string;
-  role: UserRole | null;
-  company_id: string | null;
-  user_is_active: boolean;
-  company_is_active: boolean;
-};
-
-async function findUserForLogin(
-  email: string,
-): Promise<FindUserForLoginRow> {
-  const result = await dbPublic.execute(
-    sql`SELECT id, name, password_hash, role, company_id, user_is_active, company_is_active FROM find_user_for_login(${email})`,
-  );
-  // M0007 contract: the function always returns exactly one row. The
-  // cast is at the system boundary (raw Postgres function result);
-  // the column types match the function signature in the SQL.
-  return result.rows[0] as unknown as FindUserForLoginRow;
-}
+import { findUserForLogin } from "@/lib/auth/find-user-for-login";
 
 /**
  * Shape returned by the `find_session_user(text)` SQL function (M0009).

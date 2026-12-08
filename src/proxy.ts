@@ -168,6 +168,10 @@ export default auth((req) => {
  *     identical to what RootPage always did — so the only behavior
  *     change is that ANONYMOUS visitors now get the landing instead
  *     of a /login redirect.
+ *   - `esqueci-senha`, `redefinir-senha` — the "Esqueci minha senha"
+ *     request and the page its e-mailed link opens (PR 17). Pre-auth by
+ *     nature, like `login` and `onboarding`; each page bounces a
+ *     logged-in user itself.
  *   - `docs` — the transparency explainers (/docs/anonimato,
  *     /docs/comments-risk, /docs/uso-administrativo). They are static
  *     trust/SEO pages with no session dependency, summarizing public
@@ -177,6 +181,6 @@ export default auth((req) => {
  */
 export const config = {
   matcher: [
-    "/((?!api|_next/static|_next/image|_next/data|favicon\\.ico|icon\\.svg|icon\\.png|icon\\.jpg|icon\\.jpeg|apple-icon\\.png|apple-icon\\.jpg|apple-icon\\.jpeg|opengraph-image\\.png|opengraph-image\\.jpg|opengraph-image\\.jpeg|twitter-image\\.png|twitter-image\\.jpg|twitter-image\\.jpeg|sitemap\\.xml|robots\\.txt|manifest\\.json|manifest\\.webmanifest|login|onboarding|docs).+)",
+    "/((?!api|_next/static|_next/image|_next/data|favicon\\.ico|icon\\.svg|icon\\.png|icon\\.jpg|icon\\.jpeg|apple-icon\\.png|apple-icon\\.jpg|apple-icon\\.jpeg|opengraph-image\\.png|opengraph-image\\.jpg|opengraph-image\\.jpeg|twitter-image\\.png|twitter-image\\.jpg|twitter-image\\.jpeg|sitemap\\.xml|robots\\.txt|manifest\\.json|manifest\\.webmanifest|login|onboarding|esqueci-senha|redefinir-senha|docs).+)",
   ],
 };

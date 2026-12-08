@@ -25,7 +25,6 @@ O próximo ciclo da Jobin é um **teste das funcionalidades novas**. A ordem da 
 
 | # | PR | Migration | Necessário até |
 |---|---|---|---|
-| 17 | Reset de senha por e-mail | M0044 | quarta (ideal) |
 | 18 | Item 8a — relatório orientado a desenvolvimento | — | data de liberação |
 
 Os números das migrations seguem a ordem acima e mudam se a ordem mudar. Toda migration é **aditiva** (colunas e tabelas novas, nenhum drop ou rename), então é aplicada **antes** do merge do PR dela — o código antigo continua funcionando com o banco novo.
@@ -33,24 +32,6 @@ Os números das migrations seguem a ordem acima e mudam se a ordem mudar. Toda m
 ---
 
 ## 3. Escopo de cada PR
-
-### PR 17 — Reset de senha (R1, decidido em 07/12)
-- **Fluxo:**
-  - "Esqueci minha senha" no login. A resposta é sempre a mesma, exista a conta ou não.
-  - O e-mail é enviado depois da resposta ao navegador, para o tempo não revelar se a conta existe.
-- **Token:**
-  - 32 bytes, só o hash no banco;
-  - uso único, validade de 1h;
-  - um pedido novo invalida o anterior.
-  - Abrir o link só valida; consumir, só ao enviar a nova senha (scanners de e-mail não queimam o link).
-- **Proteções e avisos:**
-  - limite de tentativas por IP e por e-mail;
-  - e-mail de aviso "sua senha foi alterada";
-  - sem login automático depois do reset.
-- **Infraestrutura:** reaproveita a do onboarding. `onboarding_tokens` ganha `purpose` (onboarding / password_reset) e as 3 funções existentes passam a receber o propósito. **Nenhuma `SECURITY DEFINER` nova** (continuam 5); a justificativa vai para o `ANONYMITY.md` §3.8.1.
-- Quem ainda não fez onboarding recebe um link de onboarding novo.
-- O `super_admin` fica fora do reset pelo portal (só via SQL).
-- **Limite honesto:** sessões já abertas não caem na hora (JWT de 1h).
 
 ### PR 18 — Item 8a: relatório orientado a desenvolvimento
 - **Nova ordem:**
@@ -103,6 +84,12 @@ Preenchidos à medida que cada PR entra; viram o roteiro da rodada de teste com 
 - **Cron:** o ciclo de teste fecha sozinho na primeira execução do cron (03:00 UTC) depois do fim da janela, com `cron.daily_run` e `cyclesClosed: 1` no Better Stack.
 - **Ciclo com prazo vencido e ainda aberto:** na lista de ciclos e na home do admin ele aparece como "Aguardando encerramento". Nos detalhes, um aviso diz quando o prazo terminou e traz o botão "Encerrar ciclo" em destaque; encerrar por ali libera os relatórios na hora. As datas da página de detalhes seguem o horário de Brasília (o prazo "até 09/12" não aparece mais como 10/12).
 - **Admin que avaliou alguém (M0037):** na página do ciclo encerrado, a pessoa que ele avaliou aparece com "Você avaliou" no lugar de "Baixar PDF", e o link direto do PDF responde com a mesma explicação. Na planilha, a linha dela vem completa se houve 3 ou mais avaliadores; com exatamente 2, as notas vêm em branco com "Nota oculta: você avaliou esta pessoa". Os demais PDFs e notas continuam disponíveis, e o admin continua lendo o próprio relatório.
+- **Reset de senha (PR 17, M0044):**
+  - o login mostra "Esqueci minha senha"; a tela responde o mesmo para e-mail cadastrado e não cadastrado;
+  - o link chega em minutos, vale 1 hora e só uma vez; abrir o link não o consome; um pedido novo invalida o anterior;
+  - a senha nova funciona no login e a antiga não; chega o e-mail "sua senha foi alterada";
+  - quem ainda não criou senha recebe um link de onboarding; o `super_admin` não recebe nada;
+  - link de reset aberto em `/onboarding` (ou o contrário) aparece como inválido.
 - **Comunicação pré-ciclo (item 8b):**
   - na Tela 1, o campo se chama "Propósito do ciclo" e a Tela 6 mostra "Propósito";
   - o convite traz o propósito, o período avaliado, o prazo, quantas avaliações a pessoa tem (com a autoavaliação e as de responsável pelo feedback ditas à parte) e as dicas de comentário, sem citar quem será avaliado;

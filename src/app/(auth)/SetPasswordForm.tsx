@@ -6,11 +6,13 @@ import {
   MAX_PASSWORD_BYTES,
   MIN_PASSWORD_LENGTH,
 } from "@/lib/auth/password-policy";
-
-import { type ActionState, consumeOnboardingAction } from "./actions";
+import type { SetPasswordState } from "@/lib/auth/password-token";
 
 /**
- * /onboarding form (right-panel content). The split-screen shell
+ * Set-password form (right-panel content), shared by /onboarding (first
+ * password) and /redefinir-senha ("Esqueci minha senha"). Each page passes
+ * its own server action and copy; the token's purpose keeps the two flows
+ * apart (M0044). The split-screen shell
  * (canvas + wordmark + surface-card panel) is inherited from
  * `(auth)/layout.tsx` — exactly like LoginContent. Styling mirrors
  * LoginContent verbatim (token-driven; typography via `text-*`
@@ -20,12 +22,12 @@ import { type ActionState, consumeOnboardingAction } from "./actions";
  * the same zod schema, source of truth).
  */
 
-const INITIAL: ActionState = {};
+const INITIAL: SetPasswordState = {};
 
-const INPUT_CLASS =
+export const INPUT_CLASS =
   "w-full rounded-md border border-border-strong bg-surface-card text-base text-text-primary focus:border-sonar-500 focus:outline-none focus:shadow-[0_0_0_3px_color-mix(in_oklab,var(--sonar-500)_18%,transparent)]";
 
-const INPUT_STYLE: React.CSSProperties = {
+export const INPUT_STYLE: React.CSSProperties = {
   paddingTop: "var(--input-py)",
   paddingBottom: "var(--input-py)",
   paddingLeft: "var(--input-px)",
@@ -34,11 +36,27 @@ const INPUT_STYLE: React.CSSProperties = {
     "border-color var(--duration-fast) var(--ease-out-water), box-shadow var(--duration-fast) var(--ease-out-water)",
 };
 
-export function OnboardingContent({ token }: { token: string }) {
-  const [state, formAction, isPending] = useActionState(
-    consumeOnboardingAction,
-    INITIAL,
-  );
+interface SetPasswordFormProps {
+  token: string;
+  action: (
+    previous: SetPasswordState,
+    formData: FormData,
+  ) => Promise<SetPasswordState>;
+  title: string;
+  intro: string;
+  submitLabel: string;
+  pendingLabel: string;
+}
+
+export function SetPasswordForm({
+  token,
+  action,
+  title,
+  intro,
+  submitLabel,
+  pendingLabel,
+}: SetPasswordFormProps) {
+  const [state, formAction, isPending] = useActionState(action, INITIAL);
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
 
@@ -68,12 +86,9 @@ export function OnboardingContent({ token }: { token: string }) {
       )}
 
       <div>
-        <h2 className="text-lg font-semibold text-text-primary">
-          Definir senha
-        </h2>
+        <h2 className="text-lg font-semibold text-text-primary">{title}</h2>
         <p className="mt-1 text-sm text-text-secondary">
-          Crie uma senha para acessar o Sonar. Use pelo menos{" "}
-          {MIN_PASSWORD_LENGTH} caracteres.
+          {intro} Use pelo menos {MIN_PASSWORD_LENGTH} caracteres.
         </p>
       </div>
 
@@ -165,7 +180,7 @@ export function OnboardingContent({ token }: { token: string }) {
               "background-color var(--duration-fast) var(--ease-out-water)",
           }}
         >
-          {isPending ? "Definindo senha…" : "Definir senha e continuar"}
+          {isPending ? pendingLabel : submitLabel}
         </button>
       </form>
     </div>

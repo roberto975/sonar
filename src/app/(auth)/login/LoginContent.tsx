@@ -47,6 +47,7 @@
  * `style={{ fontSize: ... }}`.
  */
 
+import Link from "next/link";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 
@@ -111,8 +112,9 @@ export function LoginContent() {
 
   const urlError = searchParams.get("error");
   const from = searchParams.get("from") ?? "";
-  // Set by consumeOnboardingAction after a successful password
-  // setup (no auto-login by design — the member re-types here).
+  // Set after a password is defined through an e-mailed link
+  // (onboarding or "Esqueci minha senha"); no auto-login by design —
+  // the user re-types it here.
   const passwordJustSet = searchParams.get("flash") === "password_set";
 
   useEffect(() => {
@@ -229,12 +231,20 @@ export function LoginContent() {
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <label
-            htmlFor="password"
-            className="text-sm font-medium text-text-primary"
-          >
-            Senha
-          </label>
+          <div className="flex items-baseline justify-between gap-3">
+            <label
+              htmlFor="password"
+              className="text-sm font-medium text-text-primary"
+            >
+              Senha
+            </label>
+            <Link
+              href="/esqueci-senha"
+              className="text-xs font-medium text-sonar-700 underline underline-offset-2"
+            >
+              Esqueci minha senha
+            </Link>
+          </div>
           <input
             id="password"
             type="password"

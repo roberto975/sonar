@@ -7,8 +7,8 @@ import {
 
 /**
  * Server-side validation for the change-password form. Mirrors the
- * onboarding SetPasswordSchema policy (single source:
- * password-policy.ts — NIST length-over-composition, byte-measured
+ * SetPasswordSchema policy (src/lib/auth/set-password-schema.ts;
+ * single source: password-policy.ts — NIST length-over-composition, byte-measured
  * max because bcrypt truncates at 72 bytes), plus the current
  * password (verified against the stored hash in the action) and a
  * different-from-current rule.
