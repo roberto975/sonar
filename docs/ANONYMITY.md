@@ -467,6 +467,8 @@ A combinação 1+2+3+4 não torna o ataque impossível — torna o ataque **dete
 
 (O vínculo pergunta→seção não precisa de junction própria: `cycle_snapshot_questions` carrega `snapshot_section_id` diretamente, espelhando `questions.section_id` do pool.)
 
+A interpretação da pergunta (`questions.description`, M0039) entra no snapshot junto com o texto: editar a interpretação no pool não muda o que um ciclo ativo ou encerrado mostra.
+
 Quando um ciclo vira `active`, o sistema **copia** as rows relevantes do pool pras tabelas de snapshot, e popula `cycle_assignments.template_id` apontando pro snapshot do template do avaliado (não pro pool). `responses.question_snapshot_id` aponta pra `cycle_snapshot_questions.id` (não `questions.id`) — assim, mesmo se admin renomear a question no pool, a resposta histórica mantém o texto original.
 
 **Escala de resposta — mesma disciplina, congelada na própria row do ciclo.** A escala Likert (os 5 rótulos) do ciclo é escolhida no draft (`cycles.scale_id`, FK pro pool editável `scales`, M0025) e **congelada na ativação** nas colunas `cycles.scale_name` + `cycles.scale_labels` por um trigger BEFORE UPDATE (`freeze_cycle_scale_on_activate`, M0026). Por ser um único valor por ciclo (não N rows como perguntas/seções), mora na própria row de `cycles` em vez de uma tabela `cycle_snapshot_*` dedicada — mas o motivo é o mesmo: editar ou arquivar uma escala no pool **não pode** mudar os rótulos de um relatório histórico. O CHECK `cycles_scale_frozen_when_active` torna o congelamento estrutural (todo ciclo não-`draft` carrega 5 rótulos válidos), e o trigger exige `scales.company_id = cycles.company_id` — guard cross-tenant: nem o cron super_admin congela escala de outra empresa.

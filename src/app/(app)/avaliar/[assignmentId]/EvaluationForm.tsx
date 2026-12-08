@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useReducer, useState, useTransition } from "react";
 
+import { QuestionInterpretation } from "@/components/QuestionInterpretation";
 import { Likert } from "@/components/ui/Likert";
 import { formatDateBRT } from "@/lib/dates";
 import { postEvaluation } from "@/lib/evaluations/post-evaluation";
@@ -269,9 +270,12 @@ export default function EvaluationForm({
             (answer?.comment ?? "").trim() === "";
           return (
             <div key={question.id} className="flex flex-col gap-3">
-              <p className="text-base font-medium text-text-primary">
-                {question.text}
-              </p>
+              <div className="flex flex-col gap-1.5">
+                <p className="text-base font-medium text-text-primary">
+                  {question.text}
+                </p>
+                <QuestionInterpretation text={question.description} />
+              </div>
               <Likert
                 value={answer?.score ?? null}
                 labels={assignment.scaleLabels ?? undefined}

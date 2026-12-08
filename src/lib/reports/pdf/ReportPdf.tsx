@@ -832,6 +832,13 @@ function QuestionBlock({ question }: { question: QuestionReport }) {
           }}
         >
           {question.text}
+          {question.description ? (
+            // "Como interpretar" (M0039): no collapsing on paper, so it
+            // follows the question in smaller, lighter type.
+            <Text style={{ fontSize: 8.5, color: C.text3 }}>
+              {"\n"}Como interpretar: {question.description}
+            </Text>
+          ) : null}
         </Text>
         <Text style={{ fontSize: 8.5, color: C.text2 }}>
           Avaliadores{" "}

@@ -18,6 +18,8 @@ export interface QuestionRow {
   id: string;
   sectionId: string;
   text: string;
+  /** "Como interpretar esta pergunta" (M0039); null when none. */
+  description: string | null;
   supportsComment: boolean;
   displayOrder: number;
   isActive: boolean;
@@ -75,6 +77,7 @@ export async function listQuestionsGroupedBySection(
             id: questions.id,
             sectionId: questions.sectionId,
             text: questions.text,
+            description: questions.description,
             supportsComment: questions.supportsComment,
             displayOrder: questions.displayOrder,
             isActive: questions.isActive,

@@ -175,6 +175,7 @@ export function QuestionsList({
           <EditQuestionForm
             id={modal.question.id}
             defaultText={modal.question.text}
+            defaultDescription={modal.question.description}
             defaultSupportsComment={modal.question.supportsComment}
             currentSection={modal.currentSection}
             activeSections={activeSections}

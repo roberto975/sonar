@@ -20,6 +20,7 @@
  * here.
  */
 
+import { QuestionInterpretation } from "@/components/QuestionInterpretation";
 import {
   type QuestionComment,
   type QuestionReport,
@@ -234,6 +235,7 @@ export function SectionGauges({
                       self={q.self}
                       seriesLabel={evaluatorsLabel}
                     />
+                    <QuestionInterpretation text={q.description} />
                     {q.selfComment !== null && (
                       <SelfComment text={q.selfComment} />
                     )}

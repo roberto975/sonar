@@ -21,9 +21,15 @@ import {
 const SECTION_A: ReportSection = { id: "sa", name: "Comportamental", position: 1 };
 const SECTION_B: ReportSection = { id: "sb", name: "Técnica", position: 2 };
 
-const Q1: ReportQuestion = { id: "q1", sectionId: "sa", text: "Q1", position: 1 };
-const Q2: ReportQuestion = { id: "q2", sectionId: "sa", text: "Q2", position: 2 };
-const Q3: ReportQuestion = { id: "q3", sectionId: "sb", text: "Q3", position: 1 };
+const Q1: ReportQuestion = {
+  id: "q1",
+  sectionId: "sa",
+  text: "Q1",
+  description: "Considere o último semestre.",
+  position: 1,
+};
+const Q2: ReportQuestion = { id: "q2", sectionId: "sa", text: "Q2", description: null, position: 2 };
+const Q3: ReportQuestion = { id: "q3", sectionId: "sb", text: "Q3", description: null, position: 1 };
 
 const PEER: BucketMeta = { slug: "peer", label: "Pares", position: 20 };
 const LEADER: BucketMeta = { slug: "leader", label: "Líderes", position: 30 };
@@ -148,6 +154,14 @@ describe("aggregateReport — radar, comments, reliability", () => {
     expect(q1.comments).toEqual([
       { bucketSlug: "peer", bucketLabel: "Pares", text: "good" },
     ]);
+  });
+
+  it("carries each question's interpretation text through", () => {
+    const { questions } = aggregateReport(baseInput());
+    expect(questions.find((q) => q.questionId === "q1")!.description).toBe(
+      "Considere o último semestre.",
+    );
+    expect(questions.find((q) => q.questionId === "q2")!.description).toBeNull();
   });
 
   it("shows the self comment apart from the anonymous ones", () => {

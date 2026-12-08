@@ -1505,6 +1505,120 @@ try {
     }
   }
 
+  // 3m. M0039 structural + behavioral — questions.description ("como
+  //     interpretar esta pergunta"), length CHECK, and create_cycle_snapshot
+  //     copying it into cycle_snapshot_questions at activation.
+  {
+    const client = await pool.connect();
+    try {
+      const cols = await client.query(
+        `SELECT table_name, is_nullable
+           FROM information_schema.columns
+          WHERE table_schema='public' AND column_name='description'
+            AND table_name IN ('questions', 'cycle_snapshot_questions')`,
+      );
+      if (
+        cols.rows.length !== 2 ||
+        cols.rows.some((row) => row.is_nullable !== "YES")
+      ) {
+        throw new Error(
+          `M0039: description columns wrong: ${JSON.stringify(cols.rows)}`,
+        );
+      }
+      const check = await client.query(
+        `SELECT 1 FROM pg_constraint WHERE conname='questions_description_length'`,
+      );
+      if (check.rows.length !== 1) {
+        throw new Error("M0039: CHECK questions_description_length missing");
+      }
+
+      await client.query("BEGIN");
+      try {
+        await client.query(
+          "SELECT set_config('app.current_user_role', 'super_admin', true)",
+        );
+        const co = await client.query(
+          `SELECT c.id AS company_id, s.id AS scale_id
+             FROM companies c
+             JOIN scales s ON s.company_id=c.id AND s.is_system=true
+            LIMIT 1`,
+        );
+        if (co.rows.length === 1) {
+          const { company_id, scale_id } = co.rows[0];
+          const section = await client.query(
+            `INSERT INTO sections (company_id, name)
+             VALUES ($1, 'M0039 section') RETURNING id`,
+            [company_id],
+          );
+          const sectionId = section.rows[0].id;
+
+          // The CHECK: over 1000 chars and whitespace-only are rejected.
+          for (const [label, value] of [
+            ["1001 chars", "x".repeat(1001)],
+            ["whitespace-only", "   "],
+          ]) {
+            await client.query("SAVEPOINT m39_check");
+            let rejected = false;
+            try {
+              await client.query(
+                `INSERT INTO questions (section_id, text, description)
+                 VALUES ($1, 'M0039 bad', $2)`,
+                [sectionId, value],
+              );
+            } catch {
+              rejected = true;
+              await client.query("ROLLBACK TO SAVEPOINT m39_check");
+            }
+            if (!rejected) {
+              throw new Error(`M0039: a ${label} description was NOT rejected`);
+            }
+          }
+
+          const question = await client.query(
+            `INSERT INTO questions (section_id, text, description)
+             VALUES ($1, 'M0039 question', 'Considere o último semestre.')
+             RETURNING id`,
+            [sectionId],
+          );
+          const cycle = await client.query(
+            `INSERT INTO cycles (company_id, name, status,
+                evaluation_period_start, evaluation_period_end,
+                response_window_start, response_window_end, scale_id)
+             VALUES ($1, 'M0039 snapshot test', 'draft',
+                now() - interval '20 days', now() - interval '10 days',
+                now() - interval '5 days',  now() + interval '5 days', $2)
+             RETURNING id`,
+            [company_id, scale_id],
+          );
+          await client.query(`UPDATE cycles SET status='active' WHERE id=$1`, [
+            cycle.rows[0].id,
+          ]);
+          const snapshot = await client.query(
+            `SELECT description FROM cycle_snapshot_questions
+              WHERE cycle_id=$1 AND original_question_id=$2`,
+            [cycle.rows[0].id, question.rows[0].id],
+          );
+          if (snapshot.rows[0]?.description !== "Considere o último semestre.") {
+            throw new Error(
+              `M0039: activation did not copy the description: ${JSON.stringify(snapshot.rows)}`,
+            );
+          }
+          console.log(
+            "M0039 OK: questions.description + cycle_snapshot_questions.description (nullable); CHECK rejects >1000 chars and whitespace-only; activation copies the description into the snapshot",
+          );
+        } else {
+          console.log(
+            "M0039 structural OK: columns + CHECK present (behavioral skipped — no company/scale fixture)",
+          );
+        }
+      } finally {
+        await client.query("ROLLBACK");
+      }
+    } finally {
+      client.release();
+    }
+  }
+
   // 4. RLS isolation — seed + walkthrough across roles, ROLLBACK at end.
   //
   // The raw `client.query(...)` calls here are equivalent to what

@@ -202,6 +202,7 @@ export async function getEvaluateeReport(
             id: cycleSnapshotQuestions.id,
             snapshotSectionId: cycleSnapshotQuestions.snapshotSectionId,
             text: cycleSnapshotQuestions.text,
+            description: cycleSnapshotQuestions.description,
             displayOrder: cycleSnapshotQuestions.displayOrder,
           })
           .from(cycleSnapshotQuestions)
@@ -232,6 +233,7 @@ export async function getEvaluateeReport(
         id: q.id,
         sectionId: q.snapshotSectionId,
         text: q.text,
+        description: q.description,
         position: q.displayOrder,
       })),
       responses: responseRows,

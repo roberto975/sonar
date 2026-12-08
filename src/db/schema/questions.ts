@@ -46,6 +46,11 @@
  *   - `questions_text_max_length`: caps text at 400 chars (D4). Pairs
  *     with the existing not_empty check — together they enforce
  *     1-400, non-whitespace.
+ *   - `description` (M0039, board item 2): optional "como interpretar
+ *     esta pergunta" text, up to 1000 chars. NULL = none; the CHECK
+ *     `questions_description_length` rejects empty/whitespace-only and
+ *     over-long text. Copied into cycle_snapshot_questions at activation,
+ *     so editing it never changes a cycle already running.
  *
  * Soft-delete via `is_active` (CLAUDE.md §7 precedent). Once a
  * question has been used in any response, hard-delete would either
@@ -79,6 +84,8 @@ export const questions = pgTable(
       .notNull()
       .references(() => sections.id, { onDelete: "restrict" }),
     text: text("text").notNull(),
+    // How to interpret the question (M0039). See header.
+    description: text("description"),
     supportsComment: boolean("supports_comment").notNull().default(true),
     displayOrder: integer("display_order").notNull().default(100),
     isActive: boolean("is_active").notNull().default(true),
@@ -97,6 +104,10 @@ export const questions = pgTable(
     check(
       "questions_text_max_length",
       sql`length(${table.text}) BETWEEN 1 AND 400`,
+    ),
+    check(
+      "questions_description_length",
+      sql`${table.description} IS NULL OR (length(trim(${table.description})) > 0 AND length(${table.description}) <= 1000)`,
     ),
     index("questions_section_id_display_order_idx").on(
       table.sectionId,

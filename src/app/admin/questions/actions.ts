@@ -40,8 +40,16 @@ async function requireManager(): Promise<CompanyContext> {
 }
 
 function mapDbError(err: unknown): string {
-  const e = (err ?? {}) as { code?: string; cause?: { code?: string } };
+  const e = (err ?? {}) as {
+    code?: string;
+    constraint?: string;
+    cause?: { code?: string; constraint?: string };
+  };
   const code = e.code ?? e.cause?.code;
+  const constraint = e.constraint ?? e.cause?.constraint;
+  if (code === "23514" && constraint === "questions_description_length") {
+    return "A interpretação deve ter até 1000 caracteres.";
+  }
   if (code === "23514") {
     return "O texto deve ter entre 1 e 400 caracteres.";
   }
@@ -67,6 +75,7 @@ export async function createQuestion(
 
   const parsed = CreateQuestionSchema.safeParse({
     text: formData.get("text"),
+    description: formData.get("description"),
     sectionId: formData.get("sectionId"),
     supportsComment: formData.get("supportsComment"),
   });
@@ -85,6 +94,7 @@ export async function createQuestion(
       tx.insert(questions).values({
         sectionId: parsed.data.sectionId,
         text: parsed.data.text,
+        description: parsed.data.description,
         supportsComment: parsed.data.supportsComment,
         displayOrder,
         isActive: true,
@@ -99,7 +109,7 @@ export async function createQuestion(
 }
 
 /**
- * Update text + supports_comment + section. Moving to a different
+ * Update text + description + supports_comment + section. Moving to a different
  * section (D11) re-homes the question at the end of the new section
  * (display_order = max+100 there); staying put keeps its order.
  */
@@ -111,6 +121,7 @@ export async function updateQuestion(
   const parsed = UpdateQuestionSchema.safeParse({
     id: formData.get("id"),
     text: formData.get("text"),
+    description: formData.get("description"),
     sectionId: formData.get("sectionId"),
     supportsComment: formData.get("supportsComment"),
   });
@@ -136,12 +147,14 @@ export async function updateQuestion(
   const movedSection = existing[0].sectionId !== parsed.data.sectionId;
   const patch: {
     text: string;
+    description: string | null;
     supportsComment: boolean;
     sectionId: string;
     updatedAt: Date;
     displayOrder?: number;
   } = {
     text: parsed.data.text,
+    description: parsed.data.description,
     supportsComment: parsed.data.supportsComment,
     sectionId: parsed.data.sectionId,
     updatedAt: new Date(),
