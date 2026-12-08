@@ -18,6 +18,13 @@
  *     irreversible against the 32+ char URL-safe entropy of the
  *     original token (~190 bits).
  *
+ * `purpose` (M0044): the same machinery serves two flows — 'onboarding'
+ * (the first password, 72h link) and 'password_reset' ("Esqueci minha
+ * senha", 1h link). A token only works for its own purpose: every function
+ * takes the purpose and checks it, so an onboarding link cannot reset a
+ * password and vice versa. A new token invalidates the user's earlier
+ * unconsumed tokens of the same purpose.
+ *
  * Subordinate to users: `ON DELETE CASCADE` on `user_id`. Tokens have
  * no value independent of the user they were issued to — when a user
  * is hard-deleted (rare; V1 uses soft delete via `users.is_active`),
@@ -56,6 +63,8 @@ export const onboardingTokens = pgTable(
     // marker: NULL = consumable; set atomically by
     // consume_onboarding_token. See docs/ANONYMITY.md §3.8.1.
     consumedAt: timestamp("consumed_at", { withTimezone: true }),
+    // 'onboarding' | 'password_reset' (M0044). See header.
+    purpose: text("purpose").notNull().default("onboarding"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -64,6 +73,10 @@ export const onboardingTokens = pgTable(
     check(
       "onboarding_tokens_expires_after_created",
       sql`${table.expiresAt} > ${table.createdAt}`,
+    ),
+    check(
+      "onboarding_tokens_purpose_valid",
+      sql`${table.purpose} IN ('onboarding', 'password_reset')`,
     ),
   ],
 );

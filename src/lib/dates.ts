@@ -56,6 +56,15 @@ export function formatDateBRT(d: Date): string {
   return `${dd}/${mm}/${yyyy}`;
 }
 
+/** "08/12/2026 às 14:05" in BRT (same fixed-offset math as formatDateBRT).
+ *  Used where the minute matters, e.g. the "senha alterada" notice. */
+export function formatDateTimeBRT(d: Date): string {
+  const brt = new Date(d.getTime() - BRT_OFFSET_MS);
+  const hh = String(brt.getUTCHours()).padStart(2, "0");
+  const min = String(brt.getUTCMinutes()).padStart(2, "0");
+  return `${formatDateBRT(d)} às ${hh}:${min}`;
+}
+
 /** "30 de junho de 2026" in BRT. Shift then format in UTC so only the month
  *  NAME comes from the locale (basic pt-BR ICU data), never the timezone. */
 export function formatLongDateBRT(d: Date): string {

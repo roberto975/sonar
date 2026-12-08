@@ -3179,6 +3179,181 @@ try {
         [ONB4],
       );
 
+      // ── M0044 — password reset on the token machinery (R1–R9) ──
+      //
+      // Same transaction and super_admin fixture context as M0012/M0036.
+      // The three functions take a purpose; a token works only for its
+      // own purpose, reset is only for onboarded non-super_admin users,
+      // and a new token invalidates only the same purpose's live tokens.
+      const RST1 = "eeee0101-eeee-4101-8eee-000000000101"; // onboarded member
+      const RST2 = "eeee0102-eeee-4102-8eee-000000000102"; // super_admin
+      const RST3 = "eeee0103-eeee-4103-8eee-000000000103"; // pending member
+      await client.query(
+        `INSERT INTO users (id, company_id, email, password_hash, name, role, is_active, onboarding_completed) VALUES
+          ($1, $4,   'rst1@m0044.test', 'OLD1', 'RST1', 'member',      true, true),
+          ($2, NULL, 'rst2@m0044.test', 'OLD2', 'RST2', 'super_admin', true, true),
+          ($3, $4,   'rst3@m0044.test', 'OLD3', 'RST3', 'member',      true, false)`,
+        [RST1, RST2, RST3, COMPANY_A],
+      );
+      const createFor = async (userId, raw, ttl, purpose) =>
+        (
+          await client.query(
+            "SELECT * FROM create_onboarding_token($1, $2, $3, $4)",
+            [userId, raw, ttl, purpose],
+          )
+        ).rows[0];
+      const consumeFor = async (raw, passwordHash, purpose) =>
+        (
+          await client.query(
+            "SELECT * FROM consume_onboarding_token($1, $2, $3)",
+            [raw, passwordHash, purpose],
+          )
+        ).rows[0];
+      const peekFor = async (raw, purpose) =>
+        (
+          await client.query(
+            "SELECT peek_onboarding_token($1, $2) AS ok",
+            [raw, purpose],
+          )
+        ).rows[0].ok;
+
+      // R1 — reset token for an onboarded member: 1h, purpose stored.
+      const rawR1 = randomBytes(32).toString("hex");
+      const r1 = await createFor(RST1, rawR1, 1, "password_reset");
+      if (r1.success !== true) {
+        throw new Error(`M0044 R1: create reset success=${r1.success} (${r1.error_reason}), expected true`);
+      }
+      const r1row = await client.query(
+        `SELECT purpose,
+                abs(extract(epoch FROM (expires_at - (now() + interval '1 hour')))) < 60 AS one_hour
+           FROM onboarding_tokens WHERE token_hash = $1`,
+        [await sha256Hex(rawR1)],
+      );
+      if (r1row.rows[0]?.purpose !== "password_reset" || r1row.rows[0]?.one_hour !== true) {
+        throw new Error(`M0044 R1: token row purpose=${r1row.rows[0]?.purpose} one_hour=${r1row.rows[0]?.one_hour}`);
+      }
+
+      // R2 — peek is per purpose.
+      if ((await peekFor(rawR1, "password_reset")) !== true) {
+        throw new Error("M0044 R2: peek(reset token, password_reset) returned false, expected true");
+      }
+      if ((await peekFor(rawR1, "onboarding")) !== false) {
+        throw new Error("M0044 R2: peek(reset token, onboarding) returned true, expected false");
+      }
+
+      // R3 — a reset token consumed as onboarding is an unknown token:
+      // invalid_token, no user data, token left untouched.
+      const r3 = await consumeFor(rawR1, "WRONG", "onboarding");
+      if (r3.success !== false || r3.error_reason !== "invalid_token" || r3.user_id !== null || r3.user_email !== null) {
+        throw new Error(
+          `M0044 R3: cross-purpose consume success=${r3.success} reason=${r3.error_reason} user_id=${r3.user_id}, expected false/invalid_token/null`,
+        );
+      }
+
+      // R4 — consume as password_reset: password replaced, single use.
+      const r4 = await consumeFor(rawR1, "NEWRST1", "password_reset");
+      if (r4.success !== true || r4.user_email !== "rst1@m0044.test") {
+        throw new Error(`M0044 R4: reset consume success=${r4.success} reason=${r4.error_reason}`);
+      }
+      const r4user = await client.query(
+        "SELECT password_hash FROM users WHERE id = $1",
+        [RST1],
+      );
+      if (r4user.rows[0].password_hash !== "NEWRST1") {
+        throw new Error("M0044 R4: password_hash not replaced by the reset");
+      }
+      const r4again = await consumeFor(rawR1, "AGAIN", "password_reset");
+      if (r4again.success !== false || r4again.error_reason !== "already_used") {
+        throw new Error(`M0044 R4: second consume reason=${r4again.error_reason}, expected already_used`);
+      }
+
+      // R5 — a new reset request invalidates the previous reset link.
+      const rawR5a = randomBytes(32).toString("hex");
+      const rawR5b = randomBytes(32).toString("hex");
+      await createFor(RST1, rawR5a, 1, "password_reset");
+      await createFor(RST1, rawR5b, 1, "password_reset");
+      if ((await peekFor(rawR5a, "password_reset")) !== false || (await peekFor(rawR5b, "password_reset")) !== true) {
+        throw new Error("M0044 R5: the newer reset link must supersede the older one");
+      }
+
+      // R6 — pending member: no reset (the app sends an onboarding link).
+      const r6 = await createFor(RST3, randomBytes(32).toString("hex"), 1, "password_reset");
+      if (r6.success !== false || r6.error_reason !== "not_onboarded") {
+        throw new Error(`M0044 R6: reset for pending user reason=${r6.error_reason}, expected not_onboarded`);
+      }
+
+      // R7 — super_admin is never reset through the portal.
+      const r7 = await createFor(RST2, randomBytes(32).toString("hex"), 1, "password_reset");
+      if (r7.success !== false || r7.error_reason !== "not_allowed") {
+        throw new Error(`M0044 R7: reset for super_admin reason=${r7.error_reason}, expected not_allowed`);
+      }
+
+      // R8 — unknown purpose rejected.
+      const r8 = await createFor(RST1, randomBytes(32).toString("hex"), 1, "bogus");
+      if (r8.success !== false || r8.error_reason !== "invalid_purpose") {
+        throw new Error(`M0044 R8: bogus purpose reason=${r8.error_reason}, expected invalid_purpose`);
+      }
+
+      // R9 — invalidation is scoped to the purpose: RST3's live
+      // onboarding token survives a reset token minted after RST3
+      // finishes onboarding.
+      const rawR9 = randomBytes(32).toString("hex");
+      await createFor(RST3, rawR9, 72, "onboarding");
+      await client.query(
+        "UPDATE users SET onboarding_completed = true WHERE id = $1",
+        [RST3],
+      );
+      const r9 = await createFor(RST3, randomBytes(32).toString("hex"), 1, "password_reset");
+      if (r9.success !== true) {
+        throw new Error(`M0044 R9: reset create success=${r9.success} (${r9.error_reason})`);
+      }
+      const r9row = await client.query(
+        "SELECT consumed_at FROM onboarding_tokens WHERE token_hash = $1",
+        [await sha256Hex(rawR9)],
+      );
+      if (r9row.rows[0]?.consumed_at !== null) {
+        throw new Error("M0044 R9: a reset token invalidated an onboarding token (must be per purpose)");
+      }
+
+      // R10 — catalog: column + CHECK, the new signatures only, EXECUTE
+      // for sonar_app and not for PUBLIC.
+      const r10col = await client.query(
+        `SELECT is_nullable, column_default FROM information_schema.columns
+          WHERE table_name = 'onboarding_tokens' AND column_name = 'purpose'`,
+      );
+      if (r10col.rows[0]?.is_nullable !== "NO" || !String(r10col.rows[0]?.column_default).includes("onboarding")) {
+        throw new Error("M0044 R10: onboarding_tokens.purpose missing, nullable or without the 'onboarding' default");
+      }
+      const r10check = await client.query(
+        "SELECT 1 FROM pg_constraint WHERE conname = 'onboarding_tokens_purpose_valid'",
+      );
+      if (r10check.rows.length !== 1) {
+        throw new Error("M0044 R10: CHECK onboarding_tokens_purpose_valid missing");
+      }
+      const r10sigs = await client.query(
+        `SELECT p.oid::regprocedure::text AS sig,
+                has_function_privilege('sonar_app', p.oid, 'EXECUTE') AS app_exec,
+                has_function_privilege('public', p.oid, 'EXECUTE') AS public_exec
+           FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+          WHERE n.nspname = 'public'
+            AND p.proname IN ('create_onboarding_token', 'consume_onboarding_token', 'peek_onboarding_token')
+          ORDER BY 1`,
+      );
+      const r10expected = [
+        "consume_onboarding_token(text,text,text)",
+        "create_onboarding_token(uuid,text,integer,text)",
+        "peek_onboarding_token(text,text)",
+      ];
+      const r10got = r10sigs.rows.map((r) => r.sig);
+      if (JSON.stringify(r10got) !== JSON.stringify(r10expected)) {
+        throw new Error(`M0044 R10: token function signatures ${JSON.stringify(r10got)}, expected ${JSON.stringify(r10expected)}`);
+      }
+      for (const r of r10sigs.rows) {
+        if (r.app_exec !== true || r.public_exec !== false) {
+          throw new Error(`M0044 R10: ${r.sig} sonar_app EXECUTE=${r.app_exec} PUBLIC EXECUTE=${r.public_exec}, expected true/false`);
+        }
+      }
+
       // 4z. M0014 behavioral — AFTER INSERT trigger seeds new companies
       //     (proven by the fixture A/B inserted in 4b), BEFORE DELETE
       //     trigger and CHECK constraint protect system rows, RLS
@@ -4951,6 +5126,12 @@ try {
       console.log("  - P5 user deactivated → false, reactivated → true (predicate reads user state)");
       console.log("  - P6 already onboarded → false (restored)");
       console.log("  - boolean-only shape — no reason leaked (anti-enumeration contract)");
+      console.log("");
+      console.log("M0044 password reset on the token machinery OK:");
+      console.log("  - R1 reset token: purpose stored, 1h · R2 peek per purpose · R3 cross-purpose consume = invalid_token, no user data");
+      console.log("  - R4 reset replaces the password, single use · R5 a new request supersedes the previous link");
+      console.log("  - R6 pending user → not_onboarded · R7 super_admin → not_allowed · R8 bogus purpose → invalid_purpose");
+      console.log("  - R9 invalidation scoped to the purpose · R10 column + CHECK, new signatures only, EXECUTE sonar_app yes / PUBLIC no");
     } finally {
       client.release();
     }

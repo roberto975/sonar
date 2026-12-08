@@ -84,8 +84,14 @@ Seções:
 #### Login (`/login`)
 - Campo email + senha
 - Botão "Entrar"
-- Link "Esqueci minha senha" (V1.1)
+- Link "Esqueci minha senha" → `/esqueci-senha` (M0044, PLANO-DIRETORIA PR 17).
 - Sem opção de auto-cadastro — usuários são criados pelo admin.
+
+#### Esqueci minha senha (`/esqueci-senha`) e redefinição (`/redefinir-senha?token=...`)
+- O usuário informa o e-mail. A resposta é sempre a mesma, exista a conta ou não: "Se houver uma conta ativa com esse e-mail, enviamos um link…". O e-mail sai depois da resposta.
+- Quem já tem senha recebe um link de **1 hora**, de uso único; um pedido novo invalida o anterior. Quem ainda não criou senha recebe um link novo de onboarding (72h). O `super_admin` não usa este fluxo (só via SQL).
+- Abrir o link só valida. A senha muda ao enviar o formulário (mesmas regras de senha do onboarding). Depois: e-mail "sua senha foi alterada" e volta para `/login` com o banner "Senha definida". Sem login automático.
+- Limites: por IP e por e-mail. Sessões já abertas em outros dispositivos valem até expirar (JWT de 1h). Detalhes em `ANONYMITY.md` §3.8.1.
 
 #### Onboarding (`/onboarding?token=...`)
 - Acessada via link enviado por e-mail no cadastro do colaborador (§3.1); o admin pode reenviar pelo botão "Reenviar onboarding". Quem ainda não concluiu o onboarding pode participar de ciclos normalmente (como avaliado ou avaliador) — só não consegue entrar até definir a senha.

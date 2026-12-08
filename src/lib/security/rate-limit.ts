@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { Ratelimit } from "@upstash/ratelimit";
 import { Redis } from "@upstash/redis";
 import { headers } from "next/headers";
@@ -13,6 +15,11 @@ import { headers } from "next/headers";
  *     tight brake against brute-forcing one account. Keyed WITH the IP so an
  *     attacker can't lock a victim out of their own login by spamming the
  *     victim's email (classic DoS-via-rate-limit).
+ *   - `perAccount`: 3 req/15min keyed by the account alone, across IPs
+ *     (`checkAccountRateLimit`). Only for flows that SEND something to the
+ *     account, like "Esqueci minha senha": there the risk is flooding the
+ *     victim's inbox from many IPs, not locking them out. The key is the
+ *     SHA-256 of the account, so no e-mail address is stored at Upstash.
  *
  * FAIL-OPEN by design: if the env vars are absent (local dev) or Upstash is
  * unreachable, the check allows the request and logs a warning. Rationale:
@@ -48,6 +55,15 @@ const perTarget = redis
       redis,
       limiter: Ratelimit.slidingWindow(5, "60 s"),
       prefix: "rl:tgt",
+      analytics: false,
+    })
+  : null;
+
+const perAccount = redis
+  ? new Ratelimit({
+      redis,
+      limiter: Ratelimit.slidingWindow(3, "15 m"),
+      prefix: "rl:acct",
       analytics: false,
     })
   : null;
@@ -96,6 +112,30 @@ export async function checkRateLimit(
   } catch (err) {
     // Upstash outage must not take the login down with it (fail-open).
     console.error("[rate-limit] check failed, allowing request:", err);
+    return { ok: true };
+  }
+}
+
+/**
+ * Per-account brake, independent of the IP (see the header). The caller
+ * decides what a block means; "Esqueci minha senha" drops the request
+ * silently, and the last link already sent stays valid.
+ */
+export async function checkAccountRateLimit(
+  scope: string,
+  account: string,
+): Promise<RateLimitDecision> {
+  if (!perAccount) return { ok: true };
+  const accountKey = createHash("sha256").update(account).digest("hex");
+  try {
+    const result = await perAccount.limit(`${scope}:${accountKey}`);
+    if (!result.success) {
+      console.warn(`[rate-limit] blocked scope=${scope} by=account`);
+      return { ok: false };
+    }
+    return { ok: true };
+  } catch (err) {
+    console.error("[rate-limit] account check failed, allowing request:", err);
     return { ok: true };
   }
 }
