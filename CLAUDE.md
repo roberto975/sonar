@@ -39,6 +39,7 @@ Estes existem antes de qualquer código. Toda decisão técnica precisa respeit�
 - Logs da aplicação **nunca** registram conjuntamente identidade do respondente + conteúdo da resposta. Em rotas de submissão, logging é mínimo.
 - Relatórios aplicam a regra de agrupamento por **partição contígua** na hierarquia (bucket ≥3; total não-self == 2 → bucket sintético "Geral"; < 2 → relatório suprimido) — algoritmo e racional em `ANONYMITY.md` §3.5. A regra roda **uma única vez, no fechamento**, pelo worker; single source of truth é `responses.evaluator_role` (pós-agrupamento), e a composição dos buckets é persistida em `cycle_report_meta.buckets` (M0031) pro relatório exibir sem recomputar.
 - **Quem avaliou anonimamente não lê o relatório de quem avaliou** (ataque de subtração, `ANONYMITY.md` §3.13). Hoje vale para o admin (M0037, RLS + aplicação): sem PDF de quem ele avaliou e, com exatamente 2 avaliadores, sem a nota final na planilha. Todo novo leitor de relatório (ex.: responsável pelo feedback) precisa passar por essa regra antes de ganhar acesso.
+- **A autoavaliação é identificada** (M0038, `ANONYMITY.md` §3.14): a tela diz isso, e o comentário de self entra no relatório rotulado. `cycles.self_assessment_disclosed` registra qual aviso os respondentes viram e não muda depois de criada (trigger); nos ciclos anteriores à M0038 o comentário de self fica só com o avaliado. Todo leitor de relatório passa por `getEvaluateeReport`, que aplica a regra.
 
 ### 2.2 Honestidade sobre limites
 - Nunca prometer "100% anônimo". Sempre comunicar como "anonimato auditável" com escopo claro.
@@ -142,7 +143,7 @@ A árvore acima é o desenho original; a estrutura real segue esse espírito com
 ## 5. Estado atual (07/12/2026)
 
 - ✅ V1 entregue e em uso pela Jobin: auth (login + onboarding + JWT Plano B), multi-tenancy (RLS forçada + `sonar_app`), CRUDs admin, wizard de ciclo (6 telas), pipeline anônimo completo (submit single-session → `pending_submissions` → shuffle de fechamento → `responses`), relatório + PDF do avaliado, exports do admin (PDF por avaliado + planilha de notas), e-mails (onboarding, convite, lembrete, resultados), headers de segurança, rate limit, `/api/audit/schema-hash`, `/configuracoes`, trilha externa (Better Stack), README + LICENSE.
-- ✅ 38 migrations (M0000–M0037); testes vitest no CI (lint/typecheck/test/build).
+- ✅ 39 migrations (M0000–M0038); testes vitest no CI (lint/typecheck/test/build).
 - ✅ Repositório **público** no GitHub.
 - ✅ Cron diário (`/api/cron/daily`) rodando desde 08/12/2026. Até então nunca tinha rodado com sucesso: o `CRON_SECRET` estava ausente ou divergente no ambiente Production da Vercel, e a rota respondia 401 sem log. Agora toda execução deixa uma linha na trilha: `cron.daily_run` (com `cyclesClosed`), `cron.request_rejected` (motivo do 401) ou `cron.step_failed` (etapa + nome/código do erro). Se o cron falhar, o admin vê o ciclo como "Aguardando encerramento" e encerra pelo botão.
 - ✅ Dependências atualizadas em 08/12/2026 (Next 16.4.5, Auth.js beta.32, zod, ws e as indiretas). Os alertas restantes estão triados em `TODO.md`.

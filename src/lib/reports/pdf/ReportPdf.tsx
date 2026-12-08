@@ -855,6 +855,26 @@ function QuestionBlock({ question }: { question: QuestionReport }) {
         />
       </View>
 
+      {question.selfComment !== null ? (
+        // Identified (the evaluatee wrote it), so labeled and kept apart from
+        // the anonymous quotes below. Only for readers allowed to see it
+        // (M0038, src/lib/reports/self-comment-access.ts).
+        <View
+          style={{
+            marginTop: 6,
+            marginLeft: 2,
+            paddingLeft: 8,
+            borderLeftWidth: 2,
+            borderLeftColor: C.text,
+          }}
+        >
+          <Text style={{ fontSize: 8, color: C.text3 }}>Autoavaliação</Text>
+          <Text style={{ fontSize: 9, color: C.text2, lineHeight: 1.5 }}>
+            “{question.selfComment}”
+          </Text>
+        </View>
+      ) : null}
+
       {question.comments.map((comment, index) => (
         <View
           key={index}

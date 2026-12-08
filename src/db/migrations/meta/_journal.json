@@ -267,6 +267,13 @@
       "when": 1796740925492,
       "tag": "0037_admin_report_access_rated_evaluatees",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1796754681840,
+      "tag": "0038_self_assessment_disclosed",
+      "breakpoints": true
     }
   ]
 }

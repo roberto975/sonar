@@ -148,7 +148,7 @@ function CommentList({ comments }: { comments: QuestionComment[] }) {
   return (
     <div className="flex flex-col gap-1.5">
       <span className="text-xs font-medium text-text-tertiary">
-        Comentários ({comments.length})
+        Comentários dos avaliadores ({comments.length})
       </span>
       <ul className="flex flex-col gap-1.5">
         {comments.map((comment, i) => (
@@ -160,6 +160,24 @@ function CommentList({ comments }: { comments: QuestionComment[] }) {
           </li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+/**
+ * The self-assessment's comment, labeled as such: it is identified (the
+ * evaluatee wrote it), so it is never mixed with the anonymous comments.
+ * Present only for readers allowed to see it (M0038, self-comment-access.ts).
+ */
+function SelfComment({ text }: { text: string }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-xs font-medium text-text-tertiary">
+        Comentário da autoavaliação
+      </span>
+      <p className="border-l-2 border-text-primary pl-3 text-sm text-text-secondary">
+        {text}
+      </p>
     </div>
   );
 }
@@ -216,6 +234,9 @@ export function SectionGauges({
                       self={q.self}
                       seriesLabel={evaluatorsLabel}
                     />
+                    {q.selfComment !== null && (
+                      <SelfComment text={q.selfComment} />
+                    )}
                     {q.comments.length > 0 && (
                       <CommentList comments={q.comments} />
                     )}

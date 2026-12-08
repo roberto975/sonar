@@ -11,6 +11,7 @@ import type { SubmitEvaluationResult } from "@/lib/evaluations/submit-result";
 
 import type { AssignmentForResponse } from "../queries";
 import { CommentGuidance } from "./CommentGuidance";
+import { RespondentNotice } from "./RespondentNotice";
 
 /**
  * Sonar — evaluation response form (Sprint 3 F4).
@@ -245,55 +246,14 @@ export default function EvaluationForm({
         </ol>
       </div>
 
-      {/* Anonymity notice */}
-      <div className="rounded-[var(--radius-md)] border border-border-subtle bg-surface-shallow px-4 py-3 text-sm text-text-secondary">
-        <p>
-          O Sonar protege o anonimato de quem responde{" "}
-          <strong className="text-text-primary">por arquitetura</strong>: ao
-          enviar, suas respostas vão para uma área temporária e depois são
-          embaralhadas e agrupadas com as de outras pessoas antes de virarem
-          registro. O sistema{" "}
-          <strong className="text-text-primary">
-            não guarda vínculo entre a sua conta e as respostas
-          </strong>{" "}
-          que você dá.
-        </p>
-        <p className="mt-2">
-          É por isso que não dá para salvar e continuar depois — não associamos
-          respostas parciais ao seu usuário. Esta avaliação tem{" "}
-          <strong className="text-text-primary">{totalQuestions}</strong>{" "}
-          {totalQuestions === 1 ? "pergunta" : "perguntas"}; responda de uma só
-          vez. Se fechar o navegador antes de enviar, o progresso é perdido e
-          você precisará responder novamente.
-        </p>
-        <p className="mt-2">
-          <Link
-            href="/docs/anonimato"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="font-medium text-sonar-700 underline underline-offset-2"
-          >
-            Como o anonimato funciona (e seus limites) →
-          </Link>
-        </p>
-      </div>
-
-      {/* Mandatory-comment risk warning */}
-      {assignment.commentsRequired && (
-        <div className="rounded-[var(--radius-md)] border border-border-subtle border-l-4 border-l-[var(--color-danger)] bg-surface-shallow px-4 py-3 text-sm text-text-secondary">
-          Comentários são obrigatórios neste ciclo, o que aumenta o risco de
-          identificação por estilo de escrita.{" "}
-          <Link
-            href="/docs/comments-risk"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="font-medium text-[var(--color-danger)] underline"
-          >
-            Saiba mais
-          </Link>
-          .
-        </div>
-      )}
+      {/* Who reads the answers: anonymity notice, or the identified
+          self-assessment notice (M0038). */}
+      <RespondentNotice
+        isSelf={assignment.isSelf}
+        selfAssessmentDisclosed={assignment.selfAssessmentDisclosed}
+        commentsRequired={assignment.commentsRequired}
+        totalQuestions={totalQuestions}
+      />
 
       {/* Active section */}
       <section className="flex flex-col gap-5">
@@ -338,7 +298,9 @@ export default function EvaluationForm({
                         <span className="text-text-tertiary">(opcional)</span>
                       )}
                     </label>
-                    <CommentGuidance />
+                    {/* Writing anonymously is moot in an identified
+                        self-assessment, so no normalization guidance. */}
+                    {!assignment.isSelf && <CommentGuidance />}
                   </div>
                   <textarea
                     value={answer?.comment ?? ""}

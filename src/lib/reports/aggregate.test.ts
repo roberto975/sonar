@@ -10,10 +10,11 @@ import {
 } from "./aggregate";
 
 /**
- * Report-aggregation tests. The behaviours pinned here are the two privacy
+ * Report-aggregation tests. The behaviours pinned here are the three privacy
  * invariants from the module header — (1) self never enters any overall mean,
  * it is a separate series; (2) grouping is read from the stored slug, never
- * recomputed — plus the reliability flag (docs/LIMITS.md §2) and the
+ * recomputed; (3) the self comment only for readers allowed to see it — plus
+ * the reliability flag (docs/LIMITS.md §2) and the
  * distribution/radar shapes the screen renders.
  */
 
@@ -42,6 +43,7 @@ function baseInput(overrides: Partial<AggregationInput> = {}): AggregationInput 
     questions: [Q1, Q2, Q3],
     buckets: [PEER, LEADER],
     nonSelfRespondentCount: 3,
+    includeSelfComments: true,
     responses: [
       r("q1", "peer", 4, "good"),
       r("q1", "peer", 2),
@@ -146,6 +148,24 @@ describe("aggregateReport — radar, comments, reliability", () => {
     expect(q1.comments).toEqual([
       { bucketSlug: "peer", bucketLabel: "Pares", text: "good" },
     ]);
+  });
+
+  it("shows the self comment apart from the anonymous ones", () => {
+    const { questions } = aggregateReport(baseInput());
+    const q1 = questions.find((q) => q.questionId === "q1")!;
+    expect(q1.selfComment).toBe("myself");
+    expect(q1.comments.map((c) => c.text)).not.toContain("myself");
+    // q2's self answered without a comment.
+    expect(questions.find((q) => q.questionId === "q2")!.selfComment).toBeNull();
+  });
+
+  it("withholds the self comment from a reader who may not see it (M0038)", () => {
+    const { questions } = aggregateReport(
+      baseInput({ includeSelfComments: false }),
+    );
+    expect(questions.every((q) => q.selfComment === null)).toBe(true);
+    // The self score is still there: only the comment is withheld.
+    expect(questions.find((q) => q.questionId === "q1")!.self).toBe(3);
   });
 
   it("flags low reliability below 4 non-self respondents, not at 4", () => {

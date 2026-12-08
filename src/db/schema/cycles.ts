@@ -147,6 +147,16 @@ export const cycles = pgTable(
     // Cycle-level toggle for auto-generation of self-evaluation
     // assignments at activation (M0016). See header.
     hasSelfAssessment: boolean("has_self_assessment").notNull().default(true),
+    // Self-assessment disclosure (M0038, docs/ANONYMITY.md §3.14). TRUE: the
+    // respondent was told the self-assessment is identified, so its comments
+    // go into the report for every reader. FALSE: cycles created before
+    // M0038, whose self-assessments were written under the anonymity notice;
+    // their self comments reach only the evaluatee. Fixed at creation by the
+    // trigger trg_cycles_00_self_assessment_disclosed_fixed: flipping an old
+    // cycle to TRUE would expose comments written under that notice.
+    selfAssessmentDisclosed: boolean("self_assessment_disclosed")
+      .notNull()
+      .default(true),
 
     // Answer scale (M0026). See header. `scale_id` is the draft-time
     // selection (live FK into scales). `scale_name` / `scale_labels` are
