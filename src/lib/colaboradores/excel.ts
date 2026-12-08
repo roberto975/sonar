@@ -6,20 +6,34 @@
  * lives in the action so it reuses CreateMemberSchema + the DB; this
  * module stays a thin, testable wrapper around the spreadsheet I/O.
  *
- * Columns are Nome + E-mail only — "papel" is intentionally absent:
- * role is never set through the UI (members only; admin promotion is
- * a SQL/migration operation, CLAUDE.md decision). An import that set
- * roles would reopen that decision.
+ * Columns: Nome and E-mail (required), Cargo and E-mail do líder direto
+ * (optional, M0040). A sheet with only the first two columns (the template
+ * before M0040) still imports. "Papel" is intentionally absent: role is
+ * never set through the UI (members only; admin promotion is a
+ * SQL/migration operation, CLAUDE.md decision). An import that set roles
+ * would reopen that decision.
  */
 import ExcelJS from "exceljs";
 
-export const TEMPLATE_COLUMNS = ["Nome", "E-mail"] as const;
+export const TEMPLATE_COLUMNS = [
+  "Nome",
+  "E-mail",
+  "Cargo",
+  "E-mail do líder direto",
+] as const;
+
+/** Columns that may be missing from the header (older template). */
+const REQUIRED_COLUMN_COUNT = 2;
 
 export interface ParsedMemberRow {
   /** 1-based row number in the sheet (header is row 1) — for errors. */
   row: number;
   name: string;
   email: string;
+  /** "" when the column is absent or the cell blank. */
+  jobTitle: string;
+  /** "" when the column is absent or the cell blank. */
+  leaderEmail: string;
 }
 
 export type ParseResult =
@@ -68,7 +82,7 @@ function normalizeHeader(value: string): string {
 
 /**
  * Build the blank import template: a "Colaboradores" sheet with the
- * two header columns (bold) plus an "Instruções" sheet. Returned as a
+ * header columns (bold) plus an "Instruções" sheet. Returned as a
  * Buffer for the download route.
  */
 export async function buildMembersTemplate(): Promise<Buffer> {
@@ -79,16 +93,29 @@ export async function buildMembersTemplate(): Promise<Buffer> {
   sheet.columns = [
     { header: TEMPLATE_COLUMNS[0], key: "nome", width: 32 },
     { header: TEMPLATE_COLUMNS[1], key: "email", width: 40 },
+    { header: TEMPLATE_COLUMNS[2], key: "cargo", width: 32 },
+    { header: TEMPLATE_COLUMNS[3], key: "lider", width: 40 },
   ];
   sheet.getRow(1).font = { bold: true };
 
   const guide = workbook.addWorksheet("Instruções");
-  guide.columns = [{ width: 84 }];
+  guide.columns = [{ width: 96 }];
   guide.addRow(["Preencha uma linha por colaborador na aba “Colaboradores”."]);
   guide.addRow([
-    "Colunas obrigatórias: Nome e E-mail. Não inclua nem renomeie colunas.",
+    "Colunas obrigatórias: Nome e E-mail. Cargo e E-mail do líder direto são opcionais. Não inclua nem renomeie colunas.",
   ]);
-  guide.addRow(["Todos são cadastrados como “Membro”."]);
+  guide.addRow([
+    "E-mail novo: a pessoa é cadastrada como “Membro”. E-mail já cadastrado na empresa: a linha atualiza o nome, o cargo e o líder.",
+  ]);
+  guide.addRow([
+    "Cargo ou líder em branco mantêm o valor atual de quem já está cadastrado.",
+  ]);
+  guide.addRow([
+    "O líder direto é indicado pelo e-mail e precisa estar cadastrado na empresa ou na própria planilha.",
+  ]);
+  guide.addRow([
+    "Se alguma linha tiver problema, nada é gravado: corrija e importe de novo.",
+  ]);
   guide.addRow([
     "O limite de colaboradores contratado pela empresa é respeitado na importação.",
   ]);
@@ -116,26 +143,27 @@ export async function parseMembersWorkbook(
   }
 
   const header = sheet.getRow(1);
-  const h1 = normalizeHeader(cellText(header.getCell(1).value));
-  const h2 = normalizeHeader(cellText(header.getCell(2).value));
-  if (
-    h1 !== normalizeHeader(TEMPLATE_COLUMNS[0]) ||
-    h2 !== normalizeHeader(TEMPLATE_COLUMNS[1])
-  ) {
+  const headerOk = TEMPLATE_COLUMNS.every((title, index) => {
+    const cell = normalizeHeader(cellText(header.getCell(index + 1).value));
+    const optionalAndAbsent = index >= REQUIRED_COLUMN_COUNT && cell === "";
+    return optionalAndAbsent || cell === normalizeHeader(title);
+  });
+  if (!headerOk) {
     return {
       ok: false,
       error:
-        "Cabeçalho inválido. As colunas devem ser exatamente “Nome” e “E-mail”. Baixe o modelo e preencha sobre ele.",
+        "Cabeçalho inválido. As colunas devem ser “Nome”, “E-mail”, “Cargo” e “E-mail do líder direto”, nesta ordem (as duas últimas podem ficar de fora). Baixe o modelo e preencha sobre ele.",
     };
   }
 
   const rows: ParsedMemberRow[] = [];
   for (let r = 2; r <= sheet.rowCount; r++) {
     const row = sheet.getRow(r);
-    const name = cellText(row.getCell(1).value);
-    const email = cellText(row.getCell(2).value);
-    if (name === "" && email === "") continue; // skip blank rows
-    rows.push({ row: r, name, email });
+    const [name, email, jobTitle, leaderEmail] = [1, 2, 3, 4].map((col) =>
+      cellText(row.getCell(col).value),
+    ) as [string, string, string, string];
+    if ([name, email, jobTitle, leaderEmail].every((v) => v === "")) continue;
+    rows.push({ row: r, name, email, jobTitle, leaderEmail });
   }
   return { ok: true, rows };
 }

@@ -118,6 +118,18 @@ export function Step6Review({
     respondentsByEvaluatee,
   ]);
 
+  // Non-blocking (M0040): the title is frozen at activation and shown in
+  // the evaluation header and the report, so a missing one is worth a
+  // look before starting — but a cycle can run without it.
+  const evaluateesWithoutTitle = useMemo(
+    () =>
+      evaluateeIds
+        .map((id) => userById.get(id))
+        .filter((u): u is AvailableUserRow => u !== undefined && !u.jobTitle)
+        .map((u) => u.name),
+    [evaluateeIds, userById],
+  );
+
   function onActivate() {
     setError(null);
     const form = new FormData();
@@ -229,6 +241,10 @@ export function Step6Review({
             ))}
           </ul>
         </div>
+      )}
+
+      {evaluateesWithoutTitle.length > 0 && (
+        <MissingTitlesNotice names={evaluateesWithoutTitle} />
       )}
 
       {error && (
@@ -531,5 +547,31 @@ function EvaluateeReviewRow({
         </div>
       </details>
     </li>
+  );
+}
+
+/** Evaluatees without a job title (M0040). A notice, not a blocker. */
+function MissingTitlesNotice({ names }: { names: string[] }) {
+  return (
+    <div
+      role="status"
+      className="rounded-[var(--radius-md)] border px-4 py-3 text-sm"
+      style={{
+        background: "color-mix(in oklab, var(--color-warning) 8%, transparent)",
+        borderColor:
+          "color-mix(in oklab, var(--color-warning) 30%, transparent)",
+        color: "var(--text-primary)",
+      }}
+    >
+      <p className="mb-1 font-medium">
+        {names.length} avaliado(s) sem cargo cadastrado (não impede iniciar):
+      </p>
+      <p className="text-xs text-text-secondary">{names.join(", ")}.</p>
+      <p className="mt-1 text-xs text-text-secondary">
+        O cargo aparece no cabeçalho da avaliação e no relatório, e cada ciclo
+        guarda o cargo do dia em que começou. Para incluir, cadastre em
+        Colaboradores antes de iniciar.
+      </p>
+    </div>
   );
 }

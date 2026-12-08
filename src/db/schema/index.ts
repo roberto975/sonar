@@ -46,6 +46,7 @@ export * from "./cycle_snapshot_questions";
 export * from "./cycle_snapshot_templates";
 export * from "./cycle_snapshot_template_sections";
 export * from "./cycle_assignments";
+export * from "./cycle_evaluatees";
 export * from "./pending_submissions";
 export * from "./responses";
 export * from "./cycle_report_meta";

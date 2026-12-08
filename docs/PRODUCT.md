@@ -107,7 +107,7 @@ V1 **sem gráfico de linha temporal** nem comparação entre ciclos (§4).
 #### Responder pesquisa (`/avaliar/[assignment_id]`)
 - **Aviso de single-session no topo** (banner informativo, semantic neutral/info): "Esta pesquisa tem **N perguntas** e leva cerca de **M minutos**. Responda em uma sessão — **não é possível salvar para continuar depois**. Se você fechar o navegador antes de enviar, o progresso é perdido." Ver §3.11 pra arquitetura.
 - **`beforeunload` warning** no JS: se há respostas não enviadas e o user tenta fechar a aba/recarregar, o browser pergunta "Sair? Você tem respostas não enviadas." (mensagem default do browser — o JS apenas dispara o gatilho).
-- Cabeçalho: nome do ciclo, período avaliado (o período sobre o qual a pessoa responde), avaliado, papel.
+- Cabeçalho: nome do ciclo, período avaliado (o período sobre o qual a pessoa responde), avaliado com o cargo congelado no ciclo ("Avaliando: Nome · Cargo", M0040), papel.
 - Lista de perguntas, agrupadas por seção. Member pode **navegar livremente entre perguntas e alterar respostas anteriores** dentro da sessão (estado em memória React, zero escrita no banco antes do submit final — §3.11).
 - Cada pergunta tem o componente Likert 1-5 (do design system).
 - Quando a pergunta tem interpretação (M0039), um "Como interpretar esta pergunta" recolhido aparece logo abaixo do texto; abre com um clique.
@@ -147,9 +147,15 @@ Aparece apenas quando o ciclo terminou e há respondentes suficientes (ver `ANON
 Acesso via item de menu visível apenas pra usuários com papel `admin`.
 
 #### Cadastro de colaboradores (`/admin/colaboradores`)
-- Lista de colaboradores cadastrados (nome, email, papel, status de onboarding), com busca e filtro de inativos.
-- Botão "Cadastrar novo": nome + email. O colaborador é criado como `member` (promoção a admin não existe na UI — é operação de banco) e **recebe o e-mail de onboarding na hora** (§3.1).
-- Botão "Importar": upload de planilha Excel (`.xlsx`, modelo baixável com as colunas Nome e E-mail). O sistema valida e cria em lote, respeitando o limite de usuários (§3.9).
+- Lista de colaboradores cadastrados (nome, email, papel, status de onboarding), com busca e filtro de inativos. Cargo e líder direto aparecem abaixo do nome.
+- Botão "Cadastrar novo": nome + email, mais **cargo** e **líder direto**, opcionais (M0040, decisão 07/12/2026). O colaborador é criado como `member` (promoção a admin não existe na UI — é operação de banco) e **recebe o e-mail de onboarding na hora** (§3.1). O líder é escolhido entre as pessoas ativas da empresa e nunca é a própria pessoa; o banco garante as duas coisas.
+- Botão "Importar": upload de planilha Excel (`.xlsx`, modelo baixável com as colunas Nome, E-mail, Cargo e E-mail do líder direto; as duas últimas são opcionais, e o modelo antigo, só com Nome e E-mail, continua aceito). Regras (decisão 08/12/2026):
+  - e-mail novo → cadastra como membro pendente, respeitando o limite de usuários (§3.9);
+  - e-mail já cadastrado na empresa → **atualiza** nome, cargo e líder; cargo ou líder em branco mantêm o valor atual;
+  - o líder é indicado pelo e-mail e precisa estar na empresa ou na própria planilha; é vinculado numa segunda passada, depois que todos existem;
+  - o admin não altera administradores pela importação (só o `super_admin`);
+  - tudo ou nada: qualquer linha com problema cancela a importação inteira, e a lista de problemas volta por linha.
+- **Cargo congelado por ciclo** (M0040): na ativação, o cargo atual de cada avaliado é copiado para `cycle_evaluatees`. O cabeçalho da avaliação ("Avaliando: Nome · Cargo"), o relatório e o PDF usam essa cópia, então mudar o cargo depois não altera um ciclo já iniciado. A Tela 6 do wizard avisa, sem bloquear, quem está sem cargo.
 - Cada colaborador tem ação "Editar" e "Desativar" (não deletar — preserva histórico).
 
 #### Categorias de avaliadores (`/admin/evaluator-role-categories`)

@@ -206,11 +206,41 @@ export function List({
       const matchesSearch =
         !q ||
         m.name.toLowerCase().includes(q) ||
-        m.email.toLowerCase().includes(q);
+        m.email.toLowerCase().includes(q) ||
+        (m.jobTitle ?? "").toLowerCase().includes(q);
       const matchesActive = showInactive || m.status !== "inactive";
       return matchesSearch && matchesActive;
     });
   }, [members, search, showInactive]);
+
+  // Direct-leader choices (M0040): the company's active people, by name.
+  const leaderOptions = useMemo(
+    () =>
+      members
+        .filter((m) => m.isActive)
+        .map((m) => ({ id: m.id, name: m.name }))
+        .sort((a, b) => a.name.localeCompare(b.name, "pt-BR")),
+    [members],
+  );
+  const leaderNameById = useMemo(
+    () => new Map(members.map((m) => [m.id, m.name])),
+    [members],
+  );
+
+  /** Leader choices when editing `row`: never the person themself, and the
+   *  current leader stays listed even if deactivated, so saving the form
+   *  does not drop the link by accident. */
+  function leaderOptionsFor(row: MemberRow) {
+    const options = leaderOptions.filter((o) => o.id !== row.id);
+    const current = row.directLeaderId;
+    if (current && !options.some((o) => o.id === current)) {
+      options.push({
+        id: current,
+        name: `${leaderNameById.get(current) ?? "—"} (desativado)`,
+      });
+    }
+    return options;
+  }
 
   function onModalSuccess() {
     const flag = modal.mode === "edit" ? "updated" : "created";
@@ -344,6 +374,17 @@ export function List({
                     title={m.name}
                   >
                     {truncateWithEllipsis(m.name)}
+                    {(m.jobTitle || m.directLeaderId) && (
+                      <span className="block text-xs text-text-tertiary">
+                        {[
+                          m.jobTitle,
+                          m.directLeaderId &&
+                            `líder: ${leaderNameById.get(m.directLeaderId) ?? "—"}`,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
+                    )}
                   </td>
                   <td
                     className="px-4 py-3 text-text-secondary"
@@ -395,6 +436,7 @@ export function List({
           <CreateMemberForm
             companyId={companyId}
             companyName={companyName}
+            leaderOptions={leaderOptions}
             onCancel={() => setModal({ mode: "closed" })}
             onSuccess={onModalSuccess}
           />
@@ -404,6 +446,9 @@ export function List({
             id={modal.row.id}
             defaultName={modal.row.name}
             defaultEmail={modal.row.email}
+            defaultJobTitle={modal.row.jobTitle}
+            defaultLeaderId={modal.row.directLeaderId}
+            leaderOptions={leaderOptionsFor(modal.row)}
             onCancel={() => setModal({ mode: "closed" })}
             onSuccess={onModalSuccess}
           />

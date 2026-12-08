@@ -205,6 +205,12 @@ export default function EvaluationForm({
               <>
                 <span className="truncate text-base font-bold text-text-primary">
                   Avaliando: {assignment.evaluateeName}
+                  {assignment.evaluateeJobTitle && (
+                    <span className="font-normal text-text-secondary">
+                      {" "}
+                      · {assignment.evaluateeJobTitle}
+                    </span>
+                  )}
                 </span>
                 <span className="truncate text-sm text-text-secondary">
                   {assignment.evaluateeEmail}

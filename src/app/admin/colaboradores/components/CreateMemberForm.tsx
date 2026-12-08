@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 
 import { createMember } from "../actions";
+import { JobFields, type LeaderOption } from "./JobFields";
 
 const INPUT_CLASS =
   "w-full rounded-md border border-border-strong bg-surface-card text-base text-text-primary focus:border-sonar-500 focus:outline-none focus:shadow-[0_0_0_3px_color-mix(in_oklab,var(--sonar-500)_18%,transparent)]";
@@ -32,11 +33,13 @@ const INPUT_STYLE: React.CSSProperties = {
 export function CreateMemberForm({
   companyId,
   companyName,
+  leaderOptions,
   onCancel,
   onSuccess,
 }: {
   companyId: string;
   companyName: string | null;
+  leaderOptions: LeaderOption[];
   onCancel: () => void;
   onSuccess: () => void;
 }) {
@@ -101,6 +104,15 @@ export function CreateMemberForm({
         maxLength={320}
         disabled={isPending}
         error={fieldErrors.email}
+      />
+      <JobFields
+        defaultJobTitle=""
+        defaultLeaderId=""
+        leaderOptions={leaderOptions}
+        disabled={isPending}
+        fieldErrors={fieldErrors}
+        inputClassName={INPUT_CLASS}
+        inputStyle={INPUT_STYLE}
       />
 
       <p className="text-xs text-text-tertiary">

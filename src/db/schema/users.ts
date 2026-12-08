@@ -36,6 +36,7 @@ import {
   type AnyPgColumn,
   boolean,
   check,
+  index,
   pgEnum,
   pgTable,
   text,
@@ -95,6 +96,22 @@ export const users = pgTable(
     createdBy: uuid("created_by").references((): AnyPgColumn => users.id, {
       onDelete: "set null",
     }),
+    // Job title (M0040, board item 3). Optional, 1-100 chars, never
+    // whitespace-only. Frozen per cycle at activation in
+    // cycle_evaluatees.job_title, so a later change never rewrites an
+    // old evaluation's header or report.
+    jobTitle: text("job_title"),
+    // Direct leader (M0040, board item 7): the org chart the wizard uses
+    // to suggest evaluators and the feedback owner. Optional. CHECK
+    // users_direct_leader_not_self + trigger
+    // trg_users_direct_leader_same_company (leader in the same company;
+    // under RLS an admin cannot even see another company's users). ON
+    // DELETE SET NULL: users are soft-deleted, a hard delete only clears
+    // the link.
+    directLeaderId: uuid("direct_leader_id").references(
+      (): AnyPgColumn => users.id,
+      { onDelete: "set null" },
+    ),
   },
   (table) => [
     check(
@@ -105,5 +122,15 @@ export const users = pgTable(
       "users_role_company_id_coherence",
       sql`(${table.role} = 'super_admin' AND ${table.companyId} IS NULL) OR (${table.role} <> 'super_admin' AND ${table.companyId} IS NOT NULL)`,
     ),
+    check(
+      "users_job_title_length",
+      sql`${table.jobTitle} IS NULL OR (length(trim(${table.jobTitle})) > 0 AND length(${table.jobTitle}) <= 100)`,
+    ),
+    check(
+      "users_direct_leader_not_self",
+      sql`${table.directLeaderId} IS NULL OR ${table.directLeaderId} <> ${table.id}`,
+    ),
+    // "Who reports to X" (wizard suggestions, PR 14).
+    index("users_direct_leader_id_idx").on(table.directLeaderId),
   ],
 );

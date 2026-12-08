@@ -31,6 +31,7 @@ import { and, eq, inArray } from "drizzle-orm";
 
 import { withTenant } from "@/db";
 import {
+  cycleEvaluatees,
   cycleReportMeta,
   cycleSnapshotQuestions,
   cycleSnapshotSections,
@@ -86,6 +87,9 @@ export interface ReportView {
   /** Non-self bucket composition persisted at close (M0031), display order.
    *  Empty for cycles finalized before M0031 — the UI hides the banner. */
   buckets: ReportBucketMeta[];
+  /** The evaluatee's job title frozen at activation (cycle_evaluatees,
+   *  M0040); null when none or the cycle predates M0040. */
+  evaluateeJobTitle: string | null;
 }
 
 /** numeric column → number, preserving null. Drizzle returns numeric as string. */
@@ -127,6 +131,18 @@ export async function getEvaluateeReport(
 
     if (!cycleRow) return null;
 
+    const [evaluateeRow] = await tx
+      .select({ jobTitle: cycleEvaluatees.jobTitle })
+      .from(cycleEvaluatees)
+      .where(
+        and(
+          eq(cycleEvaluatees.cycleId, cycleId),
+          eq(cycleEvaluatees.evaluateeId, evaluateeId),
+        ),
+      )
+      .limit(1);
+    const evaluateeJobTitle = evaluateeRow?.jobTitle ?? null;
+
     const cycle: ReportCycleMeta = {
       id: cycleRow.id,
       name: cycleRow.name,
@@ -164,7 +180,14 @@ export async function getEvaluateeReport(
     const nonSelfRespondentCount = meta?.nonSelfRespondentCount ?? 0;
     const status = getReportStatus(cycle.status, nonSelfRespondentCount);
     if (status !== "available") {
-      return { cycle, status, data: null, finalScore: null, buckets: [] };
+      return {
+        cycle,
+        status,
+        data: null,
+        finalScore: null,
+        buckets: [],
+        evaluateeJobTitle,
+      };
     }
 
     const buckets: ReportBucketMeta[] = meta?.buckets ?? [];
@@ -251,6 +274,6 @@ export async function getEvaluateeReport(
       }),
     });
 
-    return { cycle, status, data, finalScore, buckets };
+    return { cycle, status, data, finalScore, buckets, evaluateeJobTitle };
   });
 }

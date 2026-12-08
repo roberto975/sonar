@@ -20,6 +20,7 @@ import { ReportPdf } from "./ReportPdf";
  */
 export async function renderReportPdfResponse(input: {
   evaluateeName: string;
+  evaluateeJobTitle: string | null;
   cycle: ReportCycleMeta;
   data: ReportData;
   finalScore: ReportFinalScore | null;

@@ -82,6 +82,8 @@ export default async function ReportPage(props: {
         <p className="text-sm text-text-secondary">
           Período avaliado: {formatDate(view.cycle.evaluationPeriodStart)}–
           {formatDate(view.cycle.evaluationPeriodEnd)}
+          {/* The title the cycle froze at activation (M0040). */}
+          {view.evaluateeJobTitle && ` · Cargo: ${view.evaluateeJobTitle}`}
         </p>
       </header>
 

@@ -15,17 +15,22 @@ import {
 } from "@/lib/auth/hash";
 import {
   parseMembersWorkbook,
+  type ParsedMemberRow,
   type ParseResult,
 } from "@/lib/colaboradores/excel";
 
-import { CreateMemberSchema, UpdateMemberSchema } from "./schema";
+import {
+  planMemberImport,
+  type ExistingCompanyUser,
+  type ImportPlan,
+} from "./import-plan";
 import {
   getCompanyCapacity,
   getCompanyName,
   type ImportMembersResult,
-  type ImportRowError,
   type MemberActionResult,
 } from "./queries";
+import { CreateMemberSchema, UpdateMemberSchema } from "./schema";
 
 const LIST_PATH = "/admin/colaboradores";
 
@@ -77,6 +82,9 @@ function manageableRoleCondition(ctx: CompanyContext) {
  * the error or its `.cause`; we read both defensively.
  *   23505 unique_violation  (constraint users_email_unique)
  *   P0001 raise_exception   (enforce_max_users → 'company_max_users_exceeded')
+ *   23514 check_violation   (M0040: job title length, leader not self,
+ *                            leader of another company — the last one
+ *                            raised by trg_users_direct_leader_same_company)
  */
 function mapDbError(err: unknown): string {
   const e = (err ?? {}) as {
@@ -95,8 +103,44 @@ function mapDbError(err: unknown): string {
   if (code === "P0001" && message.includes("company_max_users_exceeded")) {
     return "Empresa atingiu o limite de colaboradores ativos contratados. Desative colaboradores inativos antes de adicionar novos.";
   }
+  if (code === "23514" && constraint === "users_job_title_length") {
+    return "Cargo muito longo (máximo 100 caracteres).";
+  }
+  if (code === "23514" && constraint === "users_direct_leader_not_self") {
+    return LEADER_SELF_ERROR;
+  }
+  if (code === "23514" && message.includes("direct leader")) {
+    return LEADER_COMPANY_ERROR;
+  }
   console.error("colaboradores action — unexpected DB error:", err);
   return "Erro ao salvar colaborador. Tente novamente em alguns instantes.";
+}
+
+const LEADER_SELF_ERROR = "Uma pessoa não pode ser líder direta de si mesma.";
+const LEADER_COMPANY_ERROR = "O líder direto precisa ser colaborador da mesma empresa.";
+
+/**
+ * Friendly pre-check for the direct leader (M0040): set, it must be someone
+ * else of the same company. The DB enforces the same (CHECK
+ * users_direct_leader_not_self + trigger trg_users_direct_leader_same_company);
+ * this turns it into a field message instead of a generic error.
+ */
+async function directLeaderError(
+  ctx: CompanyContext,
+  input: { leaderId: string | null; companyId: string; selfId?: string },
+): Promise<string | null> {
+  if (input.leaderId === null) return null;
+  if (input.leaderId === input.selfId) return LEADER_SELF_ERROR;
+  const leader = await withTenant(ctx, (tx) =>
+    tx
+      .select({ id: users.id })
+      .from(users)
+      .where(
+        and(eq(users.id, input.leaderId!), eq(users.companyId, input.companyId)),
+      )
+      .limit(1),
+  );
+  return leader[0] ? null : LEADER_COMPANY_ERROR;
 }
 
 /** True iff `err` is the M0001 max_users trigger raising. Mirrors
@@ -187,6 +231,8 @@ export async function createMember(
   const parsed = CreateMemberSchema.safeParse({
     name: formData.get("name"),
     email: formData.get("email"),
+    jobTitle: formData.get("jobTitle"),
+    directLeaderId: formData.get("directLeaderId"),
     companyId: formData.get("companyId"),
   });
   if (!parsed.success) {
@@ -226,6 +272,18 @@ export async function createMember(
     companyName = (await getCompanyName(ctx, companyId)) ?? "";
   }
 
+  const leaderError = await directLeaderError(ctx, {
+    leaderId: parsed.data.directLeaderId,
+    companyId,
+  });
+  if (leaderError) {
+    return {
+      ok: false,
+      error: "Verifique os campos.",
+      fieldErrors: { directLeaderId: leaderError },
+    };
+  }
+
   const passwordHash = await hash(generateProvisionalPassword());
 
   let createdId: string | undefined;
@@ -238,6 +296,8 @@ export async function createMember(
           email: parsed.data.email,
           passwordHash,
           name: parsed.data.name,
+          jobTitle: parsed.data.jobTitle,
+          directLeaderId: parsed.data.directLeaderId,
           role: "member",
           isActive: true,
           onboardingCompleted: false,
@@ -284,8 +344,8 @@ export async function createMember(
   return { ok: true };
 }
 
-/** Update name/email only. Never role, company, is_active or
- *  onboarding state. RLS scopes the UPDATE for admin; for
+/** Update name, email, job title and direct leader. Never role,
+ *  company, is_active or onboarding state. RLS scopes the UPDATE for admin; for
  *  super_admin it is transversal by design. A zero-row result means
  *  the target is outside the caller's scope (or gone). */
 export async function updateMember(
@@ -301,6 +361,8 @@ export async function updateMember(
   const parsed = UpdateMemberSchema.safeParse({
     name: formData.get("name"),
     email: formData.get("email"),
+    jobTitle: formData.get("jobTitle"),
+    directLeaderId: formData.get("directLeaderId"),
   });
   if (!parsed.success) {
     const fieldErrors: Record<string, string> = {};
@@ -311,6 +373,31 @@ export async function updateMember(
     return { ok: false, error: "Verifique os campos.", fieldErrors };
   }
 
+  // The leader must be of the target's company: read it (super_admin edits
+  // any company; for admin, RLS already limits this to their own).
+  const target = await withTenant(ctx, (tx) =>
+    tx
+      .select({ companyId: users.companyId })
+      .from(users)
+      .where(and(eq(users.id, id), manageableRoleCondition(ctx)))
+      .limit(1),
+  );
+  if (!target[0]?.companyId) {
+    return { ok: false, error: "Colaborador não encontrado." };
+  }
+  const leaderError = await directLeaderError(ctx, {
+    leaderId: parsed.data.directLeaderId,
+    companyId: target[0].companyId,
+    selfId: id,
+  });
+  if (leaderError) {
+    return {
+      ok: false,
+      error: "Verifique os campos.",
+      fieldErrors: { directLeaderId: leaderError },
+    };
+  }
+
   try {
     const updated = await withTenant(ctx, (tx) =>
       tx
@@ -318,6 +405,8 @@ export async function updateMember(
         .set({
           name: parsed.data.name,
           email: parsed.data.email,
+          jobTitle: parsed.data.jobTitle,
+          directLeaderId: parsed.data.directLeaderId,
           updatedAt: new Date(),
         })
         .where(and(eq(users.id, id), manageableRoleCondition(ctx)))
@@ -492,13 +581,15 @@ export async function resendOnboardingAction(
 
 /**
  * Bulk-import members from an uploaded .xlsx (the "Importar modelo
- * preenchido" flow). ALL-OR-NOTHING: if any row fails validation, is a
- * duplicate (in-file or already registered), or the batch would exceed
- * the company's contracted max_users, nothing is written and the
- * specific problems come back for the admin to fix. On success every
- * row is inserted as a pending member (same shape as createMember);
- * when `sendOnboarding` is checked each also gets an onboarding e-mail
- * (non-fatal per row, tallied in the result).
+ * preenchido" flow). What each row does is decided by planMemberImport
+ * (import-plan.ts): a new e-mail becomes a pending member (same shape as
+ * createMember), an e-mail already in the company updates that person
+ * (name; title and direct leader when filled), and leaders are linked by
+ * e-mail. ALL-OR-NOTHING: if any row has a problem or the new people would
+ * exceed the company's contracted max_users, nothing is written and the
+ * specific problems come back for the admin to fix. When `sendOnboarding`
+ * is checked, each NEW person gets an onboarding e-mail (non-fatal per
+ * row, tallied in the result).
  *
  * companyId resolution mirrors createMember: admin → own company;
  * super_admin → the submitted UUID re-validated against the real list.
@@ -570,111 +661,36 @@ export async function importMembersFromExcel(
     return { ok: false, error: "A planilha não tem nenhuma linha preenchida." };
   }
 
-  // Per-row field validation — reuse CreateMemberSchema so the rules
-  // match individual cadastro exactly (email lowercased/trimmed, etc.).
-  const rowErrors: ImportRowError[] = [];
-  const validated: { row: number; name: string; email: string }[] = [];
-  for (const r of parsed.rows) {
-    const v = CreateMemberSchema.safeParse({ name: r.name, email: r.email });
-    if (!v.success) {
-      rowErrors.push({
-        row: r.row,
-        message: v.error.issues[0]?.message ?? "Linha inválida.",
-      });
-      continue;
-    }
-    validated.push({ row: r.row, name: v.data.name, email: v.data.email });
-  }
-
-  // Duplicate e-mails WITHIN the file (already lowercased by the schema).
-  const firstSeenAt = new Map<string, number>();
-  for (const v of validated) {
-    const prev = firstSeenAt.get(v.email);
-    if (prev !== undefined) {
-      rowErrors.push({
-        row: v.row,
-        message: `E-mail repetido na planilha (já aparece na linha ${prev}).`,
-      });
-    } else {
-      firstSeenAt.set(v.email, v.row);
-    }
-  }
-  const unique = validated.filter((v) => firstSeenAt.get(v.email) === v.row);
-
-  // E-mails already registered in this company.
-  if (unique.length > 0) {
-    const existing = await withTenant(ctx, (tx) =>
-      tx
-        .select({ email: users.email })
-        .from(users)
-        .where(
-          and(
-            eq(users.companyId, companyId),
-            inArray(
-              users.email,
-              unique.map((u) => u.email),
-            ),
-          ),
-        ),
-    );
-    const taken = new Set(existing.map((e) => e.email));
-    for (const u of unique) {
-      if (taken.has(u.email)) {
-        rowErrors.push({
-          row: u.row,
-          message: "Já existe colaborador com esse e-mail.",
-        });
-      }
-    }
-  }
-
-  // Capacity: active users + everyone we'd insert must fit max_users.
-  const toInsert = unique.filter(
-    (u) => !rowErrors.some((e) => e.row === u.row),
+  const existingByEmail = await loadMentionedUsers(ctx, companyId, parsed.rows);
+  const plan = planMemberImport(
+    parsed.rows,
+    existingByEmail,
+    ctx.role === "super_admin" ? "super_admin" : "admin",
   );
+
+  // Capacity: only the new people take a slot.
   const { maxUsers, activeCount } = await getCompanyCapacity(ctx, companyId);
   const remaining = maxUsers - activeCount;
   let capacityError: string | undefined;
-  if (toInsert.length > remaining) {
-    capacityError = `Importar ${toInsert.length} colaborador(es) excede o limite contratado: restam ${Math.max(remaining, 0)} vaga(s) de ${maxUsers}. Desative inativos ou contate a Serraggio.`;
+  if (plan.inserts.length > remaining) {
+    capacityError = `Importar ${plan.inserts.length} colaborador(es) novo(s) excede o limite contratado: restam ${Math.max(remaining, 0)} vaga(s) de ${maxUsers}. Desative inativos ou contate a Serraggio.`;
   }
 
   // All-or-nothing: any row problem or capacity overflow aborts before
   // writing. The admin fixes the sheet and re-imports.
-  if (rowErrors.length > 0 || capacityError) {
-    rowErrors.sort((a, b) => a.row - b.row);
+  if (plan.rowErrors.length > 0 || capacityError) {
     return {
       ok: false,
       error:
         capacityError ??
         "Algumas linhas têm problemas. Corrija e importe novamente.",
-      rowErrors,
+      rowErrors: plan.rowErrors,
     };
   }
 
-  // Insert all rows in one transaction (provisional hash per row, same
-  // pending shape as createMember). A unique/max_users race rolls the
-  // whole batch back — nothing partial.
-  const valuesWithHash = await Promise.all(
-    toInsert.map(async (u) => ({
-      companyId,
-      email: u.email,
-      passwordHash: await hash(generateProvisionalPassword()),
-      name: u.name,
-      role: "member" as const,
-      isActive: true,
-      onboardingCompleted: false,
-      createdBy: ctx.userId,
-    })),
-  );
   let inserted: { id: string; name: string; email: string }[];
   try {
-    inserted = await withTenant(ctx, (tx) =>
-      tx
-        .insert(users)
-        .values(valuesWithHash)
-        .returning({ id: users.id, name: users.name, email: users.email }),
-    );
+    inserted = await writeImportPlan(ctx, plan, { companyId, existingByEmail });
   } catch (err) {
     return { ok: false, error: mapDbError(err) };
   }
@@ -712,5 +728,99 @@ export async function importMembersFromExcel(
   }
 
   revalidatePath(LIST_PATH);
-  return { ok: true, imported: inserted.length, emailsSent, emailsFailed };
+  return {
+    ok: true,
+    imported: inserted.length,
+    updated: plan.updates.length,
+    emailsSent,
+    emailsFailed,
+  };
+}
+
+/** The company's users that the sheet mentions, as row e-mails (those rows
+ *  update) or leader e-mails (leaders can point at them). */
+async function loadMentionedUsers(
+  ctx: CompanyContext,
+  companyId: string,
+  rows: ParsedMemberRow[],
+): Promise<Map<string, ExistingCompanyUser>> {
+  const mentioned = [
+    ...new Set(
+      rows
+        .flatMap((r) => [r.email, r.leaderEmail])
+        .map((e) => e.trim().toLowerCase())
+        .filter((e) => e !== ""),
+    ),
+  ];
+  if (mentioned.length === 0) return new Map();
+  const found = await withTenant(ctx, (tx) =>
+    tx
+      .select({ id: users.id, email: users.email, role: users.role })
+      .from(users)
+      .where(and(eq(users.companyId, companyId), inArray(users.email, mentioned))),
+  );
+  // Company users are admins or members; super_admin has no company.
+  return new Map(
+    found.map((u) => [
+      u.email,
+      { id: u.id, email: u.email, role: u.role as "admin" | "member" },
+    ]),
+  );
+}
+
+/**
+ * Write an import plan in ONE transaction (a unique/max_users race or a
+ * leader rejected by the M0040 trigger rolls everything back): insert the
+ * new people (pending, same shape as createMember), update the existing
+ * ones (a blank title keeps the current one), then link direct leaders,
+ * now that every leader exists. Returns the inserted people for the
+ * onboarding e-mails.
+ */
+async function writeImportPlan(
+  ctx: CompanyContext,
+  plan: ImportPlan,
+  input: { companyId: string; existingByEmail: Map<string, ExistingCompanyUser> },
+): Promise<{ id: string; name: string; email: string }[]> {
+  const insertValues = await Promise.all(
+    plan.inserts.map(async (u) => ({
+      companyId: input.companyId,
+      email: u.email,
+      passwordHash: await hash(generateProvisionalPassword()),
+      name: u.name,
+      jobTitle: u.jobTitle,
+      role: "member" as const,
+      isActive: true,
+      onboardingCompleted: false,
+      createdBy: ctx.userId,
+    })),
+  );
+  return withTenant(ctx, async (tx) => {
+    const inserted = insertValues.length
+      ? await tx
+          .insert(users)
+          .values(insertValues)
+          .returning({ id: users.id, name: users.name, email: users.email })
+      : [];
+    for (const u of plan.updates) {
+      await tx
+        .update(users)
+        .set({
+          name: u.name,
+          ...(u.jobTitle !== null ? { jobTitle: u.jobTitle } : {}),
+          updatedAt: new Date(),
+        })
+        .where(and(eq(users.id, u.id), manageableRoleCondition(ctx)));
+    }
+    const idByEmail = new Map(
+      [...input.existingByEmail.values()].map((u) => [u.email, u.id]),
+    );
+    for (const u of inserted) idByEmail.set(u.email, u.id);
+    for (const link of plan.leaderLinks) {
+      await tx
+        .update(users)
+        .set({ directLeaderId: idByEmail.get(link.leaderEmail)!, updatedAt: new Date() })
+        .where(eq(users.id, idByEmail.get(link.email)!));
+    }
+    return inserted;
+  });
 }

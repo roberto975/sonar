@@ -3,6 +3,7 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 import { withTenant } from "@/db";
 import {
   cycleAssignments,
+  cycleEvaluatees,
   cycleSnapshotQuestions,
   cycleSnapshotSections,
   cycleSnapshotTemplateSections,
@@ -52,6 +53,9 @@ export interface AssignmentForResponse {
   evaluationPeriodEnd: Date;
   evaluateeName: string;
   evaluateeEmail: string;
+  /** Job title frozen at activation (cycle_evaluatees, M0040); null when
+   *  the person had none or the cycle predates M0040. */
+  evaluateeJobTitle: string | null;
   roleName: string;
   isSelf: boolean;
   /** The cycle tells self-assessors their answers are identified (M0038);
@@ -106,11 +110,19 @@ export async function loadAssignmentForResponse(
         responseWindowEnd: cycles.responseWindowEnd,
         evaluateeName: users.name,
         evaluateeEmail: users.email,
+        evaluateeJobTitle: cycleEvaluatees.jobTitle,
         roleName: evaluatorRoleCategories.displayName,
       })
       .from(cycleAssignments)
       .innerJoin(cycles, eq(cycles.id, cycleAssignments.cycleId))
       .innerJoin(users, eq(users.id, cycleAssignments.evaluateeId))
+      .leftJoin(
+        cycleEvaluatees,
+        and(
+          eq(cycleEvaluatees.cycleId, cycleAssignments.cycleId),
+          eq(cycleEvaluatees.evaluateeId, cycleAssignments.evaluateeId),
+        ),
+      )
       .innerJoin(
         evaluatorRoleCategories,
         eq(
@@ -198,6 +210,7 @@ export async function loadAssignmentForResponse(
         evaluationPeriodEnd: row.evaluationPeriodEnd,
         evaluateeName: row.evaluateeName,
         evaluateeEmail: row.evaluateeEmail,
+        evaluateeJobTitle: row.evaluateeJobTitle,
         roleName: row.roleName,
         isSelf: row.evaluatorId === row.evaluateeId,
         selfAssessmentDisclosed: row.selfAssessmentDisclosed,

@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 
 import { updateMember } from "../actions";
+import { JobFields, type LeaderOption } from "./JobFields";
 
 const INPUT_CLASS =
   "w-full rounded-md border border-border-strong bg-surface-card text-base text-text-primary focus:border-sonar-500 focus:outline-none focus:shadow-[0_0_0_3px_color-mix(in_oklab,var(--sonar-500)_18%,transparent)]";
@@ -17,7 +18,7 @@ const INPUT_STYLE: React.CSSProperties = {
 };
 
 /**
- * Edit form (name/email only), rendered inside the shared <Modal>
+ * Edit form (name, e-mail, job title, direct leader), rendered inside the shared <Modal>
  * (COMMIT 4). Same client form-action pattern as CreateMemberForm:
  * reads updateMember's ActionResult, bubbles success up (parent closes
  * + flashes), paints inline errors on failure. Hidden `id` matches the
@@ -28,12 +29,19 @@ export function EditMemberForm({
   id,
   defaultName,
   defaultEmail,
+  defaultJobTitle,
+  defaultLeaderId,
+  leaderOptions,
   onCancel,
   onSuccess,
 }: {
   id: string;
   defaultName: string;
   defaultEmail: string;
+  defaultJobTitle: string | null;
+  defaultLeaderId: string | null;
+  /** Without the person themself. */
+  leaderOptions: LeaderOption[];
   onCancel: () => void;
   onSuccess: () => void;
 }) {
@@ -94,6 +102,15 @@ export function EditMemberForm({
         defaultValue={defaultEmail}
         disabled={isPending}
         error={fieldErrors.email}
+      />
+      <JobFields
+        defaultJobTitle={defaultJobTitle ?? ""}
+        defaultLeaderId={defaultLeaderId ?? ""}
+        leaderOptions={leaderOptions}
+        disabled={isPending}
+        fieldErrors={fieldErrors}
+        inputClassName={INPUT_CLASS}
+        inputStyle={INPUT_STYLE}
       />
 
       <div className="flex items-center gap-3">

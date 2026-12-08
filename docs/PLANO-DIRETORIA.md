@@ -27,7 +27,6 @@ O próximo ciclo da Jobin é um **teste das funcionalidades novas**. A ordem da 
 
 | # | PR | Migration | Necessário até |
 |---|---|---|---|
-| 10 | Itens 3 + 7 — cargo e líder direto no cadastro/importação; cargo nos cabeçalhos | M0040 | quarta |
 | 11 | Item 1a — data de liberação + hiato | M0041 | quarta |
 | 12 | Item 1b — responsável pelo feedback: designação + área de devolutivas | M0042 | quarta (designação); fim da janela (leitura) |
 | 13 | Item 1c — avaliação identificada do responsável | M0043 | quarta |
@@ -42,17 +41,6 @@ Os números das migrations seguem a ordem acima e mudam se a ordem mudar. Toda m
 ---
 
 ## 3. Escopo de cada PR
-
-### PR 10 — Itens 3 + 7: cadastro
-- **Banco:**
-  - `users.job_title` (opcional, até 100 caracteres).
-  - `users.direct_leader_id` (opcional). Uma CHECK impede a pessoa de ser líder de si mesma e um trigger garante líder e liderado na mesma empresa.
-- **Telas e importação:** criar/editar colaborador; Excel de importação com as colunas opcionais "Cargo" e "E-mail do líder direto" (importação em duas passadas).
-- **Cargo congelado na ativação**, na tabela nova `cycle_evaluatees` (uma linha por avaliado por ciclo; RLS ENABLE + FORCE). O ciclo novo usa o cargo atual; um ciclo antigo mantém o cargo da época.
-  - Cabeçalho da avaliação: "Avaliando: Nome · Cargo".
-  - Também aparece no relatório e no PDF.
-  - A Tela 6 avisa quando há avaliados sem cargo.
-- **Onboarding pendente não impede participação**, como avaliado ou avaliador (confirmado no código em 07/12).
 
 ### PR 11 — Item 1a: data de liberação
 - **Banco:** `cycles.report_release_at`, definida na Tela 1. Padrão: fim da janela + 14 dias; mínimo: 1 dia depois do fim da janela.
@@ -138,9 +126,7 @@ Os números das migrations seguem a ordem acima e mudam se a ordem mudar. Toda m
 ## 4. Decisões registradas em 07/12/2026
 
 - **Item 1:** opção A (avaliação identificada do responsável). A nota dele entra na nota final; o quórum de anonimato conta só anônimos; hiato padrão de 14 dias, mínimo de 1; o avaliado vê a data de liberação; o admin não vê o próprio relatório antes da liberação.
-- **Item 3:** cargo congelado na ativação.
 - **Item 5:** filtro restritivo e ao vivo, com o critério de aceite do envio (§6, "Envio da avaliação").
-- **Item 7:** quem ainda não fez onboarding pode participar.
 - **Item 8:** "como ler" sempre aberto ao abrir o relatório.
 - **Reset de senha:** opção R1; `super_admin` só via SQL.
 - **Planilha de notas do admin:** continua aberta. Exceção: quando o admin foi um de exatamente 2 avaliadores de uma pessoa, a nota final dela sai em branco para ele (M0037, `ANONYMITY.md` §3.13).
@@ -180,6 +166,12 @@ Preenchidos à medida que cada PR entra; viram o roteiro da rodada de teste com 
 - **Cron:** o ciclo de teste fecha sozinho na primeira execução do cron (03:00 UTC) depois do fim da janela, com `cron.daily_run` e `cyclesClosed: 1` no Better Stack.
 - **Ciclo com prazo vencido e ainda aberto:** na lista de ciclos e na home do admin ele aparece como "Aguardando encerramento". Nos detalhes, um aviso diz quando o prazo terminou e traz o botão "Encerrar ciclo" em destaque; encerrar por ali libera os relatórios na hora. As datas da página de detalhes seguem o horário de Brasília (o prazo "até 09/12" não aparece mais como 10/12).
 - **Admin que avaliou alguém (M0037):** na página do ciclo encerrado, a pessoa que ele avaliou aparece com "Você avaliou" no lugar de "Baixar PDF", e o link direto do PDF responde com a mesma explicação. Na planilha, a linha dela vem completa se houve 3 ou mais avaliadores; com exatamente 2, as notas vêm em branco com "Nota oculta: você avaliou esta pessoa". Os demais PDFs e notas continuam disponíveis, e o admin continua lendo o próprio relatório.
+- **Cargo e líder direto (itens 3 e 7, M0040):**
+  - em Colaboradores, cadastrar e editar com Cargo e Líder direto (opcionais); a lista mostra os dois abaixo do nome; o líder não pode ser a própria pessoa;
+  - importar o modelo novo (Nome, E-mail, Cargo, E-mail do líder direto) misturando pessoas novas e já cadastradas: as novas são cadastradas, as existentes têm nome, cargo e líder atualizados; cargo ou líder em branco não apagam nada; um líder inexistente ou uma linha com erro cancelam tudo, e a lista de problemas aponta a linha;
+  - na Tela 6, avaliados sem cargo aparecem num aviso que não impede iniciar;
+  - num ciclo iniciado depois disso: "Avaliando: Nome · Cargo" na avaliação, "Cargo: …" no cabeçalho do relatório e no PDF; mudar o cargo depois não altera o ciclo;
+  - quem ainda não fez onboarding pode ser avaliado e avaliar (comportamento confirmado em 07/12).
 - **Interpretação da pergunta (item 2, M0039):** em Perguntas, o admin preenche "Como interpretar esta pergunta" (opcional, até 1000 caracteres; a lista mostra o começo do texto). Num ciclo ativado depois disso, a tela de avaliação mostra "Como interpretar esta pergunta" recolhido abaixo da pergunta, e o relatório e o PDF também mostram o texto. Editar a interpretação depois da ativação não muda o ciclo em andamento.
 - **Autoavaliação identificada (item 6, M0038):** num ciclo novo, a tela de autoavaliação diz que ela é identificada (notas e comentários vão para o relatório, lido pelo avaliado, pelo responsável e pela administração) e não mostra aviso de anonimato, alerta de estilo de escrita nem o "?" de orientação. As outras avaliações continuam com o aviso de anonimato. No relatório e no PDF, o comentário de self aparece em cada pergunta como "Comentário da autoavaliação", separado dos comentários dos avaliadores; o PDF que o admin baixa também o traz. Num ciclo criado antes da M0038, o avaliado vê o próprio comentário de self e o PDF do admin não o traz.
 - **Período avaliado (item 4):** o cabeçalho da tela de avaliação mostra "Ciclo · Período avaliado: DD/MM/AAAA–DD/MM/AAAA · Papel", também na autoavaliação. O relatório e o PDF já traziam o período no cabeçalho.
