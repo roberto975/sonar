@@ -15,6 +15,7 @@
  *   - both keys must be set in .env.dev.local: nothing falls back to
  *     .env.local, so a missing key stops the run instead of reaching
  *     production;
+ *   - the two URLs must use different roles (app role vs owner role);
  *   - neither dev URL may point at a Neon endpoint that .env.local uses,
  *     which catches production pasted into the dev file.
  * The script never prints a connection string or a host, only which guard
@@ -69,6 +70,16 @@ function loadDevTarget() {
   const devEndpoints = URL_KEYS.map((key) => neonEndpoint(devVars[key]));
   if (devEndpoints.includes(null)) {
     fail(`a URL in ${DEV_ENV_FILE} could not be parsed.`);
+  }
+  // DATABASE_URL must be the app role (sonar_app, no BYPASSRLS): with the
+  // owner role there, every RLS test in db:check would read past the policies.
+  const [appRole, ownerRole] = URL_KEYS.map(
+    (key) => new URL(devVars[key]).username,
+  );
+  if (appRole === ownerRole) {
+    fail(
+      `DATABASE_URL and DATABASE_URL_UNPOOLED in ${DEV_ENV_FILE} use the same role. DATABASE_URL must connect as the app role (sonar_app).`,
+    );
   }
 
   if (existsSync(MAIN_ENV_FILE)) {
