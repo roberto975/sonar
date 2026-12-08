@@ -38,6 +38,7 @@ Estes existem antes de qualquer código. Toda decisão técnica precisa respeit�
 - Submissões passam por **buffer + embaralhamento**: respostas vão pra `pending_submissions` **no mesmo banco** (Neon, transação ACID atômica com `cycle_assignments.is_completed`), e o worker do cron, **no fechamento do ciclo**, embaralha + aplica a cascata de agrupamento **sobre o conjunto final de respondentes** + grava em batch em `responses` (com `inserted_at_day` `DATE`, sem timestamp preciso), eliminando correlação por timestamp. O agrupamento roda **uma única vez, no fechamento** (decisão 2026-06-09): incremental deixava bucket sub-≥3 no relatório (ver `ANONYMITY.md` §3.10), e enquanto o ciclo está ativo não há relatório. Ver `ANONYMITY.md` §3.3 + §3.9–§3.11. (Design original era Redis/Upstash; migrado pra Postgres em 2026-05-21 — atomicidade ACID + auditabilidade via SQL + uma dependência a menos.)
 - Logs da aplicação **nunca** registram conjuntamente identidade do respondente + conteúdo da resposta. Em rotas de submissão, logging é mínimo.
 - Relatórios aplicam a regra de agrupamento por **partição contígua** na hierarquia (bucket ≥3; total não-self == 2 → bucket sintético "Geral"; < 2 → relatório suprimido) — algoritmo e racional em `ANONYMITY.md` §3.5. A regra roda **uma única vez, no fechamento**, pelo worker; single source of truth é `responses.evaluator_role` (pós-agrupamento), e a composição dos buckets é persistida em `cycle_report_meta.buckets` (M0031) pro relatório exibir sem recomputar.
+- **Quem avaliou anonimamente não lê o relatório de quem avaliou** (ataque de subtração, `ANONYMITY.md` §3.13). Hoje vale para o admin (M0037, RLS + aplicação): sem PDF de quem ele avaliou e, com exatamente 2 avaliadores, sem a nota final na planilha. Todo novo leitor de relatório (ex.: responsável pelo feedback) precisa passar por essa regra antes de ganhar acesso.
 
 ### 2.2 Honestidade sobre limites
 - Nunca prometer "100% anônimo". Sempre comunicar como "anonimato auditável" com escopo claro.
@@ -141,7 +142,7 @@ A árvore acima é o desenho original; a estrutura real segue esse espírito com
 ## 5. Estado atual (07/12/2026)
 
 - ✅ V1 entregue e em uso pela Jobin: auth (login + onboarding + JWT Plano B), multi-tenancy (RLS forçada + `sonar_app`), CRUDs admin, wizard de ciclo (6 telas), pipeline anônimo completo (submit single-session → `pending_submissions` → shuffle de fechamento → `responses`), relatório + PDF do avaliado, exports do admin (PDF por avaliado + planilha de notas), e-mails (onboarding, convite, lembrete, resultados), headers de segurança, rate limit, `/api/audit/schema-hash`, `/configuracoes`, trilha externa (Better Stack), README + LICENSE.
-- ✅ 37 migrations (M0000–M0036); testes vitest no CI (lint/typecheck/test/build).
+- ✅ 38 migrations (M0000–M0037); testes vitest no CI (lint/typecheck/test/build).
 - ✅ Repositório **público** no GitHub.
 - ✅ Cron diário (`/api/cron/daily`) rodando desde 08/12/2026. Até então nunca tinha rodado com sucesso: o `CRON_SECRET` estava ausente ou divergente no ambiente Production da Vercel, e a rota respondia 401 sem log. O PR 5 de `docs/PLANO-DIRETORIA.md` faz a rota registrar o motivo de recusas e falhas.
 - ✅ Dependências atualizadas em 08/12/2026 (Next 16.4.5, Auth.js beta.32, zod, ws e as indiretas). Os alertas restantes estão triados em `TODO.md`.
@@ -187,6 +188,7 @@ Nenhuma aberta hoje. As decisões de arquitetura do pedido da diretoria (07/12/2
 
 ### Banco / Drizzle
 - Toda alteração de schema passa por migration explícita (`drizzle-kit generate` → revisar SQL → `drizzle-kit migrate`). **Nunca** `drizzle-kit push`, nem em produção nem em dev.
+- A migration vai primeiro para o branch `dev` do Neon (`npm run db:migrate:dev` + `npm run db:check:dev`, que leem o `.env.dev.local` via `scripts/db-dev.mjs` e se recusam a rodar contra o mesmo endpoint do `.env.local`), depois para produção (`npm run db:migrate`), e só então o PR é mergeado.
 - Schema é uma **pasta** (`src/db/schema/*.ts`), uma tabela ou tabelas-de-um-bloco por arquivo. Re-exports centralizados em `src/db/schema/index.ts`.
 - Comentários SQL no schema explicando *por que* uma decisão foi tomada (especialmente nas tabelas relacionadas a anonimato).
 - Toda tabela com escopo de empresa carrega `company_id` (FK pra `companies`) e tem RLS habilitado. `super_admin` opera transversal — sem `company_id`.

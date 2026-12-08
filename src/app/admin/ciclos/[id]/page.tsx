@@ -3,7 +3,11 @@ import { redirect } from "next/navigation";
 
 import { getCompanyContext } from "@/lib/auth/context";
 
-import { getCycleAnyCompany, getCycleSummary } from "../queries";
+import {
+  getCycleAnyCompany,
+  getCycleSummary,
+  listEvaluateesRatedByViewer,
+} from "../queries";
 import { CloseCycleButton } from "./CloseCycleButton";
 
 /**
@@ -27,6 +31,12 @@ export default async function CycleDetailsPage(props: {
 
   const summary = await getCycleSummary(ctx, id);
   if (!summary) redirect("/admin/ciclos?error=not_found");
+
+  // Reports exist only once closed; before that there is nothing to withhold.
+  const ratedByViewer =
+    summary.cycle.status === "closed"
+      ? await listEvaluateesRatedByViewer(ctx, id)
+      : new Set<string>();
 
   const statusLabel =
     summary.cycle.status === "active" ? "Ativo" : "Encerrado";
@@ -181,21 +191,37 @@ export default async function CycleDetailsPage(props: {
                         {pct}%
                       </span>
                     </div>
-                    {summary.cycle.status === "closed" && (
-                      // Per-evaluatee report PDF (M0033) — the same
-                      // post-grouping document the evaluatee downloads.
-                      <a
-                        href={`/admin/ciclos/${id}/relatorio/${e.id}/pdf`}
-                        className="rounded-[var(--radius-md)] border border-border-default px-2.5 py-1 text-xs font-medium text-text-secondary transition-colors hover:text-text-primary"
-                      >
-                        Baixar PDF
-                      </a>
-                    )}
+                    {summary.cycle.status === "closed" &&
+                      (ratedByViewer.has(e.id) ? (
+                        // M0037: the admin rated this person, so the report
+                        // would let them subtract their own answers.
+                        <span className="text-xs text-text-secondary">
+                          Você avaliou
+                        </span>
+                      ) : (
+                        // Per-evaluatee report PDF (M0033) — the same
+                        // post-grouping document the evaluatee downloads.
+                        <a
+                          href={`/admin/ciclos/${id}/relatorio/${e.id}/pdf`}
+                          className="rounded-[var(--radius-md)] border border-border-default px-2.5 py-1 text-xs font-medium text-text-secondary transition-colors hover:text-text-primary"
+                        >
+                          Baixar PDF
+                        </a>
+                      ))}
                   </div>
                 </li>
               );
             })}
           </ul>
+        )}
+        {ratedByViewer.size > 0 && (
+          <p className="mt-3 text-xs text-text-secondary">
+            O relatório de quem você avaliou neste ciclo não fica disponível
+            para você: conhecendo as próprias respostas, daria para separá-las
+            das respostas dos outros avaliadores. Na planilha de notas, a nota
+            dessas pessoas fica em branco quando elas tiveram só 2
+            avaliadores.
+          </p>
         )}
       </Section>
     </div>

@@ -6,6 +6,7 @@ import { getCompanyContext } from "@/lib/auth/context";
 import { audit } from "@/lib/logger";
 import { renderReportPdfResponse } from "@/lib/reports/pdf/serve";
 import { getEvaluateeReport } from "@/lib/reports/query";
+import { getEvaluateesRatedBy } from "@/lib/reports/rater-access";
 
 /**
  * Sonar — GET /admin/ciclos/[id]/relatorio/[evaluateeId]/pdf.
@@ -21,6 +22,11 @@ import { getEvaluateeReport } from "@/lib/reports/query";
  * evaluatee lookup runs under the caller's tenant context, so a foreign
  * evaluateeId resolves to nothing (RLS) → 404; every report read inside
  * getEvaluateeReport is RLS-scoped the same way.
+ *
+ * An admin who rated this evaluatee in the cycle gets 403: knowing their own
+ * answers, they could subtract them from the report (docs/ANONYMITY.md
+ * §3.13). M0037 hides the same rows in RLS; the check here turns what would
+ * be an empty report into a clear message.
  */
 export async function GET(
   _request: Request,
@@ -38,15 +44,26 @@ export async function GET(
     return new Response("Forbidden", { status: 403 });
   }
 
-  const [evaluatee] = await withTenant(ctx, (tx) =>
-    tx
+  const { evaluatee, ratedByReader } = await withTenant(ctx, async (tx) => {
+    const [user] = await tx
       .select({ name: users.name, email: users.email })
       .from(users)
       .where(eq(users.id, evaluateeId))
-      .limit(1),
-  );
+      .limit(1);
+    // super_admin never takes part in a cycle, so only an admin can have rated.
+    const rated =
+      ctx.role === "admin" &&
+      (await getEvaluateesRatedBy(tx, cycleId, ctx.userId)).has(evaluateeId);
+    return { evaluatee: user, ratedByReader: rated };
+  });
   if (!evaluatee) {
     return new Response("Avaliado não encontrado.", { status: 404 });
+  }
+  if (ratedByReader) {
+    return new Response(
+      "Você avaliou esta pessoa neste ciclo. Para proteger o anonimato dos outros avaliadores, o relatório dela não fica disponível para você.",
+      { status: 403, headers: { "Content-Type": "text/plain; charset=utf-8" } },
+    );
   }
 
   const view = await getEvaluateeReport(ctx, cycleId, evaluateeId);

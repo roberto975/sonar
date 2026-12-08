@@ -41,7 +41,9 @@
  *   - super_admin: FOR ALL (read, plus shuffle worker's INSERT,
  *     plus cascade DELETE).
  *   - admin: FOR SELECT, scoped to own company via cycle_id →
- *     cycles.company_id.
+ *     cycles.company_id, minus the rows about any evaluatee the admin
+ *     rated in that cycle (M0037: the admin could subtract their own
+ *     answers; docs/ANONYMITY.md §3.13).
  *   - member: FOR SELECT, scoped to OWN responses (where the
  *     member is the evaluatee — they may read what was said
  *     ABOUT them, not what other members said about others).

@@ -1,7 +1,9 @@
 import { defineConfig } from "drizzle-kit";
 import { config as loadEnv } from "dotenv";
 
-loadEnv({ path: ".env.local" });
+// scripts/db-dev.mjs sets SONAR_DB_ENV_FILE to point migrations at the Neon
+// dev branch; every other run reads .env.local.
+loadEnv({ path: process.env.SONAR_DB_ENV_FILE ?? ".env.local" });
 
 const url = process.env.DATABASE_URL_UNPOOLED;
 if (!url) {

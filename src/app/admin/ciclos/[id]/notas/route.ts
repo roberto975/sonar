@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import ExcelJS from "exceljs";
 
 import { withTenant } from "@/db";
@@ -6,6 +6,10 @@ import { cycleReportMeta, cycles, users } from "@/db/schema";
 import { getCompanyContext } from "@/lib/auth/context";
 import { audit } from "@/lib/logger";
 import { slugify } from "@/lib/reports/pdf/serve";
+import {
+  finalScoreExposesCoRater,
+  getEvaluateesRatedBy,
+} from "@/lib/reports/rater-access";
 
 /**
  * Sonar — GET /admin/ciclos/[id]/notas: the cycle's final scores as an
@@ -19,7 +23,25 @@ import { slugify } from "@/lib/reports/pdf/serve";
  * The sheet leads with the administrative-use caveat (docs/LIMITS.md §1):
  * the export is exactly the artifact that invites score-based decisions,
  * so the warning travels INSIDE the file, not just on a page somewhere.
+ *
+ * One exception per reader (docs/ANONYMITY.md §3.13): when the admin was one
+ * of exactly 2 non-self raters of an evaluatee, that evaluatee's scores are
+ * left blank, because 2 × final score − own score = the other rater's score.
+ * M0037 hides that cycle_report_meta row from the admin in RLS, so the row
+ * comes back from the rated set instead of the meta query.
  */
+
+const HIDDEN_SITUATION = "Nota oculta: você avaliou esta pessoa";
+
+interface SheetRow {
+  name: string;
+  email: string;
+  evaluators: number | "—";
+  finalScore: number | "—";
+  selfScore: number | "—";
+  situation: string;
+}
+
 export async function GET(
   _request: Request,
   props: { params: Promise<{ id: string }> },
@@ -44,8 +66,9 @@ export async function GET(
       .limit(1);
     if (!cycle) return null;
 
-    const rows = await tx
+    const metaRows = await tx
       .select({
+        evaluateeId: cycleReportMeta.evaluateeId,
         name: users.name,
         email: users.email,
         nonSelfRespondentCount: cycleReportMeta.nonSelfRespondentCount,
@@ -54,8 +77,30 @@ export async function GET(
       })
       .from(cycleReportMeta)
       .innerJoin(users, eq(users.id, cycleReportMeta.evaluateeId))
-      .where(eq(cycleReportMeta.cycleId, cycleId))
-      .orderBy(users.name);
+      .where(eq(cycleReportMeta.cycleId, cycleId));
+
+    // super_admin never takes part in a cycle, so only an admin can have rated.
+    const rated =
+      ctx.role === "admin"
+        ? await getEvaluateesRatedBy(tx, cycleId, ctx.userId)
+        : new Set<string>();
+
+    // Rated evaluatees whose meta row RLS withheld (the 2-rater case). An
+    // evaluatee the admin rated always has a meta row once the cycle closes,
+    // so a missing one is the M0037 exception.
+    const visibleIds = new Set(metaRows.map((row) => row.evaluateeId));
+    const withheldIds = [...rated].filter((id) => !visibleIds.has(id));
+    const withheld = withheldIds.length
+      ? await tx
+          .select({ name: users.name, email: users.email })
+          .from(users)
+          .where(inArray(users.id, withheldIds))
+      : [];
+
+    const rows: SheetRow[] = [
+      ...metaRows.map((row) => toSheetRow(row, rated.has(row.evaluateeId))),
+      ...withheld.map((user) => hiddenSheetRow(user)),
+    ].sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
 
     return { cycle, rows };
   });
@@ -113,16 +158,13 @@ export async function GET(
   header.font = { bold: true };
 
   for (const row of result.rows) {
-    const hasQuorum = row.nonSelfRespondentCount >= 2;
     sheet.addRow([
       row.name,
       row.email,
-      row.nonSelfRespondentCount,
-      hasQuorum && row.finalScore !== null ? Number(row.finalScore) : "—",
-      hasQuorum && row.finalScoreSelf !== null
-        ? Number(row.finalScoreSelf)
-        : "—",
-      hasQuorum ? "Disponível" : "Sem quórum (anonimato)",
+      row.evaluators,
+      row.finalScore,
+      row.selfScore,
+      row.situation,
     ]);
   }
 
@@ -135,4 +177,51 @@ export async function GET(
       "Content-Disposition": `attachment; filename="${filename}"`,
     },
   });
+}
+
+/** numeric column → sheet cell; "—" when the score doesn't exist. */
+function scoreCell(value: string | null): number | "—" {
+  return value === null ? "—" : Number(value);
+}
+
+function toSheetRow(
+  row: {
+    name: string;
+    email: string;
+    nonSelfRespondentCount: number;
+    finalScore: string | null;
+    finalScoreSelf: string | null;
+  },
+  ratedByReader: boolean,
+): SheetRow {
+  // RLS (M0037) already withholds these rows; the app applies the same rule
+  // so the sheet stays safe even if the policy is ever loosened.
+  if (
+    finalScoreExposesCoRater({
+      ratedByReader,
+      nonSelfRespondentCount: row.nonSelfRespondentCount,
+    })
+  ) {
+    return hiddenSheetRow(row);
+  }
+  const hasQuorum = row.nonSelfRespondentCount >= 2;
+  return {
+    name: row.name,
+    email: row.email,
+    evaluators: row.nonSelfRespondentCount,
+    finalScore: hasQuorum ? scoreCell(row.finalScore) : "—",
+    selfScore: hasQuorum ? scoreCell(row.finalScoreSelf) : "—",
+    situation: hasQuorum ? "Disponível" : "Sem quórum (anonimato)",
+  };
+}
+
+function hiddenSheetRow(user: { name: string; email: string }): SheetRow {
+  return {
+    name: user.name,
+    email: user.email,
+    evaluators: "—",
+    finalScore: "—",
+    selfScore: "—",
+    situation: HIDDEN_SITUATION,
+  };
 }

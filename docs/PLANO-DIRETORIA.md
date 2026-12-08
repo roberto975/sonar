@@ -14,7 +14,7 @@ O próximo ciclo da Jobin é um **teste das funcionalidades novas**. A ordem da 
 |---|---|
 | **Antes de ativar o ciclo** (quarta) | Tudo o que é congelado ou criado na ativação: interpretação das perguntas (snapshot), cargo congelado, data de liberação, responsável pelo feedback e a categoria da avaliação identificada dele, e-mail de convite com a comunicação pré-ciclo. |
 | **Durante a janela de resposta** | Tela de resposta: período no cabeçalho, aviso de autoavaliação identificada, interpretação da pergunta, filtro de comentários, envio que nunca perde respostas. |
-| **Antes do fim da janela** | Cron fechando o ciclo sozinho; leitura dos relatórios pelo responsável; regras de acesso do admin. |
+| **Antes do fim da janela** | Cron fechando o ciclo sozinho; leitura dos relatórios pelo responsável. |
 | **Antes da data de liberação** (fim da janela + 14 dias, por padrão) | Relatório orientado a desenvolvimento; comentário da autoavaliação no relatório. |
 
 **Forma de teste (decisão 07/12):** todos os PRs são publicados e testados juntos, numa única rodada com a diretoria, em vez de um teste por PR. Os critérios de aceite de todas as mudanças são consolidados no fim (§6).
@@ -27,7 +27,6 @@ O próximo ciclo da Jobin é um **teste das funcionalidades novas**. A ordem da 
 
 | # | PR | Migration | Necessário até |
 |---|---|---|---|
-| 4 | fix(privacy): restrição de acesso do admin a relatórios (detalhes no PR) | M0037 | fim da janela |
 | 5 | fix(cron): diagnóstico, correção e estado "janela encerrada" no admin | — | fim da janela |
 | 6 | fix(avaliar): o envio nunca perde respostas | — | quarta |
 | 7 | Item 4 — período avaliado no cabeçalho | — | quarta |
@@ -48,9 +47,6 @@ Os números das migrations seguem a ordem acima e mudam se a ordem mudar. Toda m
 ---
 
 ## 3. Escopo de cada PR
-
-### PR 4 — fix(privacy): restrição de acesso do admin a relatórios
-Escopo e racional descritos no próprio PR (o repositório é público; o detalhe entra junto com a correção). Cobre rota do PDF, planilha de notas, página do ciclo e RLS. Inclui o tooling para aplicar migrations no branch `dev` do Neon antes de produção (ver §5).
 
 ### PR 5 — fix(cron)
 - **Causa encontrada e corrigida por configuração em 08/12:** o cron nunca tinha rodado com sucesso porque o `CRON_SECRET` estava ausente ou divergente no ambiente Production da Vercel. A rota respondia 401 sem registrar nada. Depois de recriar a variável e fazer o redeploy, o "Run" fechou o ciclo demo da Serraggio e enviou os resultados.
@@ -190,7 +186,7 @@ O período aparece como mais uma informação do cabeçalho, sem elemento novo, 
 - **Item 7:** quem ainda não fez onboarding pode participar.
 - **Item 8:** "como ler" sempre aberto ao abrir o relatório.
 - **Reset de senha:** opção R1; `super_admin` só via SQL.
-- **Planilha de notas do admin:** continua aberta, com uma exceção pontual de segurança definida no PR 4 (detalhe no PR, após o merge).
+- **Planilha de notas do admin:** continua aberta. Exceção: quando o admin foi um de exatamente 2 avaliadores de uma pessoa, a nota final dela sai em branco para ele (M0037, `ANONYMITY.md` §3.13).
 - **Dependências:** atualização de segurança vira o PR 3, antes de qualquer funcionalidade.
 
 ---
@@ -202,7 +198,13 @@ O período aparece como mais uma informação do cabeçalho, sem elemento novo, 
 2. Ali rodam `npm run db:check`, `npm test`, `npm run build` e o smoke test.
 3. Só então a migration vai para produção, seguida do merge do PR.
 
-Antes de aplicar em produção, crie um ponto de restauração (branch do Neon a partir de produção). O PR 4 adiciona os scripts para apontar o `db:migrate`/`db:check` para o `dev` sem mexer no `.env.local`. Claude nunca lê nem edita arquivos `.env*`.
+Antes de aplicar em produção, crie um ponto de restauração (branch do Neon a partir de produção). Claude nunca lê nem edita arquivos `.env*`.
+
+Como apontar para o `dev` sem mexer no `.env.local`:
+1. Crie o arquivo `.env.dev.local` só com `DATABASE_URL` e `DATABASE_URL_UNPOOLED` do branch `dev` (Connection Details do Neon, mesmos papéis do `.env.local`). Ele fica fora do git pela regra `.env*`.
+2. Rode `npm run db:migrate:dev` e depois `npm run db:check:dev`.
+3. Os scripts se recusam a rodar se faltar uma das chaves ou se alguma URL apontar para o mesmo endpoint do `.env.local`.
+4. Produção continua com `npm run db:migrate` e `npm run db:check`.
 
 **Cron (funcionando desde 08/12):**
 - Sinal de execução bem-sucedida: a linha `daily_run` nos logs da Vercel e o evento `cron.daily_run` no Better Stack. Sem essa linha, o cron não rodou.
@@ -217,4 +219,5 @@ Preenchidos à medida que cada PR entra; viram o roteiro da rodada de teste com 
 
 - **Base atualizada (dependências, 08/12):** login, definição de senha no onboarding, envio de avaliação, relatório e PDF do avaliado, PDF e planilha do admin e importação de colaboradores por Excel funcionam como antes.
 - **Cron:** o ciclo de teste fecha sozinho na primeira execução do cron (03:00 UTC) depois do fim da janela, com `cron.daily_run` no Better Stack.
+- **Admin que avaliou alguém (M0037):** na página do ciclo encerrado, a pessoa que ele avaliou aparece com "Você avaliou" no lugar de "Baixar PDF", e o link direto do PDF responde com a mesma explicação. Na planilha, a linha dela vem completa se houve 3 ou mais avaliadores; com exatamente 2, as notas vêm em branco com "Nota oculta: você avaliou esta pessoa". Os demais PDFs e notas continuam disponíveis, e o admin continua lendo o próprio relatório.
 - **Envio da avaliação (PR 6 / PR 15):** se o botão de enviar pôde ser clicado e a memória local foi descartada, a avaliação está gravada. Sessão expirada, queda de rede ou comentário reprovado nunca apagam as respostas da tela.
