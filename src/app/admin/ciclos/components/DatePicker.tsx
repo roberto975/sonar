@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 
+import { toDateInputBRT } from "@/lib/dates";
+
 /**
  * Custom date picker. Native `<input type="date">` couldn't be themed
  * — the calendar icon is OS-rendered black and the popover ignores
@@ -171,9 +173,11 @@ function pad2(n: number): string {
   return n < 10 ? `0${n}` : String(n);
 }
 
+/** Today in Brasília, the same day the wizard's min/max bounds use
+ *  (Step1Basics), whatever the browser's timezone. */
 function todayParts(): DateParts {
-  const t = new Date();
-  return { year: t.getFullYear(), month: t.getMonth(), day: t.getDate() };
+  // toDateInputBRT always returns YYYY-MM-DD, so the parse cannot fail.
+  return parseYMD(toDateInputBRT(new Date()))!;
 }
 
 function compareParts(a: DateParts, b: DateParts): number {
@@ -276,8 +280,9 @@ function CalendarGrid({
   max: DateParts | null;
   onPick: (year: number, month: number, day: number) => void;
 }) {
-  const firstWeekday = new Date(year, month, 1).getDay();
-  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  // Calendar arithmetic on a UTC date: no timezone can shift the day.
+  const firstWeekday = new Date(Date.UTC(year, month, 1)).getUTCDay();
+  const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
 
   const cells: ({ day: number } | null)[] = [];
   for (let i = 0; i < firstWeekday; i++) cells.push(null);

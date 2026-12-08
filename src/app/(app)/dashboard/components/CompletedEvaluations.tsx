@@ -1,6 +1,7 @@
 "use client";
 
 import { Disclosure } from "@/components/ui/ExpandableSection";
+import { formatDateBRT } from "@/lib/dates";
 
 import { type CompletedEvaluation } from "../queries";
 
@@ -93,9 +94,4 @@ function groupByCycle(items: CompletedEvaluation[]): CycleGroup[] {
   );
 }
 
-function formatDate(d: Date): string {
-  const dd = String(d.getDate()).padStart(2, "0");
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const yyyy = d.getFullYear();
-  return `${dd}/${mm}/${yyyy}`;
-}
+const formatDate = formatDateBRT;

@@ -19,6 +19,9 @@
  * and keeps parsing/formatting in lockstep (an IANA-zone formatter would track
  * DST, a fixed-offset parser would not — divergence we don't want).
  *
+ * eslint.config.mjs bars the local-time getters and locale formatters
+ * everywhere else, so new screens go through these helpers.
+ *
  * TODO(roberto, v1.1): if Sonar ever serves a non-BRT tenant, or Brazil
  * reinstates DST, replace the fixed offset with a per-tenant IANA timezone
  * and Intl-based conversion.
