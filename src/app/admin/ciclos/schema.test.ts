@@ -20,32 +20,51 @@ function baseInput(overrides: Record<string, unknown> = {}) {
     commentsRequired: "false",
     hasSelfAssessment: "true",
     scaleId: VALID_SCALE_ID,
-    reportReleaseAt: "2025-08-14",
+    releaseGapDays: "14",
     ...overrides,
   };
 }
 
-describe("Step1Schema report release date (M0041)", () => {
-  it("stores the release at 00:00 BRT of the chosen day", () => {
+describe("Step1Schema report release (M0041; days after the window, 09/12/2026)", () => {
+  it("stores the release at 00:00 BRT, 14 days after the window's last day", () => {
     const parsed = Step1Schema.safeParse(baseInput());
     expect(parsed.success && parsed.data.reportReleaseAt.toISOString()).toBe(
       "2025-08-14T03:00:00.000Z",
     );
   });
 
-  it("accepts the day right after the window ends", () => {
-    expect(Step1Schema.safeParse(baseInput({ reportReleaseAt: "2025-08-01" })).success).toBe(
-      true,
+  it("follows the window when its last day changes", () => {
+    const parsed = Step1Schema.safeParse(
+      baseInput({ responseWindowEnd: "2025-07-10" }),
+    );
+    expect(parsed.success && parsed.data.reportReleaseAt.toISOString()).toBe(
+      "2025-07-24T03:00:00.000Z",
     );
   });
 
-  it("rejects a release on the window's last day", () => {
-    const parsed = Step1Schema.safeParse(baseInput({ reportReleaseAt: "2025-07-31" }));
-    expect(parsed.success).toBe(false);
-    if (!parsed.success) {
-      expect(parsed.error.issues.some((i) => i.path[0] === "reportReleaseAt")).toBe(true);
-    }
+  it("accepts 1 day (the day right after the window ends) and 30 days", () => {
+    const oneDay = Step1Schema.safeParse(baseInput({ releaseGapDays: "1" }));
+    expect(oneDay.success && oneDay.data.reportReleaseAt.toISOString()).toBe(
+      "2025-08-01T03:00:00.000Z",
+    );
+    const thirtyDays = Step1Schema.safeParse(baseInput({ releaseGapDays: "30" }));
+    expect(
+      thirtyDays.success && thirtyDays.data.reportReleaseAt.toISOString(),
+    ).toBe("2025-08-30T03:00:00.000Z");
   });
+
+  it.each(["0", "31", "-3", "2.5", "", "abc", null])(
+    "rejects %s days",
+    (releaseGapDays) => {
+      const parsed = Step1Schema.safeParse(baseInput({ releaseGapDays }));
+      expect(parsed.success).toBe(false);
+      if (!parsed.success) {
+        expect(
+          parsed.error.issues.some((i) => i.path[0] === "releaseGapDays"),
+        ).toBe(true);
+      }
+    },
+  );
 });
 
 describe("Step1Schema dates", () => {
@@ -82,7 +101,6 @@ describe("Step1Schema dates", () => {
         evaluationPeriodEnd: "2999-06-30",
         responseWindowStart: "2999-07-01",
         responseWindowEnd: "2999-07-31",
-        reportReleaseAt: "2999-08-14",
       }),
     );
     expect(parsed.success).toBe(false);

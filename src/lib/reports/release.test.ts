@@ -2,7 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import { parseStartDateBRT } from "@/lib/dates";
 
-import { defaultReleaseYmd, isReportReleased } from "./release";
+import {
+  defaultReleaseYmd,
+  isReportReleased,
+  isValidReleaseGap,
+  releaseGapDays,
+  releaseYmd,
+} from "./release";
 import { getReportStatus } from "./status";
 
 const RELEASE = parseStartDateBRT("2026-12-24");
@@ -23,6 +29,25 @@ describe("defaultReleaseYmd", () => {
   it("is 14 days after the window's last day, across months and years", () => {
     expect(defaultReleaseYmd("2026-12-10")).toBe("2026-12-24");
     expect(defaultReleaseYmd("2026-12-25")).toBe("2027-01-08");
+  });
+});
+
+describe("release gap in days", () => {
+  it("derives the release day from the window's last day and the gap", () => {
+    expect(releaseYmd("2026-12-09", 1)).toBe("2026-12-10");
+    expect(releaseYmd("2026-12-09", 30)).toBe("2027-01-08");
+  });
+
+  it("reads the gap back from the two days", () => {
+    expect(releaseGapDays("2026-12-09", "2026-12-10")).toBe(1);
+    expect(releaseGapDays("2026-12-09", "2026-12-23")).toBe(14);
+    expect(releaseGapDays("2026-12-09", "2027-01-22")).toBe(44);
+    expect(releaseGapDays("2026-12-09", "2026-12-09")).toBe(0);
+  });
+
+  it("accepts whole days from 1 to 30 only", () => {
+    expect([1, 14, 30].every(isValidReleaseGap)).toBe(true);
+    expect([0, 31, 44, 2.5, Number.NaN].some(isValidReleaseGap)).toBe(false);
   });
 });
 

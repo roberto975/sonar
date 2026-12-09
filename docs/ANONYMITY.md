@@ -537,7 +537,7 @@ A flag não muda depois de criada: um trigger rejeita qualquer alteração, incl
 
 ### 3.15 Liberação do relatório ao avaliado
 
-**O que muda (M0041, decisão 2026-12-07).** Cada ciclo novo tem uma data de liberação (`cycles.report_release_at`), escolhida na Tela 1 do wizard: por padrão 14 dias depois do fim da janela de resposta, no mínimo o dia seguinte. Entre o encerramento e essa data, a administração (e, a partir do PR 12, o responsável pelo feedback) lê os relatórios para preparar a devolutiva. O avaliado lê o próprio relatório a partir da data. No encerramento, ele recebe um e-mail com a data; na data, o e-mail de resultados.
+**O que muda (M0041, decisão 2026-12-07).** Cada ciclo novo tem uma data de liberação (`cycles.report_release_at`), definida na Tela 1 do wizard como um número de dias depois do fim da janela de resposta: de 1 a 30, padrão 14 (decisão 09/12/2026). A data é sempre derivada da janela e não muda depois que o ciclo é iniciado; hoje isso é garantido pela aplicação (nada grava a coluna fora do rascunho), e uma trava em trigger entra na próxima migration. Entre o encerramento e essa data, a administração (e, a partir do PR 12, o responsável pelo feedback) lê os relatórios para preparar a devolutiva. O avaliado lê o próprio relatório a partir da data. No encerramento, ele recebe um e-mail com a data; na data, o e-mail de resultados.
 
 **O admin também espera.** Um admin avaliado no ciclo não lê o próprio relatório antes da data: nem a página, nem o PDF, nem a linha dele na planilha de notas (que aparece com "Seu resultado: disponível em DD/MM").
 

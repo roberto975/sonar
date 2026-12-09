@@ -146,6 +146,7 @@ export function WizardShell({
           <Step3Categories
             cycleId={cycle.id}
             initial={draftState.participatingCategoryIds ?? []}
+            respondentsByEvaluatee={draftState.respondentsByEvaluatee ?? {}}
             availableCategories={availableCategories}
             onAdvance={onAdvance}
             onBack={() => goToStep(2)}

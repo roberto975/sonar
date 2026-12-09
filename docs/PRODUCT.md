@@ -193,7 +193,7 @@ Wizard de **6 telas**, navegação linear com indicador de progresso (stepper do
 - Nome do ciclo
 - **Propósito do ciclo** (`cycles.description`, opcional; antes "Descrição", renomeado em 07/12/2026, item 8b): para que serve o ciclo, em uma ou duas frases. Vai no convite e aparece na tela de avaliação.
 - Período de avaliação (data início + data fim)
-- **Liberação do relatório ao avaliado** (`cycles.report_release_at`, M0041 — decisão 07/12/2026): data em que o avaliado passa a ler o próprio relatório. Padrão: 14 dias depois do fim da janela de resposta; mínimo: o dia seguinte. Entre o encerramento e a data, só a administração e o responsável pelo feedback leem os relatórios (para preparar a devolutiva). A liberação é checada na leitura, então acontece no horário mesmo se o cron falhar. Ver `ANONYMITY.md` §3.15.
+- **Liberação do relatório ao avaliado** (`cycles.report_release_at`, M0041 — decisão 07/12/2026): data em que o avaliado passa a ler o próprio relatório. O admin escolhe **quantos dias depois do fim da janela de resposta** ela cai: de 1 a 30, padrão 14 (decisão 09/12/2026). A Tela 1 mostra a data resultante, que acompanha a janela: mudar o fim da janela move a liberação junto. (Até 09/12 o campo era uma data livre, que ficava parada quando a janela mudava.) **Depois que o ciclo é iniciado, a data não muda mais.** Entre o encerramento e a data, só a administração e o responsável pelo feedback leem os relatórios (para preparar a devolutiva). A liberação é checada na leitura, então acontece no horário mesmo se o cron falhar. Ver `ANONYMITY.md` §3.15.
 - **Escala de resposta**: select com as escalas ativas da empresa (default: "Concordância"), com **prévia ao vivo** dos 5 rótulos como aparecerão em cada pergunta. A escala é congelada no ciclo ao iniciar (`cycles.scale_id` → `scale_name`/`scale_labels`; ver `ANONYMITY.md` §3.12).
 - **Autoavaliação** (`cycles.has_self_assessment`, default: true): toggle **único do ciclo** — não é por colaborador (M0016). Quando ligado, a ativação cria automaticamente 1 assignment de self por avaliado (`populate_cycle_self_assignments`); quando desligado, nenhuma autoavaliação é gerada e qualquer INSERT manual de self-pair é rejeitado por trigger (`validate_cycle_assignment`).
 - **Configuração de comentários** (modelo C1):
@@ -209,8 +209,9 @@ Wizard de **6 telas**, navegação linear com indicador de progresso (stepper do
 - Botão "Próximo"
 
 **Tela 3 — Categorias participantes**
-- Toggle por categoria ativa da empresa (`evaluator_role_categories`), excluindo `self` (estrutural, governado pelo toggle da Tela 1).
+- Toggle por categoria ativa da empresa (`evaluator_role_categories`), excluindo as estruturais: `self` (governada pelo toggle da Tela 1) e `feedback_owner` (a avaliação identificada do responsável, criada na ativação).
 - Apenas as categorias marcadas aparecem como opção de papel na Tela 5.
+- Desmarcar uma categoria que já tem avaliadores atribuídos na Tela 5 **remove esses avaliadores do rascunho ao salvar**; a tela avisa quantos são antes. (Até 09/12/2026 eles ficavam no rascunho sem aparecer na Tela 5, e o salvamento da Tela 5 falhava sem saída.)
 - Botão "Próximo"
 
 **Tela 4 — Modelo por avaliado**

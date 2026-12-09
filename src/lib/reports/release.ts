@@ -12,17 +12,63 @@ import { addDaysYmd } from "@/lib/dates";
  * responses and cycle_report_meta (`report_release_at <= now()`), the
  * report status shown to the evaluatee (getReportStatus), and the e-mail
  * pickers (close notice before, results e-mail from the release on).
+ *
+ * How the date is chosen (decision 09/12/2026): the admin sets a number of
+ * DAYS after the response window's last day, from MIN to MAX, DEFAULT when
+ * untouched. The date is always derived from the window, so moving the
+ * window moves the release with it; before this the admin picked a date
+ * that stayed put when the window changed. The cycle stores the resulting
+ * instant, and nothing changes it once the cycle is started.
  */
 
 /** Days between the end of the response window and the default release. */
 export const DEFAULT_RELEASE_GAP_DAYS = 14;
+export const MIN_RELEASE_GAP_DAYS = 1;
+export const MAX_RELEASE_GAP_DAYS = 30;
+
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
 export function isReportReleased(releaseAt: Date | null, now: Date): boolean {
   return releaseAt === null || releaseAt.getTime() <= now.getTime();
 }
 
-/** The default release day (YYYY-MM-DD) for a window whose last day is
- *  `windowEndYmd`: 14 days later. Tela 1 pre-fills it. */
+/** The release day (YYYY-MM-DD) `gapDays` after a window whose last day is
+ *  `windowEndYmd`. */
+export function releaseYmd(windowEndYmd: string, gapDays: number): string {
+  return addDaysYmd(windowEndYmd, gapDays);
+}
+
+/** The default release day for a window: DEFAULT_RELEASE_GAP_DAYS later. */
 export function defaultReleaseYmd(windowEndYmd: string): string {
-  return addDaysYmd(windowEndYmd, DEFAULT_RELEASE_GAP_DAYS);
+  return releaseYmd(windowEndYmd, DEFAULT_RELEASE_GAP_DAYS);
+}
+
+export function isValidReleaseGap(gapDays: number): boolean {
+  return (
+    Number.isInteger(gapDays) &&
+    gapDays >= MIN_RELEASE_GAP_DAYS &&
+    gapDays <= MAX_RELEASE_GAP_DAYS
+  );
+}
+
+/**
+ * Whole days from the window's last day to the release day, both as
+ * YYYY-MM-DD. Calendar arithmetic in UTC, so no timezone shifts a day.
+ * NaN when either value is not a date.
+ */
+export function releaseGapDays(
+  windowEndYmd: string,
+  releaseDayYmd: string,
+): number {
+  return Math.round(
+    (utcMidnight(releaseDayYmd) - utcMidnight(windowEndYmd)) / MS_PER_DAY,
+  );
+}
+
+function utcMidnight(ymd: string): number {
+  const [year, month, day] = ymd.split("-").map(Number);
+  if (year === undefined || month === undefined || day === undefined) {
+    return Number.NaN;
+  }
+  return Date.UTC(year, month - 1, day);
 }
