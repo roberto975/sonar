@@ -6,6 +6,7 @@ import {
   useEffect,
   useMemo,
   useReducer,
+  useRef,
   useState,
   useTransition,
 } from "react";
@@ -47,6 +48,10 @@ import { RespondentNotice } from "./RespondentNotice";
  * the anonymity/comment-risk pages open in a NEW TAB on purpose —
  * navigating away mid-session would lose the in-progress answers.
  */
+
+/** Breathing room between the pinned card and the section title after a
+ *  section change scrolls the page. */
+const SECTION_TOP_GAP_PX = 16;
 
 type AnswersState = Record<string, { score: number | null; comment: string }>;
 
@@ -166,6 +171,28 @@ export default function EvaluationForm({
     return () => window.removeEventListener("beforeunload", handler);
   }, [dirty, submitted]);
 
+  // Changing section is a page turn: the reader was at the bottom of the
+  // previous one (where the buttons are), so bring the new section's title
+  // to the top, just below the pinned card that covers the viewport's top.
+  // Focus follows, so keyboard and screen-reader users land there too.
+  const pinnedCardRef = useRef<HTMLDivElement>(null);
+  const sectionTitleRef = useRef<HTMLHeadingElement>(null);
+  const shownSectionRef = useRef(activeSection);
+  useEffect(() => {
+    if (shownSectionRef.current === activeSection) return;
+    shownSectionRef.current = activeSection;
+    const title = sectionTitleRef.current;
+    if (!title) return;
+    const pinnedCard = pinnedCardRef.current;
+    const coveredTop = pinnedCard
+      ? (Number.parseFloat(getComputedStyle(pinnedCard).top) || 0) +
+        pinnedCard.offsetHeight
+      : 0;
+    title.style.scrollMarginTop = `${coveredTop + SECTION_TOP_GAP_PX}px`;
+    title.scrollIntoView({ block: "start" });
+    title.focus({ preventScroll: true });
+  }, [activeSection]);
+
   function handleSubmit() {
     setAttemptedSubmit(true);
     setSubmitFailure(null);
@@ -219,7 +246,10 @@ export default function EvaluationForm({
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-6 px-6 py-8">
       {/* Pinned: who you are evaluating + section tabs (always visible). */}
-      <div className="sticky top-[67px] z-30 flex flex-col gap-3 rounded-[var(--radius-lg)] border border-border-default bg-surface-card px-5 py-4">
+      <div
+        ref={pinnedCardRef}
+        className="sticky top-[67px] z-30 flex flex-col gap-3 rounded-[var(--radius-lg)] border border-border-default bg-surface-card px-5 py-4"
+      >
         <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
           <div className="flex min-w-0 flex-col">
             <span className="text-xs uppercase tracking-wide text-text-tertiary">
@@ -313,7 +343,11 @@ export default function EvaluationForm({
 
       {/* Active section */}
       <section className="flex flex-col gap-5">
-        <h2 className="text-lg font-semibold text-text-primary">
+        <h2
+          ref={sectionTitleRef}
+          tabIndex={-1}
+          className="text-lg font-semibold text-text-primary focus:outline-none"
+        >
           {currentSection.name}
         </h2>
         {currentSection.questions.map((question) => {
