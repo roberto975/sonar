@@ -28,7 +28,7 @@ Falar do padrão, e não de um episódio específico, também protege o seu anon
 
 ### O filtro de comentários
 
-Ao responder, o Sonar recusa comentários que não passam numa verificação de qualidade: menos de 20 caracteres, letra ou trecho repetido, sequência de teclado, texto sem palavras de verdade ou igual ao de outra pergunta. O aviso aparece no próprio campo, e o envio fica bloqueado até a correção; as outras respostas continuam na tela. **O texto recusado não é guardado em lugar nenhum**: nem no banco, nem em log, nem na trilha de auditoria. A mesma verificação roda no servidor (`src/lib/evaluations/comment-quality.ts`).
+Ao responder, o Sonar recusa comentários que não passam numa verificação de qualidade: menos de 20 caracteres, letra ou trecho repetido, sequência de teclado, texto sem palavras de verdade ou igual ao de outra pergunta. Siglas, abreviações curtas, números e links passam (regras afrouxadas em 09/12/2026), e o campo aceita até 999 caracteres. O aviso aparece no próprio campo, e o envio fica bloqueado até a correção; as outras respostas continuam na tela. **O texto recusado não é guardado em lugar nenhum**: nem no banco, nem em log, nem na trilha de auditoria. A mesma verificação roda no servidor (`src/lib/evaluations/comment-quality.ts`).
 
 ## Como escrever um comentário anônimo
 
@@ -70,6 +70,6 @@ Se ativar a obrigatoriedade, **comunique à equipe com antecedência** e **apont
 
 ## Última atualização
 
-08/12/2026: guia "comportamento → impacto → sugestão", filtro de comentários e o trade-off com o estilo de escrita.
+09/12/2026: filtro de comentários afrouxado (siglas no plural, abreviações, números e links passam) e limite de 999 caracteres por comentário. 08/12/2026: guia "comportamento → impacto → sugestão", filtro de comentários e o trade-off com o estilo de escrita.
 
 02/06/2026.

@@ -53,6 +53,8 @@ const SubmitPayloadSchema = z.object({
       z.object({
         questionId: z.uuid(),
         score: z.number().int().min(1).max(5),
+        // The form locks the field at MAX_COMMENT_LENGTH (999), one below
+        // this limit, which is the column's.
         comment: z.string().max(1000).nullable(),
       }),
     )
