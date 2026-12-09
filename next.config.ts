@@ -45,6 +45,13 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  // exceljs is loaded by Node at runtime instead of being bundled. Its
+  // streaming reader requires unzipper, and the patched unzipper (0.12.5,
+  // forced through `overrides` in package.json; see TODO.md) carries a
+  // lazy `require("@aws-sdk/client-s3")` inside an S3 helper nobody calls.
+  // Node never evaluates that line; the bundler resolves it at build time
+  // and fails. Sonar only uses `xlsx.load` and `xlsx.writeBuffer`.
+  serverExternalPackages: ["exceljs"],
   // The PDF routes register Inter from public/fonts via FILESYSTEM path
   // (not URL — a self-fetch would hit the auth proxy and get the /login
   // redirect instead of the font; see src/lib/reports/pdf/fonts.ts).

@@ -313,7 +313,7 @@ de migrations local / CI), nunca em runtime de produção.
 Próxima ação: rodar `npm audit` quando o `drizzle-kit` liberar versão que
 substitua o `esbuild-kit` por `tsx`. Sem ação imediata.
 
-### Alertas sem correção compatível — triados, nenhum alcançável (atualizado 08/12/2026)
+### Alertas sem correção compatível — triados, nenhum alcançável (atualizado 09/12/2026)
 
 A atualização de 08/12 (Next 16.4.5, Auth.js beta.32 + `@auth/core`
 0.41.3, zod, ws, vite/vitest e as indiretas com correção compatível)
@@ -325,9 +325,22 @@ um a um contra o uso real do Sonar:
   colaboradores) e `workbook.xlsx.writeBuffer()` (modelo de importação
   e planilha de notas), e os dois passam pelo **JSZip, em memória**.
   - **unzipper ≤ 0.12.3** (Zip Slip, escrita de arquivo fora do
-    diretório ao extrair): só o leitor de streaming
-    (`exceljs/lib/stream/xlsx/workbook-reader.js`) usa, e o ataque exige
-    extrair para disco. Inalcançável.
+    diretório ao extrair; GHSA-2756-j7rr-9464): **corrigido em
+    09/12/2026 por `overrides`**, com o `unzipper` 0.12.5 no lugar da
+    0.10.14 que o exceljs pede. Já era inalcançável: só o leitor de
+    streaming (`exceljs/lib/stream/xlsx/workbook-reader.js`) usa o
+    pacote, e o ataque exige extrair para disco. Entrou mesmo assim
+    porque era o único alerta "high" de produção e deixava o job
+    `Audit (advisory)` vermelho em todo PR, o que esconderia um alerta
+    novo. A troca só afeta o leitor de streaming;
+    `src/lib/colaboradores/excel.test.ts` cobre a leitura e a escrita
+    que o Sonar usa. O `unzipper` 0.12.5 traz um `require` do SDK da
+    AWS dentro de um atalho de S3 que ninguém chama; o Node nunca
+    executa essa linha, mas o bundler tenta resolvê-la e o build
+    quebra. Por isso o exceljs deixou de entrar no bundle e é carregado
+    pelo Node (`serverExternalPackages` no `next.config.ts`). As duas
+    coisas saem juntas quando o exceljs sair do projeto ou passar a
+    pedir uma versão corrigida.
   - **archiver / archiver-utils / zip-stream / glob ≤ 14.0.5**: só o
     escritor de streaming (`workbook-writer.js`) usa. Inalcançável.
   - **uuid < 11.1.1**: `v3()/v5()/v6()` não validam bounds quando o
@@ -349,7 +362,10 @@ um a um contra o uso real do Sonar:
 
 Decisão: **não** forçar override de major no lockfile (risco de quebra
 real > risco teórico); as correções chegam pelos bumps upstream via
-Renovate (security advisories furam o cooldown de 30 dias). Re-avaliar
+Renovate (security advisories furam o cooldown de 30 dias). Exceção
+única (09/12/2026): o `unzipper`, acima. O exceljs não tem versão nova
+para o Renovate propor, e o risco de quebra fica num caminho que o
+Sonar não usa. Re-avaliar
 se o uso mudar — ex.: chamar `uuid` com buffers, usar as APIs de
 streaming do exceljs (`WorkbookReader`/`WorkbookWriter`), ou servir via
 esbuild.
