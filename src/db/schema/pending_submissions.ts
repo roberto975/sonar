@@ -12,8 +12,14 @@
  *      role's slug only, never who submitted it. Identity is
  *      tracked exclusively via `cycle_assignments.is_completed`
  *      (flipped atomically with the INSERT here in the same
- *      transaction). The link breaks before the shuffle worker
- *      runs.
+ *      transaction). HONEST LIMIT (review of 09/12/2026,
+ *      ANONYMITY.md §3.11): that same transaction stamps both tables
+ *      with one transaction id (the system column xmin), so while a
+ *      row sits here a privileged reader of the database can join it
+ *      to the assignment, and to the evaluator. No column links them
+ *      and the company admin cannot do it; the operator can. The
+ *      link ends when the shuffle rewrites the rows into `responses`
+ *      in a single transaction and deletes them here.
  *   2. No `assignment_id` column. Same reason — any structural
  *      link to cycle_assignments would re-expose identity through
  *      a join.
@@ -32,9 +38,11 @@
  *     DELETE policy: members cannot even read their OWN pending
  *     rows after INSERT, because each row's existence is
  *     identity-revealing within a single-member view.
- *   - admin: ZERO policies. Admin cannot read pending data — not
- *     even from their own company. Anonymity defense vs the most
- *     likely insider attacker (the company's HR admin).
+ *   - admin: FOR INSERT ONLY, like the member (M0030: admins answer
+ *     evaluations too), for their own assignment. NO SELECT/UPDATE/
+ *     DELETE policy: an admin cannot read pending data — not even
+ *     from their own company. Anonymity defense vs the most likely
+ *     insider attacker (the company's HR admin).
  *
  * `evaluator_role_slug` is snapshot text, not a FK to
  * evaluator_role_categories. Two reasons: (a) the shuffle may

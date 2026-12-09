@@ -176,10 +176,10 @@ export async function listCompletedForEvaluator(
  * cycleId; `completed`/`total` never leave this function (they go
  * into `getReportStatus` and the enum is returned).
  *
- * Self-rows (evaluator_id = evaluatee_id) are counted toward the
- * quorum like any other respondent — once they're completed the
- * cascade can include them. PRODUCT decision: self counts as a real
- * data point for the report's view-of-self class.
+ * The count behind the status is the ANONYMOUS respondents the worker
+ * stored at close (cycle_report_meta.non_self_respondent_count): the
+ * self-assessment and the feedback owner's identified evaluation never
+ * count toward the quorum (docs/ANONYMITY.md §3.5, §3.16).
  *
  * Ordered by activation date (most-recent first), falling back to
  * created_at for drafts (which a member shouldn't see anyway, but

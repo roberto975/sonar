@@ -144,13 +144,13 @@ function AnonymityNotice({ totalQuestions }: { totalQuestions: number }) {
       <p>
         O Sonar protege o anonimato de quem responde{" "}
         <strong className="text-text-primary">por arquitetura</strong>: ao
-        enviar, suas respostas vão para uma área temporária e depois são
-        embaralhadas e agrupadas com as de outras pessoas antes de virarem
-        registro. O sistema{" "}
+        enviar, suas respostas vão para uma área temporária e, quando o ciclo
+        encerra, são embaralhadas e agrupadas com as de outras pessoas antes
+        de virarem registro. Elas são gravadas{" "}
         <strong className="text-text-primary">
-          não guarda vínculo entre a sua conta e as respostas
-        </strong>{" "}
-        que você dá.
+          sem o seu nome e sem a sua conta
+        </strong>
+        ; o relatório mostra só resultados agrupados.
       </p>
       <p className="mt-2">
         É por isso que não dá para salvar e continuar depois — não associamos

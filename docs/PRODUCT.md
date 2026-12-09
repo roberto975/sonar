@@ -102,7 +102,7 @@ Seções:
 ### 2.2 Área autenticada (todos os usuários)
 
 #### Dashboard (`/dashboard`)
-A tela inicial do member após login (admins chegam em `/admin`, cuja home mostra as mesmas seções de participante — admin também avalia e é avaliado). Três seções colapsáveis, cada uma com contador no título:
+A tela inicial do member após login (admins chegam em `/admin`, cuja home mostra as mesmas seções de participante — admin também avalia e é avaliado). Seções colapsáveis, cada uma com contador no título:
 
 - **Devolutivas** (aparece só para quem é responsável pelo feedback de alguém, M0042; também na home do admin): uma linha por pessoa, com cargo, ciclo, a data em que a pessoa lê o próprio relatório e o status. Com o ciclo encerrado, "Abrir relatório" leva a `/devolutivas/[cycle_id]/[evaluatee_id]`: o mesmo relatório que a pessoa vai ver, com um aviso de que "você" no texto se refere a ela, e PDF.
 - **Meus relatórios** (aberta por padrão): ciclos em que o member é avaliado, com status qualitativo — "Em andamento" (ciclo aberto, ainda sem relatório), "Disponível em DD/MM" (encerrado, antes da data de liberação — M0041), "Relatório disponível" (encerrado com quórum; link pra `/relatorio/[cycle_id]`) ou "Quórum insuficiente" (encerrado sem o mínimo de respondentes — por design, sem relatório). Nunca mostra contagem de quem respondeu. Antes da data, a página do relatório mostra "Seu relatório fica disponível em DD/MM".
@@ -179,7 +179,7 @@ Acesso via item de menu visível apenas pra usuários com papel `admin`.
 
 #### Categorias de avaliadores (`/admin/evaluator-role-categories`)
 
-CRUD das `evaluator_role_categories` da empresa. As 5 system (`self`/`subordinate`/`peer`/`leader`/`manager`) aparecem como read-only — admin pode renomear o `display_name` (tradução, ajuste vocabular), mas não pode deletar nem alterar `slug`/`hierarchy_level`. Admin pode criar categorias customizadas inserindo no espaço entre os defaults (level=15 entre subordinate e peer, level=25 entre peer e leader, etc) ou acima do topo (level=50). Customizadas podem ser soft-deletadas (`is_deleted=true`); ciclos antigos preservam o `display_name`. UI: tabela ordenada por `hierarchy_level` com indicador visual do gap disponível pra inserção.
+CRUD das `evaluator_role_categories` da empresa. As 6 de sistema (`self`/`feedback_owner`/`subordinate`/`peer`/`leader`/`manager`; `feedback_owner` desde a M0043) aparecem como read-only — admin pode renomear o `display_name` (tradução, ajuste vocabular), mas não pode deletar nem alterar `slug`/`hierarchy_level`. Admin pode criar categorias customizadas inserindo no espaço entre os defaults (level=15 entre subordinate e peer, level=25 entre peer e leader, etc) ou acima do topo (level=50). Customizadas podem ser soft-deletadas (`is_deleted=true`); ciclos antigos preservam o `display_name`. UI: tabela ordenada por `hierarchy_level` com indicador visual do gap disponível pra inserção.
 
 
 #### Escalas (`/admin/escalas`)
@@ -337,7 +337,7 @@ Filosofia: a suspensão não pune os colaboradores do cliente atrasado. Ela só 
 Cada empresa tem `max_users` definido no momento da ativação pelo super_admin. Tentativa de cadastrar usuário ativo além do limite resulta em erro com mensagem: "Limite de usuários atingido. Entre em contato com Serraggio para aumentar a quantidade contratada."
 
 Enforcement em duas camadas:
-- **Aplicação**: função `assertCanAddUser(companyId)` chamada nas rotas de criação (cadastro individual + importação CSV).
+- **Aplicação**: a importação por planilha (`.xlsx`) confere as vagas restantes antes de gravar e cancela tudo se as pessoas novas não couberem; o cadastro individual traduz o erro do trigger numa mensagem clara. (A função `assertCanAddUser` citada aqui antes nunca chegou a ser usada e foi removida na auditoria de 2026-06-11.)
 - **Banco**: trigger `BEFORE INSERT ON users` valida `count(*) WHERE company_id = NEW.company_id AND is_active = true < companies.max_users`. Bypass apenas para `super_admin`.
 
 Usuários **pendentes de onboarding contam para o `max_users`**. Um member recém-cadastrado pelo admin é criado `is_active = true` (apenas `onboarding_completed = false` até ele escolher a senha — ver M0011), então o trigger acima já o conta e o limite é enforçado **no cadastro**, não só na ativação. Razão: o pendente é um slot reservado — a decisão administrativa de incluir aquela pessoa já foi tomada; tratá-lo como inexistente até o onboarding permitiria estourar o contrato comercial com cadastros em massa que "não contam ainda". É a postura conservadora que protege o contrato Serraggio × cliente. Nenhuma mudança no trigger M0001 — `WHERE is_active = true` já implementa isso.

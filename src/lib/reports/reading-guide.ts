@@ -5,6 +5,15 @@
  *
  * The text speaks to the evaluatee ("você"); the feedback owner's page
  * says above it that "você" means the person being evaluated.
+ *
+ * Two constraints on the copy, both from the review of 09/12/2026:
+ *   - It states the grouping rule as it is (docs/ANONYMITY.md §3.5, §3.16):
+ *     a group stands alone with 3 or more, exactly 2 anonymous respondents
+ *     show as "Geral", and the feedback owner is identified. The first
+ *     version said no group ever has fewer than 3 people.
+ *   - It names nothing only one medium draws. The screen marks the series
+ *     with ▼ and ▲ and the PDF with a square and a dashed line; each has
+ *     its own legend next to the chart.
  */
 
 export interface ReadingGuideItem {
@@ -25,7 +34,7 @@ export const READING_GUIDE: readonly ReadingGuideItem[] = [
   },
   {
     title: "Como as notas são agrupadas",
-    text: "As notas vão de 1 a 5. Cada média junta as respostas de um grupo de avaliadores, e nenhum grupo aparece com menos de 3 pessoas; grupos pequenos são somados a outros, por isso você pode ver nomes como “Pares + Líderes”. Nos gráficos, ▼ marca a média dos avaliadores e ▲ a sua autoavaliação.",
+    text: "As notas vão de 1 a 5. Cada média junta as respostas de um grupo de avaliadores. Um grupo só aparece sozinho quando tem 3 pessoas ou mais; grupos menores são somados a outros, por isso você pode ver nomes como “Pares + Líderes”. Quando só 2 pessoas responderam de forma anônima, elas aparecem juntas como “Geral”. A avaliação do responsável pelo feedback é identificada: aparece à parte, com o nome dele.",
   },
   {
     title: "Diferenças não são erros",
