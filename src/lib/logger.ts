@@ -161,6 +161,21 @@ export const audit = {
     dispatchAuditLine("account", "member_email_changed", "warn", p);
   },
 
+  /** The rate limiter could not answer and the request went through
+   *  (fail-open, src/lib/security/rate-limit.ts): the brute-force brake is
+   *  off for that scope while this keeps appearing. `not_configured` = the
+   *  deployment has no Upstash credentials. Scope plus the error's name and
+   *  code only: the limiter's keys hold the client IP and, on login, the
+   *  e-mail, and they never reach the trail. */
+  rateLimitUnavailable(p: {
+    scope: string;
+    reason: "not_configured" | "check_failed";
+    errorName: string | null;
+    errorCode: string | null;
+  }): void {
+    dispatchAuditLine("security", "rate_limit_unavailable", "error", p);
+  },
+
   /** The daily cron ran (lifecycle + shuffle + reminders), counts only.
    *  `cyclesClosed` = cycles whose response window had ended (0 on most
    *  days); with it, a cycle still open after its deadline points at a

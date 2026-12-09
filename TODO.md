@@ -58,6 +58,24 @@ público, não credencial; decisão de Roberto em 12/06/2026.
 
 ## Dívidas técnicas
 
+### Limitador de tentativas: a falha aberta deixa rastro (09/12/2026)
+
+O `checkRateLimit` libera o pedido quando o limitador não responde (falha
+aberto por decisão de projeto: `src/lib/security/rate-limit.ts`). Até
+09/12/2026 essa falha só aparecia no log da Vercel, então o freio podia
+ficar desligado sem ninguém ver.
+
+- **O que mudou:** enquanto o limitador não responde, ou quando o deploy
+  de produção está sem as credenciais dele, a trilha externa recebe
+  `security.rate_limit_unavailable` (uma linha por escopo a cada 10 minutos
+  por instância). O log da falha traz só nome e código do erro, porque a
+  mensagem de erro do cliente cita a chave (IP e, no login, o e-mail).
+- **Como conferir que o limitador está de pé:** seis logins errados em
+  menos de um minuto no mesmo e-mail; o sexto mostra "Muitas tentativas em
+  sequência".
+- **Decisão em aberto:** manter o login falhando aberto (disponibilidade)
+  ou recusar o login quando o limitador cai.
+
 ### Próxima migration (M0045): travas que hoje estão só na aplicação (revisão de 09/12/2026)
 
 Saíram da revisão de 09/12/2026. As correções daquele dia foram feitas sem
