@@ -48,6 +48,7 @@
     "vitest": "4.1.12"
   },
   "overrides": {
+    "unzipper": "0.12.5",
     "vite": "$vite"
   },
   "engines": {
