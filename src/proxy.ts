@@ -114,7 +114,13 @@ export default auth((req) => {
     nextUrl.pathname === "/dashboard" &&
     (session.user.role === "admin" || session.user.role === "super_admin")
   ) {
-    return NextResponse.redirect(new URL("/admin", nextUrl.origin));
+    // The flash goes along: an admin who just sent an evaluation lands on
+    // /dashboard?flash=avaliacao-enviada and must see the confirmation on
+    // /admin (review of 09/12/2026: it was dropped here).
+    const adminUrl = new URL("/admin", nextUrl.origin);
+    const flash = nextUrl.searchParams.get("flash");
+    if (flash) adminUrl.searchParams.set("flash", flash);
+    return NextResponse.redirect(adminUrl);
   }
 
   // `company.is_active` is intentionally NOT checked here — that

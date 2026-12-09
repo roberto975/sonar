@@ -98,9 +98,11 @@ export default function CommentsRiskPage() {
           <p>
             Ao responder, o Sonar recusa comentários com menos de 20
             caracteres, com letra ou trecho repetido, sequência de teclado,
-            texto sem palavras ou igual ao de outra pergunta. O aviso aparece
-            no campo e as outras respostas continuam na tela. O texto recusado
-            não é guardado em lugar nenhum.
+            texto sem palavras ou igual ao de outra pergunta. Siglas,
+            abreviações curtas, números e links passam. O campo aceita até
+            999 caracteres. O aviso aparece no campo e as outras respostas
+            continuam na tela. O texto recusado não é guardado em lugar
+            nenhum.
           </p>
         </section>
 
