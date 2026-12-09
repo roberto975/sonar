@@ -13,9 +13,9 @@ import { changePasswordAction, type ChangePasswordState } from "./actions";
  * Change-password form (/configuracoes "Conta"). Mirrors the onboarding
  * set-password UX: length-over-composition policy hints, byte-aware max,
  * inline field errors from the server action (the source of truth —
- * client-side hints only). Inputs are uncontrolled on purpose: React 19
- * resets them after a successful action, which doubles as "clear the
- * password fields after success".
+ * client-side hints only). There is no success state here: after a change
+ * the action ends the session and sends the person to the login, which
+ * shows "Senha definida. Faça login com sua nova senha."
  */
 
 const INITIAL: ChangePasswordState = {};
@@ -28,21 +28,10 @@ export function ChangePasswordForm() {
 
   return (
     <form action={formAction} className="flex max-w-md flex-col gap-4">
-      {state.success && (
-        <p
-          role="status"
-          className="rounded-[var(--radius-md)] border px-4 py-3 text-sm"
-          style={{
-            background:
-              "color-mix(in oklab, var(--color-success) 14%, transparent)",
-            borderColor:
-              "color-mix(in oklab, var(--color-success) 30%, transparent)",
-            color: "var(--color-success)",
-          }}
-        >
-          Senha alterada com sucesso.
-        </p>
-      )}
+      <p className="text-xs text-text-tertiary">
+        Ao alterar a senha, você sai do Sonar e entra de novo com a senha
+        nova. As sessões abertas em outros aparelhos também são encerradas.
+      </p>
       {state.error && (
         <p
           role="alert"

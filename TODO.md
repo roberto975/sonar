@@ -479,9 +479,13 @@ Mudanças aplicadas:
    chamada — espera o flip de volta pra `database`).
 7. CLAUDE.md §3, docs/ANONYMITY.md §3.8.1, este TODO atualizados.
 
-Trade-off honesto: revogação não é instantânea — user desativado
-mantém token válido até `maxAge` (1h) expirar. Mitigação aceita pelo
-threat model atual (colaboradores, não público geral). Ver entrada
+Trade-off honesto: revogação não é instantânea. Atualização de
+09/12/2026: o `maxAge` de 1h acima era só limite de inatividade (o
+Auth.js renova o cookie a cada página), então um user desativado que
+continuasse navegando não saía nunca. Desde então
+`src/lib/auth/session-policy.ts` impõe 12h contadas do login e
+reconfere a conta no banco a cada 5 minutos (ativa, mesmo papel e
+empresa, mesma senha); `maxAge` passou a ser as mesmas 12h. Ver entrada
 seguinte ("Migrar pra database session...") sobre quando reverter.
 
 ### Migrar pra database session quando Auth.js v5 stable sair
@@ -491,7 +495,7 @@ ativa enquanto o Plano B acima durar. Quando o v5 stable resolver a
 restrição de `UnsupportedStrategy` (ou se decidirmos investir no
 workaround de JWT-com-sessão-fake-em-DB, que rejeitamos por ora):
 
-1. `src/auth.ts`: trocar `session: { strategy: "jwt", maxAge: 60 * 60 }`
+1. `src/auth.ts`: trocar `session: { strategy: "jwt", maxAge: SESSION_MAX_AGE_SECONDS }`
    por `session: { strategy: "database" }`.
 2. `src/auth.ts`: remover (ou manter inertes) os callbacks `jwt` e
    `session` — em `database` mode o adapter override hidrata via

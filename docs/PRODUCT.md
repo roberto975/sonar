@@ -91,7 +91,12 @@ Seções:
 - O usuário informa o e-mail. A resposta é sempre a mesma, exista a conta ou não: "Se houver uma conta ativa com esse e-mail, enviamos um link…". O e-mail sai depois da resposta.
 - Quem já tem senha recebe um link de **1 hora**, de uso único; um pedido novo invalida o anterior. Quem ainda não criou senha recebe um link novo de onboarding (72h). O `super_admin` não usa este fluxo (só via SQL).
 - Abrir o link só valida. A senha muda ao enviar o formulário (mesmas regras de senha do onboarding). Depois: e-mail "sua senha foi alterada" e volta para `/login` com o banner "Senha definida". Sem login automático.
-- Limites: por IP e por e-mail. Sessões já abertas em outros dispositivos valem até expirar (JWT de 1h). Detalhes em `ANONYMITY.md` §3.8.1.
+- Limites: por IP e por e-mail. Sessões abertas com a senha antiga, em qualquer aparelho, caem em até 5 minutos. Detalhes em `ANONYMITY.md` §3.8.1.
+
+#### Sessão
+- O login vale **12 horas contadas da entrada**, com ou sem atividade (decisão 09/12/2026: um dia de trabalho, para ninguém ser derrubado no meio de várias avaliações).
+- A cada 5 minutos a sessão é reconferida: se a conta foi desativada, mudou de papel ou teve a senha trocada, a sessão termina e a pessoa volta ao login.
+- Depois do login, a pessoa volta para a página que tentou abrir, desde que seja uma página do próprio Sonar; qualquer outro destino é ignorado e ela vai para o início.
 
 #### Onboarding (`/onboarding?token=...`)
 - Acessada via link enviado por e-mail no cadastro do colaborador (§3.1); o admin pode reenviar pelo botão "Reenviar onboarding". Quem ainda não concluiu o onboarding pode participar de ciclos normalmente (como avaliado ou avaliador) — só não consegue entrar até definir a senha.
@@ -158,7 +163,7 @@ Aparece apenas quando o ciclo terminou e há respondentes suficientes (ver `ANON
 - Botão "Baixar PDF": gera o relatório em PDF, na mesma ordem. Capa → "Como ler" e destaques → detalhes da pesquisa (composição) → médias por seção e detalhamento → resultado geral.
 
 #### Configurações (`/configuracoes`)
-- **Conta**: alterar senha. Email é fixo (definido pelo admin).
+- **Conta**: alterar senha (pede a senha atual). Depois de alterar, a pessoa sai do Sonar e entra de novo com a senha nova; as sessões abertas em outros aparelhos caem em até 5 minutos. O e-mail é fixo: nem a pessoa nem o admin da empresa o alteram.
 - **Aparência**: switch tema claro/escuro.
 
 ### 2.3 Área administrativa (apenas admin)
@@ -176,6 +181,8 @@ Acesso via item de menu visível apenas pra usuários com papel `admin`.
   - tudo ou nada: qualquer linha com problema cancela a importação inteira, e a lista de problemas volta por linha.
 - **Cargo congelado por ciclo** (M0040): na ativação, o cargo atual de cada avaliado é copiado para `cycle_evaluatees`. O cabeçalho da avaliação ("Avaliando: Nome · Cargo"), o relatório e o PDF usam essa cópia, então mudar o cargo depois não altera um ciclo já iniciado. A Tela 6 do wizard avisa, sem bloquear, quem está sem cargo.
 - Cada colaborador tem ação "Editar" e "Desativar" (não deletar — preserva histórico).
+- **O e-mail não é editável pelo admin** (decisão 09/12/2026): ele é o login e o destino do "Esqueci minha senha", então quem pudesse trocá-lo poderia entrar como a pessoa (`ANONYMITY.md` §3.8.1). O campo aparece somente leitura. E-mail errado: desativar o cadastro e criar outro, ou pedir ao suporte (`super_admin`, que altera com registro na trilha).
+- **Administradores na lista**: o admin da empresa edita só o **cargo** e o **líder direto** de um administrador, inclusive os próprios (botão "Editar cargo"), para que um admin avaliado tenha cargo no ciclo. Nome, e-mail, ativação e reenvio de onboarding de administradores continuam com o `super_admin`; a importação por planilha também não altera administradores.
 
 #### Categorias de avaliadores (`/admin/evaluator-role-categories`)
 

@@ -10,7 +10,8 @@
  */
 
 export type SubmitFailureReason =
-  /** No session: the 1h JWT expired while the person was answering. */
+  /** No session: it ended while the person was answering (12 hours after
+   *  the login, or the account check; src/lib/auth/session-policy.ts). */
   | "session_expired"
   /** Cross-origin request, deactivated user, or a role that never answers. */
   | "forbidden"
