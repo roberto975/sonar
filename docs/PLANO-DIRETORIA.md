@@ -114,7 +114,7 @@ Preenchidos à medida que cada PR entra; viram o roteiro da rodada de teste com 
   - o relatório na área Devolutivas avisa que "você" se refere à pessoa avaliada;
   - um colaborador que não é responsável por ninguém não vê a área; abrir o link de outra pessoa dá "não encontrado".
 - **Data de liberação (item 1a, M0041):**
-  - na Tela 1, "Liberação do relatório ao avaliado" vem com o fim da janela + 14 dias; uma data no último dia da janela ou antes é recusada; a Tela 6 e a página do ciclo mostram a data;
+  - na Tela 1, "Liberação do relatório ao avaliado" é um número de dias depois do fim da janela (padrão 14, de 1 a 30) e mostra a data resultante; mudar o fim da janela move a data; 0 ou 31 dias são recusados; a Tela 6 e a página do ciclo mostram a data, que não muda depois de iniciado;
   - ao encerrar, cada avaliado recebe o e-mail "o ciclo foi encerrado; o resultado fica disponível em DD/MM", e não o de resultados;
   - antes da data, o avaliado vê "Disponível em DD/MM" no dashboard e "Seu relatório fica disponível em DD/MM" na página do relatório; o PDF não abre;
   - antes da data, o admin lê e baixa o relatório dos outros, mas não o próprio: na página do ciclo, a linha dele mostra a data; o PDF responde com a data; na planilha, a linha dele vem em branco com "Seu resultado: disponível em DD/MM";

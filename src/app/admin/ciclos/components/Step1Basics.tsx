@@ -4,8 +4,19 @@ import { useState, useTransition } from "react";
 import Link from "next/link";
 
 import { Likert } from "@/components/ui/Likert";
-import { addDaysYmd, toDateInputBRT } from "@/lib/dates";
-import { defaultReleaseYmd } from "@/lib/reports/release";
+import {
+  formatDateBRT,
+  parseStartDateBRT,
+  toDateInputBRT,
+} from "@/lib/dates";
+import {
+  DEFAULT_RELEASE_GAP_DAYS,
+  isValidReleaseGap,
+  MAX_RELEASE_GAP_DAYS,
+  MIN_RELEASE_GAP_DAYS,
+  releaseGapDays,
+  releaseYmd,
+} from "@/lib/reports/release";
 
 import { updateCycleStep1 } from "../actions";
 import type { AvailableScaleRow } from "../queries";
@@ -31,6 +42,20 @@ function yesterdayYMD(): string {
   const d = new Date();
   d.setUTCDate(d.getUTCDate() - 1);
   return toDateInputBRT(d);
+}
+
+/**
+ * The days field's starting value: what the draft already holds, when it is
+ * a valid gap; the default otherwise (a draft without a release date, or
+ * one saved before the days rule with a freely picked date).
+ */
+function initialReleaseGap(cycle: WizardCycle): number {
+  if (!cycle.reportReleaseAt) return DEFAULT_RELEASE_GAP_DAYS;
+  const stored = releaseGapDays(
+    toDateInput(cycle.responseWindowEnd),
+    toDateInput(cycle.reportReleaseAt),
+  );
+  return isValidReleaseGap(stored) ? stored : DEFAULT_RELEASE_GAP_DAYS;
 }
 
 /**
@@ -69,6 +94,22 @@ export function Step1Basics({
       "",
   );
   const selectedScale = availableScales.find((s) => s.id === scaleId);
+
+  // Report release (M0041): a number of days after the window's last day,
+  // so the date follows the window (decision 09/12/2026). The server
+  // derives the stored instant from these two values; the date shown here
+  // is the same arithmetic, for the admin to see what they are choosing.
+  const [windowEndYmd, setWindowEndYmd] = useState(
+    toDateInput(cycle.responseWindowEnd),
+  );
+  const [gapInput, setGapInput] = useState(() =>
+    String(initialReleaseGap(cycle)),
+  );
+  const gapDays = Number(gapInput);
+  const releaseDay =
+    gapInput.trim() !== "" && isValidReleaseGap(gapDays)
+      ? formatDateBRT(parseStartDateBRT(releaseYmd(windowEndYmd, gapDays)))
+      : null;
 
   function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -182,26 +223,42 @@ export function Step1Basics({
             defaultValue={toDateInput(cycle.responseWindowEnd)}
             min={todayYMD()}
             ariaLabel="Fim da janela de resposta"
+            onChange={setWindowEndYmd}
           />
         </Field>
       </fieldset>
 
       <Field
         label="Liberação do relatório ao avaliado"
-        error={fieldErrors.reportReleaseAt}
-        hint="Padrão: 14 dias depois do fim da janela; no mínimo, o dia seguinte. Entre o encerramento e essa data, só a administração e o responsável pelo feedback leem o relatório, para preparar a devolutiva. No encerramento, cada avaliado recebe um e-mail com a data."
+        error={fieldErrors.releaseGapDays}
+        hint={`De ${MIN_RELEASE_GAP_DAYS} a ${MAX_RELEASE_GAP_DAYS} dias depois do fim da janela de resposta; padrão ${DEFAULT_RELEASE_GAP_DAYS}. Entre o encerramento e essa data, só a administração e o responsável pelo feedback leem o relatório, para preparar a devolutiva. No encerramento, cada avaliado recebe um e-mail com a data. Depois que o ciclo é iniciado, a data não muda mais.`}
       >
-        <DatePicker
-          name="reportReleaseAt"
-          required
-          defaultValue={
-            cycle.reportReleaseAt
-              ? toDateInput(cycle.reportReleaseAt)
-              : defaultReleaseYmd(toDateInput(cycle.responseWindowEnd))
-          }
-          min={addDaysYmd(todayYMD(), 1)}
-          ariaLabel="Data de liberação do relatório"
-        />
+        <div className="flex flex-wrap items-center gap-3">
+          <input
+            name="releaseGapDays"
+            type="number"
+            required
+            min={MIN_RELEASE_GAP_DAYS}
+            max={MAX_RELEASE_GAP_DAYS}
+            step={1}
+            value={gapInput}
+            onChange={(e) => setGapInput(e.target.value)}
+            aria-label="Dias entre o fim da janela e a liberação do relatório"
+            className="w-24 rounded-[var(--radius-md)] border border-border-default bg-surface-card text-sm text-text-primary"
+            style={{ padding: "var(--input-py) var(--input-px)" }}
+          />
+          <span className="text-sm text-text-secondary">
+            dias depois do fim da janela
+            {releaseDay && (
+              <>
+                :{" "}
+                <strong className="text-text-primary">
+                  liberação em {releaseDay}
+                </strong>
+              </>
+            )}
+          </span>
+        </div>
       </Field>
 
       <div className="flex flex-col gap-2">

@@ -154,6 +154,13 @@ export const audit = {
     dispatchAuditLine("cycle", "cycle_closed_manually", "info", p);
   },
 
+  /** A person's login e-mail was changed. Only the super_admin can do it
+   *  (a company admin cannot: the e-mail is where a password reset goes).
+   *  Ids only, never the old or the new address. */
+  memberEmailChanged(p: { actorUserId: string; targetUserId: string }): void {
+    dispatchAuditLine("account", "member_email_changed", "warn", p);
+  },
+
   /** The daily cron ran (lifecycle + shuffle + reminders), counts only.
    *  `cyclesClosed` = cycles whose response window had ended (0 on most
    *  days); with it, a cycle still open after its deadline points at a

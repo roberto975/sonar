@@ -91,7 +91,12 @@ Seções:
 - O usuário informa o e-mail. A resposta é sempre a mesma, exista a conta ou não: "Se houver uma conta ativa com esse e-mail, enviamos um link…". O e-mail sai depois da resposta.
 - Quem já tem senha recebe um link de **1 hora**, de uso único; um pedido novo invalida o anterior. Quem ainda não criou senha recebe um link novo de onboarding (72h). O `super_admin` não usa este fluxo (só via SQL).
 - Abrir o link só valida. A senha muda ao enviar o formulário (mesmas regras de senha do onboarding). Depois: e-mail "sua senha foi alterada" e volta para `/login` com o banner "Senha definida". Sem login automático.
-- Limites: por IP e por e-mail. Sessões já abertas em outros dispositivos valem até expirar (JWT de 1h). Detalhes em `ANONYMITY.md` §3.8.1.
+- Limites: por IP e por e-mail. Sessões abertas com a senha antiga, em qualquer aparelho, caem em até 5 minutos. Detalhes em `ANONYMITY.md` §3.8.1.
+
+#### Sessão
+- O login vale **12 horas contadas da entrada**, com ou sem atividade (decisão 09/12/2026: um dia de trabalho, para ninguém ser derrubado no meio de várias avaliações).
+- A cada 5 minutos a sessão é reconferida: se a conta foi desativada, mudou de papel ou teve a senha trocada, a sessão termina e a pessoa volta ao login.
+- Depois do login, a pessoa volta para a página que tentou abrir, desde que seja uma página do próprio Sonar; qualquer outro destino é ignorado e ela vai para o início.
 
 #### Onboarding (`/onboarding?token=...`)
 - Acessada via link enviado por e-mail no cadastro do colaborador (§3.1); o admin pode reenviar pelo botão "Reenviar onboarding". Quem ainda não concluiu o onboarding pode participar de ciclos normalmente (como avaliado ou avaliador) — só não consegue entrar até definir a senha.
@@ -126,11 +131,11 @@ V1 **sem gráfico de linha temporal** nem comparação entre ciclos (§4).
      > "Reescreva o texto a seguir preservando o feedback factual, mas removendo: bordões pessoais, referências a eventos específicos identificáveis, expressões idiomáticas regionais, e qualquer detalhe que possa identificar o autor. Mantenha o conteúdo objetivo. Texto: [texto do usuário]"
   Esta escolha é deliberada: a plataforma não chama IA por conta própria (custo + dependência no caminho crítico de submissão), mas empodera o usuário a fazer isso por si.
 - **Autoavaliação identificada** (decisão 07/12/2026, M0038 — `ANONYMITY.md` §3.14): na autoavaliação, o aviso de anonimato dá lugar a um aviso de que ela é identificada (notas e comentários aparecem no relatório, lido pelo avaliado, pelo responsável pelo feedback e pela administração). O banner de risco por estilo de escrita e o ícone de orientação com o prompt de normalização não aparecem nela. Nos ciclos criados antes da M0038, o aviso diz que os comentários aparecem só para o avaliado.
-- **Filtro de comentários** (decisão 07/12/2026, item 5): todo comentário preenchido passa por uma verificação de qualidade, a mesma no navegador e no servidor (`src/lib/evaluations/comment-quality.ts`). São recusados: menos de 20 caracteres, letra ou trecho repetido, sequência de teclado ou palavra sem vogal (siglas em maiúsculas passam), texto com poucas letras diferentes ou repetitivo demais (complexidade Lempel-Ziv) e comentário igual ao de outra pergunta. O aviso aparece ao vivo no campo e o envio fica bloqueado até a correção, sem apagar nada da tela. O texto recusado não é registrado em lugar nenhum. O placeholder e o "?" de orientação trazem o guia "comportamento observado → impacto → sugestão" (`COMMENTS_RISK.md`).
+- **Filtro de comentários** (decisão 07/12/2026, item 5): todo comentário preenchido passa por uma verificação de qualidade, a mesma no navegador e no servidor (`src/lib/evaluations/comment-quality.ts`). São recusados: menos de 20 caracteres; a mesma letra 5 ou mais vezes seguidas (números e pontuação repetidos passam); trecho repetido; palavra que é uma sequência de teclado ("asdf") ou que contém 5 teclas vizinhas; palavra de 6 ou mais letras sem vogal (siglas em maiúsculas e abreviações curtas, como "html" ou "cnpj", passam); texto com poucas letras diferentes ou repetitivo demais (complexidade Lempel-Ziv); e comentário igual ao de outra pergunta. As regras foram afrouxadas em 09/12/2026, porque a primeira calibragem recusava texto comum de trabalho ("PDFs", "CRMs", links, números grandes, nomes próprios). Quando a recusa é por sequência de letras, a mensagem cita a palavra não reconhecida. O campo trava em 999 caracteres, com um contador abaixo (o servidor aceita até 1000, então o tamanho nunca reprova um comentário que a tela deixou escrever). O aviso aparece ao vivo no campo e o envio fica bloqueado até a correção, sem apagar nada da tela. O texto recusado não é registrado em lugar nenhum. O placeholder e o "?" de orientação trazem o guia "comportamento observado → impacto → sugestão" (`COMMENTS_RISK.md`).
 - **Quando comentários são obrigatórios**: exibir banner em destaque no topo da página com cor de alerta (semantic warning/danger), texto explícito ("Comentários obrigatórios neste ciclo aumentam o risco de identificação por estilo de escrita. Saiba mais."), e link pra `docs/COMMENTS_RISK.md` no repositório.
 - Botão "Enviar avaliação" — submete tudo de uma vez. Sem salvar rascunho na V1 (V1.1 considera).
-- **O envio nunca perde respostas** (decisão 07/12/2026): as respostas só saem da tela depois que o servidor confirma que estão gravadas. Sessão expirada, queda de rede, erro do servidor ou um deploy no meio do preenchimento mostram uma mensagem abaixo do botão e mantêm o formulário como está; na sessão expirada, a mensagem traz um link para entrar de novo em outra aba. Reenviar é seguro: se a primeira tentativa chegou a gravar, a segunda responde "já enviada" e leva ao dashboard. A única perda possível é fechar a aba ou o navegador sem enviar.
-- Após enviar, redireciona pra dashboard com toast "Avaliação enviada com sucesso. Obrigado."
+- **O envio nunca perde respostas** (decisão 07/12/2026): as respostas só saem da tela depois que o servidor confirma que estão gravadas. Sessão expirada, queda de rede, erro do servidor ou um deploy no meio do preenchimento mostram uma mensagem abaixo do botão e mantêm o formulário como está; na sessão expirada, a mensagem traz um link para entrar de novo em outra aba. Reenviar é seguro: se a primeira tentativa chegou a gravar, a segunda responde "já enviada" e leva ao dashboard. As respostas só se perdem quando a pessoa sai da página sem enviar: fechar a aba ou o navegador, recarregar, ou ir para outra página (do Sonar ou de fora). Ao fechar ou recarregar, o navegador pede confirmação; os links internos (logo, menu) não pedem.
+- Após enviar, redireciona pra dashboard com toast "Avaliação enviada com sucesso. Obrigado." O admin vê a mesma confirmação na home `/admin`, para onde o proxy o leva.
 
 #### Meu relatório (`/relatorio/[cycle_id]`)
 Aparece apenas quando o ciclo terminou e há respondentes suficientes (ver `ANONYMITY.md` §3.5).
@@ -158,7 +163,7 @@ Aparece apenas quando o ciclo terminou e há respondentes suficientes (ver `ANON
 - Botão "Baixar PDF": gera o relatório em PDF, na mesma ordem. Capa → "Como ler" e destaques → detalhes da pesquisa (composição) → médias por seção e detalhamento → resultado geral.
 
 #### Configurações (`/configuracoes`)
-- **Conta**: alterar senha. Email é fixo (definido pelo admin).
+- **Conta**: alterar senha (pede a senha atual). Depois de alterar, a pessoa sai do Sonar e entra de novo com a senha nova; as sessões abertas em outros aparelhos caem em até 5 minutos. O e-mail é fixo: nem a pessoa nem o admin da empresa o alteram.
 - **Aparência**: switch tema claro/escuro.
 
 ### 2.3 Área administrativa (apenas admin)
@@ -176,6 +181,8 @@ Acesso via item de menu visível apenas pra usuários com papel `admin`.
   - tudo ou nada: qualquer linha com problema cancela a importação inteira, e a lista de problemas volta por linha.
 - **Cargo congelado por ciclo** (M0040): na ativação, o cargo atual de cada avaliado é copiado para `cycle_evaluatees`. O cabeçalho da avaliação ("Avaliando: Nome · Cargo"), o relatório e o PDF usam essa cópia, então mudar o cargo depois não altera um ciclo já iniciado. A Tela 6 do wizard avisa, sem bloquear, quem está sem cargo.
 - Cada colaborador tem ação "Editar" e "Desativar" (não deletar — preserva histórico).
+- **O e-mail não é editável pelo admin** (decisão 09/12/2026): ele é o login e o destino do "Esqueci minha senha", então quem pudesse trocá-lo poderia entrar como a pessoa (`ANONYMITY.md` §3.8.1). O campo aparece somente leitura. E-mail errado: desativar o cadastro e criar outro, ou pedir ao suporte (`super_admin`, que altera com registro na trilha).
+- **Administradores na lista**: o admin da empresa edita só o **cargo** e o **líder direto** de um administrador, inclusive os próprios (botão "Editar cargo"), para que um admin avaliado tenha cargo no ciclo. Nome, e-mail, ativação e reenvio de onboarding de administradores continuam com o `super_admin`; a importação por planilha também não altera administradores.
 
 #### Categorias de avaliadores (`/admin/evaluator-role-categories`)
 
@@ -193,7 +200,7 @@ Wizard de **6 telas**, navegação linear com indicador de progresso (stepper do
 - Nome do ciclo
 - **Propósito do ciclo** (`cycles.description`, opcional; antes "Descrição", renomeado em 07/12/2026, item 8b): para que serve o ciclo, em uma ou duas frases. Vai no convite e aparece na tela de avaliação.
 - Período de avaliação (data início + data fim)
-- **Liberação do relatório ao avaliado** (`cycles.report_release_at`, M0041 — decisão 07/12/2026): data em que o avaliado passa a ler o próprio relatório. Padrão: 14 dias depois do fim da janela de resposta; mínimo: o dia seguinte. Entre o encerramento e a data, só a administração e o responsável pelo feedback leem os relatórios (para preparar a devolutiva). A liberação é checada na leitura, então acontece no horário mesmo se o cron falhar. Ver `ANONYMITY.md` §3.15.
+- **Liberação do relatório ao avaliado** (`cycles.report_release_at`, M0041 — decisão 07/12/2026): data em que o avaliado passa a ler o próprio relatório. O admin escolhe **quantos dias depois do fim da janela de resposta** ela cai: de 1 a 30, padrão 14 (decisão 09/12/2026). A Tela 1 mostra a data resultante, que acompanha a janela: mudar o fim da janela move a liberação junto. (Até 09/12 o campo era uma data livre, que ficava parada quando a janela mudava.) **Depois que o ciclo é iniciado, a data não muda mais.** Entre o encerramento e a data, só a administração e o responsável pelo feedback leem os relatórios (para preparar a devolutiva). A liberação é checada na leitura, então acontece no horário mesmo se o cron falhar. Ver `ANONYMITY.md` §3.15.
 - **Escala de resposta**: select com as escalas ativas da empresa (default: "Concordância"), com **prévia ao vivo** dos 5 rótulos como aparecerão em cada pergunta. A escala é congelada no ciclo ao iniciar (`cycles.scale_id` → `scale_name`/`scale_labels`; ver `ANONYMITY.md` §3.12).
 - **Autoavaliação** (`cycles.has_self_assessment`, default: true): toggle **único do ciclo** — não é por colaborador (M0016). Quando ligado, a ativação cria automaticamente 1 assignment de self por avaliado (`populate_cycle_self_assignments`); quando desligado, nenhuma autoavaliação é gerada e qualquer INSERT manual de self-pair é rejeitado por trigger (`validate_cycle_assignment`).
 - **Configuração de comentários** (modelo C1):
@@ -209,8 +216,9 @@ Wizard de **6 telas**, navegação linear com indicador de progresso (stepper do
 - Botão "Próximo"
 
 **Tela 3 — Categorias participantes**
-- Toggle por categoria ativa da empresa (`evaluator_role_categories`), excluindo `self` (estrutural, governado pelo toggle da Tela 1).
+- Toggle por categoria ativa da empresa (`evaluator_role_categories`), excluindo as estruturais: `self` (governada pelo toggle da Tela 1) e `feedback_owner` (a avaliação identificada do responsável, criada na ativação).
 - Apenas as categorias marcadas aparecem como opção de papel na Tela 5.
+- Desmarcar uma categoria que já tem avaliadores atribuídos na Tela 5 **remove esses avaliadores do rascunho ao salvar**; a tela avisa quantos são antes. (Até 09/12/2026 eles ficavam no rascunho sem aparecer na Tela 5, e o salvamento da Tela 5 falhava sem saída.)
 - Botão "Próximo"
 
 **Tela 4 — Modelo por avaliado**

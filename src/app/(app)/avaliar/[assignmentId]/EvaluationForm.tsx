@@ -16,7 +16,8 @@ import { FEEDBACK_OWNER_SLUG } from "@/lib/anonymity/structural-roles";
 import { formatDateBRT } from "@/lib/dates";
 import {
   checkComments,
-  COMMENT_ISSUE_MESSAGES,
+  describeCommentIssue,
+  MAX_COMMENT_LENGTH,
 } from "@/lib/evaluations/comment-quality";
 import { postEvaluation } from "@/lib/evaluations/post-evaluation";
 import type { SubmitEvaluationResult } from "@/lib/evaluations/submit-result";
@@ -103,7 +104,10 @@ export default function EvaluationForm({
   const { sections } = assignment;
   // M0043: the owner's evaluation is identified, like the self-assessment.
   const isFeedbackOwner = assignment.roleSlug === FEEDBACK_OWNER_SLUG;
-  const allQuestions = sections.flatMap((s) => s.questions);
+  const allQuestions = useMemo(
+    () => sections.flatMap((s) => s.questions),
+    [sections],
+  );
   const totalQuestions = allQuestions.length;
   const answeredCount = allQuestions.filter(
     (q) => (answers[q.id]?.score ?? null) !== null,
@@ -370,6 +374,9 @@ export default function EvaluationForm({
                       })
                     }
                     rows={3}
+                    // The field stops here, so the server never refuses a
+                    // comment for its length (it accepts up to 1000).
+                    maxLength={MAX_COMMENT_LENGTH}
                     placeholder="O comportamento que você observou, o efeito dele e uma sugestão."
                     aria-invalid={commentIssue ? true : undefined}
                     className={`rounded-[var(--radius-md)] border bg-surface-card px-3 py-2 text-sm text-text-primary focus:outline-none ${
@@ -378,6 +385,9 @@ export default function EvaluationForm({
                         : "border-border-subtle focus:border-sonar-500"
                     }`}
                   />
+                  <span className="self-end text-xs text-text-tertiary">
+                    {(answer?.comment ?? "").length} / {MAX_COMMENT_LENGTH}
+                  </span>
                   {showCommentError && (
                     <p className="text-xs text-[var(--color-danger)]">
                       Este comentário é obrigatório neste ciclo.
@@ -385,7 +395,10 @@ export default function EvaluationForm({
                   )}
                   {commentIssue && (
                     <p className="text-xs text-[var(--color-danger)]">
-                      {COMMENT_ISSUE_MESSAGES[commentIssue]}
+                      {describeCommentIssue(
+                        commentIssue,
+                        answer?.comment ?? "",
+                      )}
                     </p>
                   )}
                 </div>

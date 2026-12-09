@@ -195,6 +195,9 @@ declare module "next-auth" {
     role: UserRole;
     companyId: string | null;
     isActive: boolean;
+    /** Fingerprint of the password hash at login (session-policy.ts). Set
+     *  by authorize(); absent on the standby database-session path. */
+    credentialStamp?: string;
   }
   interface Session {
     user: {
@@ -238,5 +241,11 @@ declare module "@auth/core/jwt" {
     role: UserRole;
     companyId: string | null;
     isActive: boolean;
+    /** Session ceiling and account check (src/lib/auth/session-policy.ts).
+     *  Optional: a token issued before 09/12/2026 has none and ends at
+     *  its next use. Times are in seconds since the epoch. */
+    credentialStamp?: string;
+    loginAt?: number;
+    checkedAt?: number;
   }
 }
