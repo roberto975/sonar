@@ -10,8 +10,8 @@ import EvaluationForm from "./EvaluationForm";
  *
  * Loads the member's OWN assignment (RLS-scoped) + the frozen
  * questionnaire, guards the answerable state, and hands a controlled form
- * to the client. The actual submission is Sprint 3 F5 — this screen
- * renders + validates only.
+ * to the client. The form sends the answers to POST /api/avaliacoes
+ * (src/lib/evaluations/submit.ts); this page only loads and guards.
  *
  * Guards: an assignment the member doesn't own (or that doesn't exist)
  * 404s; a completed assignment, a non-active cycle, or a closed response

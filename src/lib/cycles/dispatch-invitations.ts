@@ -15,17 +15,11 @@ import { buildCycleInvitation, sendEmail } from "@/lib/email";
 /**
  * Dispatch cycle-invitation emails for a freshly-activated cycle.
  *
- * Called from two paths:
- *
- *   1. Manual activation — `/admin/ciclos` actions.activateCycle()
- *      invokes this AFTER the activation transaction commits. External
- *      IO is deliberately outside the transaction: Resend latency can
- *      hold a Postgres connection open for seconds; and a failed send
- *      cannot be rolled back anyway.
- *
- *   2. Cron activation (Sprint 2 follow-up) — when the
- *      `/api/cron/daily` route lands, it will call this for every
- *      cycle the cron just flipped from draft → active.
+ * Called from one path: `/admin/ciclos` actions.activateCycle() invokes
+ * this AFTER the activation transaction commits. External IO is
+ * deliberately outside the transaction: Resend latency can hold a Postgres
+ * connection open for seconds; and a failed send cannot be rolled back
+ * anyway. (The cron does not activate cycles since M0029.)
  *
  * Recipient set: DISTINCT evaluator_id from cycle_assignments for the
  * cycle. This naturally covers self-rows inserted by the

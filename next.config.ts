@@ -53,6 +53,7 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/relatorio/[cycleId]/pdf": ["./public/fonts/**"],
     "/admin/ciclos/[id]/relatorio/[evaluateeId]/pdf": ["./public/fonts/**"],
+    "/devolutivas/[cycleId]/[evaluateeId]/pdf": ["./public/fonts/**"],
   },
   async headers() {
     return [

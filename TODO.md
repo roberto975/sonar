@@ -58,6 +58,54 @@ público, não credencial; decisão de Roberto em 12/06/2026.
 
 ## Dívidas técnicas
 
+### Próxima migration (M0045): travas que hoje estão só na aplicação (revisão de 09/12/2026)
+
+Saíram da revisão de 09/12/2026. As correções daquele dia foram feitas sem
+migration, para entrar antes do ciclo de teste; estas ficam para um PR
+próprio, com revisão do worker de fechamento e aplicação em `dev` antes de
+produção.
+
+1. **Vínculo buffer ↔ avaliador para quem lê o banco** (`ANONYMITY.md`
+   §3.11). Encurtar a janela:
+   - `cycle_assignments.completed_at` e `updated_at` gravados só com a
+     data (hoje guardam o instante do envio);
+   - regravar o buffer dos ciclos ativos no cron diário: linhas novas, em
+     outra transação e em outra ordem, para o identificador de transação
+     em comum durar no máximo um dia. Mexe no worker privacy-critical:
+     precisa de teste que prove que nenhuma resposta se perde;
+   - reduzir a retenção de histórico do Neon ao mínimo operacional
+     (configuração do projeto, não é código).
+2. **E-mail imutável para o admin, também no banco.** Hoje a trava está em
+   `updateMember`; a policy `users_admin_company_scope` ainda permitiria o
+   UPDATE. Trigger nos moldes do `enforce_member_self_update_columns`
+   (M0032): com `app.current_user_role = 'admin'`, `email` (e `role`) não
+   mudam.
+3. **`cycles.report_release_at` imutável depois da ativação.** Hoje nada
+   grava a coluna fora do rascunho; falta o trigger, como o de
+   `self_assessment_disclosed` (M0038).
+4. **Comentários do catálogo desatualizados pela M0043**: a coluna
+   `cycle_evaluatees.feedback_owner_id` e a policy
+   `responses_feedback_owner_select` (M0042) ainda dizem que o responsável
+   não avalia a pessoa. `COMMENT ON` novo.
+
+### Anotado na revisão de 09/12/2026 (sem data)
+
+- **Aviso ao sair da avaliação por link interno.** Fechar a aba ou
+  recarregar pede confirmação; clicar no logo, em Configurações ou em Sair
+  não pede, e as respostas se perdem. Decisão de 09/12: comportamento
+  aceito (sair da página zera o progresso); um `confirm` nos links
+  internos fica como melhoria.
+- **Aviso por e-mail ao trocar a senha em Configurações**, como o reset
+  já faz ("sua senha foi alterada").
+- **Ressalva de poucos respondentes**: o texto está copiado na tela e no
+  PDF com redações diferentes ("além de você" / "além da autoavaliação");
+  unificar num módulo, como o "Como ler".
+- **`formatMean`** repetido em sete arquivos do relatório.
+- **Importação de colaboradores**: sem limite de linhas no parser do
+  `.xlsx`; e-mails de onboarding enviados em série dentro da action.
+- **Destaques do relatório**: o desempate segue só a posição da pergunta
+  dentro da seção, não "seção, depois pergunta" como o comentário diz.
+
 ### Numeração de migrations (Sprint 1)
 
 - **M0011** = `users.onboarding_completed` flag (Entregável 3).

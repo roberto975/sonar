@@ -10,10 +10,11 @@
  *   - `feedback_owner_id` (M0042, board item 1b): who gives this person the
  *     feedback conversation. Chosen per evaluatee in Tela 5 (default: the
  *     direct leader). The owner reads the report from the close, before the
- *     evaluatee's release date (M0041), and may NOT evaluate the person
- *     (triggers on both tables, docs/ANONYMITY.md §3.16): reading a report
- *     that holds your own anonymous answers lets you subtract them (§3.13).
- *     NULL only for cycles activated before M0042.
+ *     evaluatee's release date (M0041), and evaluates the person ONLY as
+ *     feedback owner, identified (M0043), never among the anonymous
+ *     evaluators (triggers on both tables, docs/ANONYMITY.md §3.16):
+ *     reading a report that holds your own anonymous answers lets you
+ *     subtract them (§3.13). NULL only for cycles activated before M0042.
  *
  * Written at activation: activateCycle inserts the rows (title + owner)
  * before flipping the status; the trigger freeze_cycle_evaluatees_on_activate

@@ -17,7 +17,7 @@ import Link from "next/link";
 export const metadata: Metadata = {
   title: "Como o Sonar protege o anonimato — Sonar",
   description:
-    "Anonimato auditável: o Sonar não guarda vínculo entre você e suas respostas, que passam por um buffer temporário e são embaralhadas e agregadas com as de outras pessoas antes de virarem registro. Veja como funciona — e os limites honestos do modelo.",
+    "Anonimato auditável: as respostas são gravadas sem o seu identificador, ficam numa área temporária até o ciclo encerrar e então são embaralhadas e agregadas com as de outras pessoas. Veja como funciona — e os limites honestos do modelo.",
 };
 
 export default function AnonimatoPage() {
@@ -51,7 +51,7 @@ export default function AnonimatoPage() {
           <ol className="flex list-decimal flex-col gap-2 pl-6">
             <li>
               <strong className="text-text-primary">
-                Nenhum vínculo é gravado entre você e suas respostas.
+                As respostas são gravadas sem o seu identificador.
               </strong>{" "}
               A tabela de respostas guarda quem foi avaliado, o papel do
               respondente (par, líder, gestor…) e as notas — mas{" "}
@@ -63,16 +63,17 @@ export default function AnonimatoPage() {
                 Suas respostas passam por uma área temporária.
               </strong>{" "}
               Ao enviar, elas entram num buffer e ficam separadas do registro
-              definitivo até o processamento.
+              definitivo até o ciclo encerrar. Enquanto o ciclo está aberto,
+              não existe relatório.
             </li>
             <li>
               <strong className="text-text-primary">
-                Um processo diário embaralha e agrega.
+                No encerramento, o sistema embaralha e agrega.
               </strong>{" "}
-              Uma vez por dia, o sistema embaralha as respostas em buffer,
-              agrupa as classes com poucos respondentes e grava tudo em lote —
-              sem horário preciso, só a data. Isso elimina a ordem de envio e o
-              instante como pistas de identificação.
+              Quando o ciclo termina, o sistema embaralha as respostas do
+              buffer, agrupa as classes com poucos respondentes e grava tudo em
+              lote — sem horário, só a data. Isso elimina a ordem de envio e o
+              instante como pistas de identificação no registro definitivo.
             </li>
           </ol>
         </section>
@@ -98,9 +99,23 @@ export default function AnonimatoPage() {
           </h2>
           <p>
             O modelo mitiga as pistas mais comuns de reidentificação: o vínculo
-            direto (não existe no banco), a ordem de submissão e o horário (o
-            embaralhamento diário remove ambos), e o tamanho pequeno de grupos
-            (classes com poucos respondentes são agrupadas no relatório).
+            direto (o registro definitivo não tem a coluna), a ordem de
+            submissão e o horário (o embaralhamento no encerramento remove
+            ambos), e o tamanho pequeno de grupos (classes com poucos
+            respondentes são agrupadas no relatório).
+          </p>
+          <p>
+            Um limite que você deve conhecer:{" "}
+            <strong className="text-text-primary">
+              enquanto o ciclo está aberto
+            </strong>
+            , as respostas ficam na área temporária, e quem opera o banco de
+            dados (a Serraggio, não a empresa onde você trabalha) teria meios
+            técnicos de ligar uma resposta a quem a enviou. A empresa e os
+            administradores dela não têm acesso a essa área. Contra o
+            operador, a proteção não é só técnica: é o contrato com cláusula
+            penal, a trilha de auditoria externa e o código aberto, descritos
+            abaixo.
           </p>
           <p>
             O que ele <strong className="text-text-primary">não</strong> resolve
