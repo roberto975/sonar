@@ -3,7 +3,8 @@
 import { useMemo, useState, useTransition } from "react";
 
 import { simulateGrouping } from "@/lib/anonymity/grouping";
-import { formatDateBRT } from "@/lib/dates";
+import { formatDateBRT, toDateInputBRT } from "@/lib/dates";
+import { releaseGapDays } from "@/lib/reports/release";
 
 import { activateCycle } from "../actions";
 import { feedbackOwnerProblem } from "../feedback-owner";
@@ -19,6 +20,16 @@ import type { WizardCycle } from "./WizardShell";
 
 /** Brasília calendar day: the server renders this page in UTC, where a
  *  window ending 23:59 BRT is already the next day (src/lib/dates.ts). */
+/** "14 dias depois do fim da janela", from the two dates the draft holds. */
+function releaseGapLabel(cycle: WizardCycle): string {
+  if (!cycle.reportReleaseAt) return "";
+  const days = releaseGapDays(
+    toDateInputBRT(new Date(cycle.responseWindowEnd)),
+    toDateInputBRT(new Date(cycle.reportReleaseAt)),
+  );
+  return `${days} ${days === 1 ? "dia" : "dias"} depois do fim da janela`;
+}
+
 function formatDate(iso: string) {
   return formatDateBRT(new Date(iso));
 }
@@ -220,7 +231,9 @@ export function Step6Review({
             até {formatDate(cycle.responseWindowEnd)}
           </Item>
           <Item label="Liberação do relatório ao avaliado">
-            {cycle.reportReleaseAt ? formatDate(cycle.reportReleaseAt) : "—"}
+            {cycle.reportReleaseAt
+              ? `${formatDate(cycle.reportReleaseAt)} (${releaseGapLabel(cycle)}; não muda depois de iniciado)`
+              : "—"}
           </Item>
           <Item label="Autoavaliação">
             {cycle.hasSelfAssessment ? "Habilitada" : "Desabilitada"}

@@ -4,7 +4,15 @@ import {
   parseEndDateBRT,
   parseStartDateBRT,
   startOfTodayBRT,
+  toDateInputBRT,
 } from "@/lib/dates";
+import {
+  MAX_RELEASE_GAP_DAYS,
+  MIN_RELEASE_GAP_DAYS,
+  releaseYmd,
+} from "@/lib/reports/release";
+
+const RELEASE_GAP_MESSAGE = `Informe de ${MIN_RELEASE_GAP_DAYS} a ${MAX_RELEASE_GAP_DAYS} dias.`;
 
 /**
  * Validation for the cycle creation wizard at /admin/ciclos.
@@ -92,8 +100,13 @@ export const Step1Schema = z
     commentsRequired: boolField,
     hasSelfAssessment: boolField,
     scaleId: z.uuid("Selecione uma escala válida."),
-    // Report release (M0041): 00:00 BRT of the chosen day.
-    reportReleaseAt: startDateField,
+    // Report release (M0041): days after the window's last day (decision
+    // 09/12/2026). The instant stored in the cycle is derived below.
+    releaseGapDays: z.coerce
+      .number({ message: RELEASE_GAP_MESSAGE })
+      .int(RELEASE_GAP_MESSAGE)
+      .min(MIN_RELEASE_GAP_DAYS, RELEASE_GAP_MESSAGE)
+      .max(MAX_RELEASE_GAP_DAYS, RELEASE_GAP_MESSAGE),
   })
   .superRefine((v, ctx) => {
     if (v.evaluationPeriodStart >= v.evaluationPeriodEnd) {
@@ -129,17 +142,6 @@ export const Step1Schema = z
         message: "O fim da janela de resposta deve ser após o início.",
       });
     }
-    // The release must fall on a later day than the window's last one
-    // (DB CHECK cycles_report_release_after_window): the window ends at
-    // 23:59:59.999 BRT and the release starts at 00:00 BRT of its day.
-    if (v.reportReleaseAt <= v.responseWindowEnd) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["reportReleaseAt"],
-        message:
-          "A liberação do relatório precisa ser pelo menos 1 dia depois do fim da janela de resposta.",
-      });
-    }
     if (v.responseWindowStart < v.evaluationPeriodEnd) {
       ctx.addIssue({
         code: "custom",
@@ -148,7 +150,18 @@ export const Step1Schema = z
           "A janela de resposta deve começar após o fim do período avaliado.",
       });
     }
-  });
+  })
+  // The release instant: 00:00 BRT of the day `releaseGapDays` after the
+  // window's last day. Derived here, never sent by the form, so it always
+  // follows the window. A gap of at least 1 day keeps it after the window's
+  // end (23:59:59.999 BRT), which the DB CHECK
+  // cycles_report_release_after_window also requires.
+  .transform((v) => ({
+    ...v,
+    reportReleaseAt: parseStartDateBRT(
+      releaseYmd(toDateInputBRT(v.responseWindowEnd), v.releaseGapDays),
+    ),
+  }));
 
 /** Step 2 — quem será avaliado. */
 export const Step2Schema = z.object({

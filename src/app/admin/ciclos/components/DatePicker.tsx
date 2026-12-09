@@ -23,6 +23,7 @@ export function DatePicker({
   ariaLabel,
   disabled,
   disabledHint,
+  onChange,
 }: {
   name: string;
   defaultValue?: string;
@@ -32,6 +33,9 @@ export function DatePicker({
   ariaLabel?: string;
   disabled?: boolean;
   disabledHint?: string;
+  /** Told the picked day (yyyy-mm-dd), for a form that derives another
+   *  value from it. The picker still owns its value. */
+  onChange?: (value: string) => void;
 }) {
   const initial = parseYMD(defaultValue ?? "");
   const [value, setValue] = useState<DateParts | null>(initial);
@@ -88,6 +92,7 @@ export function DatePicker({
     if (maxParts && compareParts(picked, maxParts) > 0) return;
     setValue(picked);
     setOpen(false);
+    onChange?.(toYMD(picked));
   }
 
   return (

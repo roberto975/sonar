@@ -36,7 +36,13 @@ import {
 } from "@/lib/dates";
 import { summarizeError } from "@/lib/error-summary";
 import { audit } from "@/lib/logger";
-import { defaultReleaseYmd } from "@/lib/reports/release";
+import {
+  defaultReleaseYmd,
+  isValidReleaseGap,
+  MAX_RELEASE_GAP_DAYS,
+  MIN_RELEASE_GAP_DAYS,
+  releaseGapDays,
+} from "@/lib/reports/release";
 
 import {
   checkPreconditions,
@@ -44,6 +50,7 @@ import {
   type ActionResult,
 } from "./queries";
 import { feedbackOwnerProblem } from "./feedback-owner";
+import { pruneRespondents } from "./respondents";
 import {
   DraftStateSchema,
   FeedbackOwnersSchema,
@@ -372,7 +379,7 @@ export async function updateCycleStep1(
     commentsRequired: formData.get("commentsRequired"),
     hasSelfAssessment: formData.get("hasSelfAssessment"),
     scaleId: formData.get("scaleId"),
-    reportReleaseAt: formData.get("reportReleaseAt"),
+    releaseGapDays: formData.get("releaseGapDays"),
   });
   if (!parsed.success) {
     return {
@@ -511,7 +518,9 @@ export async function updateCycleStep2(
   return { ok: true, nextStep: 3 };
 }
 
-/** Tela 3 — participating categories (excludes 'self'). */
+/** Tela 3 — participating categories (excludes the structural ones: self
+ *  and feedback_owner). Unchecking a category also removes the evaluators
+ *  Tela 5 had assigned under it. */
 export async function updateCycleStep3(
   formData: FormData,
 ): Promise<ActionResult> {
@@ -569,19 +578,40 @@ export async function updateCycleStep3(
   }
 
   try {
-    await withTenant(ctx, (tx) =>
-      tx
+    await withTenant(ctx, async (tx) => {
+      // Evaluators already assigned in Tela 5 under a category that is
+      // being unchecked leave the draft with it (respondents.ts): Tela 5
+      // has no row for them, so they could never be removed there and
+      // every save of Tela 5 would be refused.
+      const [current] = await tx
+        .select({ draftState: cycles.draftState })
+        .from(cycles)
+        .where(eq(cycles.id, cycleId))
+        .limit(1);
+      const draft = DraftStateSchema.safeParse(current?.draftState ?? {});
+      const savedRespondents = draft.success
+        ? draft.data.respondentsByEvaluatee
+        : undefined;
+
+      const withCategories = jsonbSetTwo(
+        "participatingCategoryIds",
+        parsed.data.participatingCategoryIds,
+        3,
+      );
+      const draftState = savedRespondents
+        ? sql`jsonb_set(${withCategories}, '{respondentsByEvaluatee}', ${JSON.stringify(
+            pruneRespondents(
+              savedRespondents,
+              parsed.data.participatingCategoryIds,
+            ).respondents,
+          )}::jsonb, true)`
+        : withCategories;
+
+      await tx
         .update(cycles)
-        .set({
-          draftState: jsonbSetTwo(
-            "participatingCategoryIds",
-            parsed.data.participatingCategoryIds,
-            3,
-          ),
-          updatedAt: new Date(),
-        })
-        .where(eq(cycles.id, cycleId)),
-    );
+        .set({ draftState, updatedAt: new Date() })
+        .where(eq(cycles.id, cycleId));
+    });
   } catch (err) {
     return { ok: false, error: mapDbError(err) };
   }
@@ -877,6 +907,7 @@ async function validateForActivation(
         companyId: cycles.companyId,
         status: cycles.status,
         draftState: cycles.draftState,
+        responseWindowEnd: cycles.responseWindowEnd,
         reportReleaseAt: cycles.reportReleaseAt,
       })
       .from(cycles)
@@ -894,7 +925,21 @@ async function validateForActivation(
   if (!row.reportReleaseAt) {
     return {
       ok: false,
-      error: "Defina a data de liberação do relatório (Tela 1).",
+      error: "Defina a liberação do relatório (Tela 1).",
+    };
+  }
+  // The release sits 1 to 30 days after the window's last day (decision
+  // 09/12/2026). Tela 1 always saves it that way; this catches a draft
+  // saved before the rule, whose date was picked freely. From here on the
+  // date is fixed: nothing writes it after the cycle starts.
+  const releaseGap = releaseGapDays(
+    toDateInputBRT(row.responseWindowEnd),
+    toDateInputBRT(row.reportReleaseAt),
+  );
+  if (!isValidReleaseGap(releaseGap)) {
+    return {
+      ok: false,
+      error: `A liberação do relatório precisa ficar de ${MIN_RELEASE_GAP_DAYS} a ${MAX_RELEASE_GAP_DAYS} dias depois do fim da janela de resposta. Abra a Tela 1 e salve de novo.`,
     };
   }
 
