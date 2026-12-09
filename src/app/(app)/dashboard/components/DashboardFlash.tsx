@@ -4,10 +4,12 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
 /**
- * Flash banner for /dashboard. Same UX contract as CycleFlash: 4s
- * auto-dismiss + URL cleanup via window.history.replaceState (not
- * router.replace, which would re-render the tree). Surfaces the
- * post-submit toast after the response screen redirects here.
+ * Flash banner for /dashboard and for the admin home (/admin), where the
+ * proxy takes an admin who just sent an evaluation. Same UX contract as
+ * CycleFlash: 4s auto-dismiss + URL cleanup via
+ * window.history.replaceState (not router.replace, which would re-render
+ * the tree). Surfaces the post-submit toast after the response screen
+ * redirects here.
  */
 const FLASH: Record<string, { type: "success" | "info"; message: string }> = {
   "flash=avaliacao-enviada": {

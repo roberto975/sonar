@@ -61,6 +61,7 @@ import {
 } from "@/db/schema";
 import { computeFinalScores } from "@/lib/reports/final-score";
 
+import { holdShuffleLock } from "./closing-lock";
 import { type CategoryMeta } from "./grouping";
 import {
   planEvaluateeResponses,
@@ -115,6 +116,11 @@ function toNumericString(value: number | null): string | null {
  * closed due cycles. Active cycles' buffers are left entirely untouched.
  */
 export async function runClosingShuffle(tx: Tx): Promise<ShuffleResult> {
+  // Before the buffer is read: wait for submissions in flight and for any
+  // other drain (closing-lock.ts). Without it a late commit was left behind
+  // for a later run, alone, and two drains could write the same rows twice.
+  await holdShuffleLock(tx);
+
   // Only closed cycles. The join also carries company_id so we don't re-query
   // cycles per group below. Active-cycle answers stay in the buffer.
   const buffered = await tx
@@ -335,8 +341,9 @@ export async function runClosingShuffle(tx: Tx): Promise<ShuffleResult> {
       });
   }
 
-  // Race-safe: delete exactly the rows we read (not a blanket DELETE), so a
-  // submission that landed mid-run survives for the next run.
+  // Delete exactly the rows we read, not a blanket DELETE. The lock taken
+  // at the top means no submission lands mid-run; deleting by id keeps that
+  // from being the only thing between a late row and its loss.
   await tx.delete(pendingSubmissions).where(
     inArray(
       pendingSubmissions.id,

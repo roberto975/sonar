@@ -1,3 +1,5 @@
+import { type SQL } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -17,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   cronRejected: vi.fn(),
   cronStepFailed: vi.fn(),
   cronRun: vi.fn(),
+  bufferDrain: vi.fn(),
 }));
 
 vi.mock("@/db", () => ({
@@ -41,6 +44,7 @@ vi.mock("@/lib/logger", () => ({
     cronRejected: mocks.cronRejected,
     cronStepFailed: mocks.cronStepFailed,
     cronRun: mocks.cronRun,
+    bufferDrain: mocks.bufferDrain,
   },
 }));
 
@@ -163,6 +167,43 @@ describe("GET /api/cron/daily", () => {
     expect(mocks.cronRun).toHaveBeenCalledWith(
       expect.objectContaining({ remindersSent: 0, cyclesClosed: 1 }),
     );
+  });
+
+  it("takes the closing lock before it closes any cycle", async () => {
+    await GET(cronRequest(`Bearer ${SECRET}`));
+
+    const statements = mocks.execute.mock.calls.map(
+      ([query]) => new PgDialect().sqlToQuery(query as SQL).sql,
+    );
+    expect(statements).toHaveLength(2);
+    expect(statements[0]).toContain("pg_advisory_xact_lock(");
+    expect(statements[1]).toContain("cycle_run_daily()");
+  });
+
+  it("logs the drain before the e-mail steps, even when one of them fails", async () => {
+    mocks.dispatchCycleReminders.mockRejectedValue(new TypeError("boom"));
+
+    await GET(cronRequest(`Bearer ${SECRET}`));
+
+    expect(mocks.bufferDrain).toHaveBeenCalledWith({
+      trigger: "cron",
+      evaluatees: 3,
+      rows: 12,
+      omitted: 0,
+      metaWritten: 3,
+    });
+    const drainOrder = mocks.bufferDrain.mock.invocationCallOrder[0] ?? Infinity;
+    const remindersOrder =
+      mocks.dispatchCycleReminders.mock.invocationCallOrder[0] ?? 0;
+    expect(drainOrder).toBeLessThan(remindersOrder);
+  });
+
+  it("logs no drain when the close or the shuffle failed", async () => {
+    mocks.runClosingShuffle.mockRejectedValue(failingQuery());
+
+    await GET(cronRequest(`Bearer ${SECRET}`));
+
+    expect(mocks.bufferDrain).not.toHaveBeenCalled();
   });
 
   it("logs an unknown closed count instead of failing on an odd reply", async () => {

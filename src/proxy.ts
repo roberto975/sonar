@@ -68,10 +68,12 @@ export default auth((req) => {
   //    message for `invalid_credentials` per the M0007 contract
   //    (no field-level enumeration leakage on login). There is no
   //    "limited mode" in V1; deactivated users are effectively
-  //    logged out. Under JWT strategy this check fires only after
-  //    the token is reissued — within the 1h `maxAge` window an
-  //    already-issued token still passes the proxy. Acceptable for
-  //    V1; documented in TODO.md.
+  //    logged out. Under JWT strategy the token carries the flag as
+  //    it was at login, so what really ends a deactivated user's
+  //    session is the account check in the `jwt` callback
+  //    (src/lib/auth/session-policy.ts): within minutes the session
+  //    is gone and rule 1 above sends them to /login. This branch
+  //    stays as the guard for the database-session path.
   if (!session.user.isActive) {
     const loginUrl = new URL("/login", nextUrl.origin);
     loginUrl.searchParams.set("error", "user_inactive");
@@ -114,7 +116,13 @@ export default auth((req) => {
     nextUrl.pathname === "/dashboard" &&
     (session.user.role === "admin" || session.user.role === "super_admin")
   ) {
-    return NextResponse.redirect(new URL("/admin", nextUrl.origin));
+    // The flash goes along: an admin who just sent an evaluation lands on
+    // /dashboard?flash=avaliacao-enviada and must see the confirmation on
+    // /admin (review of 09/12/2026: it was dropped here).
+    const adminUrl = new URL("/admin", nextUrl.origin);
+    const flash = nextUrl.searchParams.get("flash");
+    if (flash) adminUrl.searchParams.set("flash", flash);
+    return NextResponse.redirect(adminUrl);
   }
 
   // `company.is_active` is intentionally NOT checked here — that

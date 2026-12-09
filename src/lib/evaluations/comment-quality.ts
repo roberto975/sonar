@@ -10,16 +10,19 @@
  *
  * PRIVACY: rejected text is never recorded — not in logs, not in the audit
  * trail, not in the database. The server answers "invalid" with a generic
- * message and writes nothing; nothing here logs.
+ * message and writes nothing; nothing here logs. The word a message quotes
+ * back (describeCommentIssue) is shown only in the browser of the person
+ * who typed it.
  *
  * Checks, in order (the first failing one is reported):
  *   - too_short: fewer than MIN_LENGTH characters;
- *   - repeated_character: the same character 5+ times in a row ("kkkkk");
+ *   - repeated_character: the same LETTER 5+ times in a row ("kkkkk").
+ *     Digits and punctuation are free ("100000", "!!!!!", "...");
  *   - repeated_pattern: the text is a short unit repeated ("abcabcabc"), or
  *     one word is most of the words ("bom bom bom bom");
- *   - keyboard_mash: a run of keyboard-adjacent keys ("asdf", "qwer"), or a
- *     4+ letter word without vowels — unless written in capitals, so
- *     acronyms like "CRM" or "KPI" pass;
+ *   - keyboard_mash: a word that is a run of keyboard-adjacent keys ("asdf",
+ *     "qwer"), a word holding a run of 5+ of them, or a word of 6+ letters
+ *     without vowels — unless written in capitals, so acronyms pass;
  *   - low_diversity: too few distinct letters and digits;
  *   - low_complexity: Lempel-Ziv (LZ76) complexity too low for its length,
  *     i.e. the text compresses like a repetition;
@@ -27,19 +30,39 @@
  *     the same evaluation, after normalization.
  * Thresholds were calibrated against real Portuguese feedback and the
  * patterns above (src/lib/evaluations/comment-quality.test.ts).
+ *
+ * Relaxed on 09/12/2026, after the first review: the earlier rules refused
+ * everyday business writing ("PDFs", "CRMs", "html", "cnpj", links, large
+ * numbers, names such as "Ewerton"). Short vowelless tokens are
+ * abbreviations, and a 4-letter keyboard run inside a longer word is
+ * usually a real word.
  */
 
 export const MIN_COMMENT_LENGTH = 20;
 
-const MAX_SAME_CHAR_RUN = 4;
+/** Where the form locks the field and counts down from. The server and the
+ *  database accept up to 1000 (src/lib/evaluations/submit.ts), so a comment
+ *  the form allowed is never refused for its length. */
+export const MAX_COMMENT_LENGTH = 999;
+
+const MAX_SAME_LETTER_RUN = 4;
 const MIN_DISTINCT_CHARS = 7;
 // Calibrated (comment-quality.test.ts): real Portuguese feedback scores
 // 2.9–3.5 at any length from 20 to 600 characters; a phrase repeated three
 // times scores 1.3–1.6, a short unit repeated well below 1.
 const MIN_NORMALIZED_COMPLEXITY = 2.2;
 const KEYBOARD_ROWS = ["qwertyuiop", "asdfghjkl", "zxcvbnm"];
-const KEYBOARD_RUN = 4;
+/** A whole word that is one keyboard run ("asdf", "hjkl"). */
+const KEYBOARD_RUN_WHOLE_WORD = 4;
+/** A run this long is noise wherever it sits in a word ("xqwertx"). A run
+ *  of 4 is not: "property" and "Ewerton" hold one. */
+const KEYBOARD_RUN_INSIDE_WORD = 5;
+/** Shorter vowelless tokens are abbreviations: "html", "cnpj", "msgs". */
+const MIN_VOWELLESS_WORD = 6;
 const VOWELS = /[aeiouy]/;
+const LETTER = /[a-z]/;
+/** Unicode combining accents (U+0300 to U+036F), left behind by NFD. */
+const COMBINING_ACCENTS = /[̀-ͯ]/g;
 
 export type CommentIssue =
   | "too_short"
@@ -50,10 +73,10 @@ export type CommentIssue =
   | "low_complexity"
   | "duplicate";
 
-export const COMMENT_ISSUE_MESSAGES: Record<CommentIssue, string> = {
+const COMMENT_ISSUE_MESSAGES: Record<CommentIssue, string> = {
   too_short: `Escreva pelo menos ${MIN_COMMENT_LENGTH} caracteres: um comportamento que você observou e o efeito dele.`,
   repeated_character:
-    "Há uma letra ou símbolo repetido em sequência. Escreva o comentário com palavras.",
+    "Há uma letra repetida muitas vezes em sequência. Escreva o comentário com palavras.",
   repeated_pattern:
     "O texto repete o mesmo trecho. Descreva um comportamento que você observou.",
   keyboard_mash:
@@ -66,11 +89,26 @@ export const COMMENT_ISSUE_MESSAGES: Record<CommentIssue, string> = {
     "Este comentário é igual ao de outra pergunta. Escreva algo específico para esta pergunta.",
 };
 
+/**
+ * The message the form shows under a comment with an issue. For
+ * keyboard_mash it quotes the word that was not recognized, so the person
+ * knows what to fix instead of guessing.
+ */
+export function describeCommentIssue(issue: CommentIssue, text: string): string {
+  if (issue === "keyboard_mash") {
+    const word = findKeyboardMash(text);
+    if (word) {
+      return `Não reconhecemos “${word}” como palavra. Revise o texto (siglas em maiúsculas são aceitas).`;
+    }
+  }
+  return COMMENT_ISSUE_MESSAGES[issue];
+}
+
 /** Lowercase, no accents, single spaces: the form every check reads. */
 export function normalizeComment(text: string): string {
   return text
     .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
+    .replace(COMBINING_ACCENTS, "")
     .toLowerCase()
     .replace(/\s+/g, " ")
     .trim();
@@ -80,9 +118,9 @@ export function normalizeComment(text: string): string {
 export function checkComment(text: string): CommentIssue | null {
   const normalized = normalizeComment(text);
   if (normalized.length < MIN_COMMENT_LENGTH) return "too_short";
-  if (hasLongSameCharRun(normalized)) return "repeated_character";
+  if (hasLongSameLetterRun(normalized)) return "repeated_character";
   if (isRepeatedPattern(normalized)) return "repeated_pattern";
-  if (hasKeyboardMash(text, normalized)) return "keyboard_mash";
+  if (findKeyboardMash(text) !== null) return "keyboard_mash";
   if (distinctChars(normalized) < MIN_DISTINCT_CHARS) return "low_diversity";
   if (normalizedComplexity(normalized) < MIN_NORMALIZED_COMPLEXITY) {
     return "low_complexity";
@@ -114,11 +152,13 @@ export function checkComments(
   return issues;
 }
 
-function hasLongSameCharRun(text: string): boolean {
+/** Letters only: "100000", "!!!!!" and "....." are ordinary writing. */
+function hasLongSameLetterRun(text: string): boolean {
   let run = 1;
   for (let i = 1; i < text.length; i++) {
-    run = text[i] === text[i - 1] && text[i] !== " " ? run + 1 : 1;
-    if (run > MAX_SAME_CHAR_RUN) return true;
+    const current = text[i] ?? "";
+    run = current === text[i - 1] && LETTER.test(current) ? run + 1 : 1;
+    if (run > MAX_SAME_LETTER_RUN) return true;
   }
   return false;
 }
@@ -133,25 +173,58 @@ function isRepeatedPattern(text: string): boolean {
   return Math.max(...counts.values()) / words.length > 0.5;
 }
 
-function hasKeyboardMash(original: string, normalized: string): boolean {
-  const letters = normalized.replace(/[^a-z]/g, " ");
+/**
+ * The first word that looks like keyboard noise, as the person typed it, or
+ * null. Works word by word, so a run never spans two words.
+ */
+function findKeyboardMash(text: string): string | null {
+  const words = text
+    .normalize("NFD")
+    .replace(COMBINING_ACCENTS, "")
+    .split(/[^A-Za-z]+/);
+  for (const word of words) {
+    if (word.length < KEYBOARD_RUN_WHOLE_WORD) continue;
+    const lower = word.toLowerCase();
+    if (isKeyboardRun(lower) || holdsKeyboardRun(lower)) return word;
+    // A long word with no vowel is not Portuguese — unless it is written in
+    // capitals (an acronym).
+    const isAcronym = word === word.toUpperCase();
+    if (
+      !isAcronym &&
+      lower.length >= MIN_VOWELLESS_WORD &&
+      !VOWELS.test(lower)
+    ) {
+      return word;
+    }
+  }
+  return null;
+}
+
+/** The whole word is a stretch of one keyboard row, in either direction. */
+function isKeyboardRun(word: string): boolean {
+  return KEYBOARD_ROWS.some(
+    (row) => row.includes(word) || reverseOf(row).includes(word),
+  );
+}
+
+/** The word holds KEYBOARD_RUN_INSIDE_WORD adjacent keys somewhere. */
+function holdsKeyboardRun(word: string): boolean {
   for (const row of KEYBOARD_ROWS) {
-    const reversed = [...row].reverse().join("");
-    for (let i = 0; i + KEYBOARD_RUN <= row.length; i++) {
+    const reversed = reverseOf(row);
+    for (let i = 0; i + KEYBOARD_RUN_INSIDE_WORD <= row.length; i++) {
       if (
-        letters.includes(row.slice(i, i + KEYBOARD_RUN)) ||
-        letters.includes(reversed.slice(i, i + KEYBOARD_RUN))
+        word.includes(row.slice(i, i + KEYBOARD_RUN_INSIDE_WORD)) ||
+        word.includes(reversed.slice(i, i + KEYBOARD_RUN_INSIDE_WORD))
       ) {
         return true;
       }
     }
   }
-  // A 4+ letter word with no vowel is not Portuguese — unless it is written
-  // in capitals (an acronym: CRM, KPI, SLA).
-  const words = original.normalize("NFD").replace(/[̀-ͯ]/g, "").split(/[^A-Za-z]+/);
-  return words.some(
-    (w) => w.length >= 4 && w !== w.toUpperCase() && !VOWELS.test(w.toLowerCase()),
-  );
+  return false;
+}
+
+function reverseOf(text: string): string {
+  return [...text].reverse().join("");
 }
 
 function distinctChars(text: string): number {

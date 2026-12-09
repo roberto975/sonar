@@ -13,6 +13,7 @@ import {
   evaluatorRoleCategories,
   pendingSubmissions,
 } from "@/db/schema";
+import { holdSubmissionLock } from "@/lib/anonymity/closing-lock";
 import type { CompanyContext } from "@/lib/auth/context";
 import { audit } from "@/lib/logger";
 
@@ -40,6 +41,10 @@ import type {
  *     transaction commits, re-reads `is_completed = true` and answers
  *     already_submitted before inserting — so an assignment yields exactly
  *     one set of responses.
+ *   - A shared advisory lock, held for the whole transaction, orders the
+ *     write against the closing shuffle (src/lib/anonymity/closing-lock.ts):
+ *     a submission that saw the cycle active is in the buffer before the
+ *     shuffle reads it, never left behind for a later run.
  *
  * The closing shuffle later reads pending_submissions, groups, and writes
  * `responses`; this code never touches `responses`. The only log line is the
@@ -53,6 +58,8 @@ const SubmitPayloadSchema = z.object({
       z.object({
         questionId: z.uuid(),
         score: z.number().int().min(1).max(5),
+        // The form locks the field at MAX_COMMENT_LENGTH (999), one below
+        // this limit, which is the column's.
         comment: z.string().max(1000).nullable(),
       }),
     )
@@ -108,6 +115,9 @@ export async function submitEvaluation(
   const result = await withTenant(
     ctx,
     async (tx): Promise<SubmitEvaluationResult> => {
+      // Before anything is read: from here to the commit, no closing
+      // shuffle can start, and one already running is waited for.
+      await holdSubmissionLock(tx);
       const assignment = await lockOwnAssignment(tx, assignmentId, ctx.userId);
       if (!assignment || !assignment.snapshotTemplateId) {
         return fail("not_found", "Avaliação não encontrada.");

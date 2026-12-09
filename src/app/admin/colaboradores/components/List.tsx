@@ -8,6 +8,7 @@ import { Modal } from "@/components/Modal";
 import { formatDateBRT } from "@/lib/dates";
 import { truncateWithEllipsis } from "@/lib/strings";
 
+import { memberEditLocks } from "../edit-locks";
 import type { MemberRow, MemberSortKey, SortDir } from "../queries";
 import { CreateMemberForm } from "./CreateMemberForm";
 import { EditMemberForm } from "./EditMemberForm";
@@ -73,16 +74,22 @@ function RowActions({
   canManage: boolean;
   onEdit: (member: MemberRow) => void;
 }) {
-  // Admin rows are read-only for a non-super_admin actor (D: "só
-  // super_admin gerencia admins"). The server actions enforce the same
-  // boundary; this just keeps the UI honest.
+  // An admin row, for a non-super_admin actor: only the job title and the
+  // direct leader can be edited (decision 09/12/2026, so an evaluated
+  // admin has a title in the cycle). Activating, deactivating and the
+  // rest stay with the super_admin ("só super_admin gerencia admins").
+  // The server actions enforce the same boundary.
   if (!canManage) {
     return (
-      <div
-        className="flex items-center justify-end text-xs text-text-tertiary"
-        title="Apenas super_admin gerencia administradores"
-      >
-        Somente leitura
+      <div className="flex items-center justify-end text-xs">
+        <button
+          type="button"
+          onClick={() => onEdit(member)}
+          title="Cargo e líder direto. O restante é alterado pelo suporte do Sonar."
+          className="rounded-[var(--radius-sm)] border border-border-default px-2 py-1 text-text-secondary transition-colors hover:text-text-primary"
+        >
+          Editar cargo
+        </button>
       </div>
     );
   }
@@ -449,6 +456,10 @@ export function List({
             defaultJobTitle={modal.row.jobTitle}
             defaultLeaderId={modal.row.directLeaderId}
             leaderOptions={leaderOptionsFor(modal.row)}
+            {...memberEditLocks({
+              actorIsSuperAdmin: isSuperAdmin,
+              targetRole: modal.row.role,
+            })}
             onCancel={() => setModal({ mode: "closed" })}
             onSuccess={onModalSuccess}
           />

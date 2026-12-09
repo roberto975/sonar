@@ -17,6 +17,11 @@ const INPUT_STYLE: React.CSSProperties = {
     "border-color var(--duration-fast) var(--ease-out-water), box-shadow var(--duration-fast) var(--ease-out-water)",
 };
 
+const EMAIL_LOCKED_HINT =
+  "O e-mail é o login da pessoa e não pode ser alterado aqui. Se estiver errado, desative este cadastro e crie outro, ou fale com o suporte do Sonar.";
+const ADMIN_NAME_LOCKED_HINT =
+  "Dados de administradores são alterados pelo suporte do Sonar. Aqui você define cargo e líder direto.";
+
 /**
  * Edit form (name, e-mail, job title, direct leader), rendered inside the shared <Modal>
  * (COMMIT 4). Same client form-action pattern as CreateMemberForm:
@@ -24,6 +29,11 @@ const INPUT_STYLE: React.CSSProperties = {
  * + flashes), paints inline errors on failure. Hidden `id` matches the
  * field updateMember reads; `defaultValue` pre-fills from the row the
  * list already has — no separate fetch needed.
+ *
+ * Locked fields (decision 09/12/2026, enforced by updateMember): a company
+ * admin never changes an e-mail, and edits only job title and direct
+ * leader of another admin. A locked field is shown read-only (still
+ * submitted, so the server sees it unchanged) with the reason below it.
  */
 export function EditMemberForm({
   id,
@@ -32,6 +42,8 @@ export function EditMemberForm({
   defaultJobTitle,
   defaultLeaderId,
   leaderOptions,
+  emailLocked,
+  nameLocked,
   onCancel,
   onSuccess,
 }: {
@@ -42,6 +54,10 @@ export function EditMemberForm({
   defaultLeaderId: string | null;
   /** Without the person themself. */
   leaderOptions: LeaderOption[];
+  /** The actor is not the super_admin. */
+  emailLocked: boolean;
+  /** The row is an admin and the actor is not the super_admin. */
+  nameLocked: boolean;
   onCancel: () => void;
   onSuccess: () => void;
 }) {
@@ -91,6 +107,8 @@ export function EditMemberForm({
         maxLength={255}
         defaultValue={defaultName}
         disabled={isPending}
+        readOnly={nameLocked}
+        hint={nameLocked ? ADMIN_NAME_LOCKED_HINT : undefined}
         error={fieldErrors.name}
       />
       <Field
@@ -101,6 +119,8 @@ export function EditMemberForm({
         maxLength={320}
         defaultValue={defaultEmail}
         disabled={isPending}
+        readOnly={emailLocked}
+        hint={emailLocked ? EMAIL_LOCKED_HINT : undefined}
         error={fieldErrors.email}
       />
       <JobFields
@@ -147,6 +167,8 @@ function Field({
   maxLength,
   defaultValue,
   disabled,
+  readOnly = false,
+  hint,
   error,
 }: {
   label: string;
@@ -156,6 +178,9 @@ function Field({
   maxLength: number;
   defaultValue: string;
   disabled: boolean;
+  /** Shown but not editable; unlike `disabled`, still submitted. */
+  readOnly?: boolean;
+  hint?: string;
   error?: string;
 }) {
   return (
@@ -172,9 +197,15 @@ function Field({
         maxLength={maxLength}
         defaultValue={defaultValue}
         disabled={disabled}
-        className={INPUT_CLASS}
+        readOnly={readOnly}
+        className={
+          readOnly
+            ? `${INPUT_CLASS} cursor-not-allowed bg-surface-shallow text-text-secondary`
+            : INPUT_CLASS
+        }
         style={INPUT_STYLE}
       />
+      {hint && <span className="text-xs text-text-tertiary">{hint}</span>}
       {error && (
         <span className="text-xs" style={{ color: "var(--color-danger)" }}>
           {error}
