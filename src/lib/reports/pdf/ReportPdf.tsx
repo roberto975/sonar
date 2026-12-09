@@ -356,8 +356,8 @@ function DetailsSection({
       />
       <DetailRow
         label="Avaliadores"
-        value={`${data.nonSelfRespondentCount} ${
-          data.nonSelfRespondentCount === 1 ? "avaliador" : "avaliadores"
+        value={`${data.raterCount} ${
+          data.raterCount === 1 ? "avaliador" : "avaliadores"
         }, além da autoavaliação`}
       />
       <DetailRow label="Grupos de avaliadores" value={bucketsText} />

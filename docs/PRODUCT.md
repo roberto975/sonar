@@ -121,7 +121,7 @@ V1 **sem gráfico de linha temporal** nem comparação entre ciclos (§4).
 - **`beforeunload` warning** no JS: se há respostas não enviadas e o user tenta fechar a aba/recarregar, o browser pergunta "Sair? Você tem respostas não enviadas." (mensagem default do browser — o JS apenas dispara o gatilho).
 - Bloco **"Sobre este ciclo"** (item 8b): o propósito, o período sobre o qual responder e o prazo.
 - Cabeçalho: nome do ciclo, período avaliado (o período sobre o qual a pessoa responde), avaliado com o cargo congelado no ciclo ("Avaliando: Nome · Cargo", M0040), papel.
-- Lista de perguntas, agrupadas por seção. Member pode **navegar livremente entre perguntas e alterar respostas anteriores** dentro da sessão (estado em memória React, zero escrita no banco antes do submit final — §3.11).
+- Lista de perguntas, agrupadas por seção. Member pode **navegar livremente entre perguntas e alterar respostas anteriores** dentro da sessão (estado em memória React, zero escrita no banco antes do submit final — §3.11). Trocar de seção ("Próxima", "Anterior" ou as abas) leva a tela para o título da seção que abriu.
 - Cada pergunta tem o componente Likert 1-5 (do design system).
 - Quando a pergunta tem interpretação (M0039), um "Como interpretar esta pergunta" recolhido aparece logo abaixo do texto; abre com um clique.
 - **Comentário por pergunta** (modelo C1, somente nas perguntas com `questions.supports_comment = true`): logo abaixo da pergunta, campo de texto livre. Opcional por padrão; **obrigatório** quando o ciclo tem `comments_required = true` (ver §3.5). Não há comentário final na V1.

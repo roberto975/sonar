@@ -41,10 +41,18 @@
  *      self-comment-access.ts). Otherwise it stays null.
  *
  * Respondent counts vs response counts: `count` fields here are RESPONSE
- * counts (how many scores fed a mean). The non-self RESPONDENT count (distinct
- * people) cannot come from `responses` — it carries no evaluator_id by design
- * — so the caller passes `nonSelfRespondentCount` (from completed non-self
- * assignments) for the reliability flag. See docs/LIMITS.md §2.
+ * counts (how many scores fed a mean). The number of distinct ANONYMOUS
+ * respondents cannot come from `responses` — it carries no evaluator_id by
+ * design — so the caller passes `nonSelfRespondentCount` (from completed
+ * assignments, persisted at close).
+ *
+ * The reliability flag counts every rater whose scores feed the means
+ * (`raterCount`): those anonymous respondents PLUS the feedback owner's
+ * identified evaluation, when there is one (it counts in the means since
+ * the 07/12/2026 decision, final-score.ts). The owner is one person and
+ * their answers carry their own slug, so their presence is read from
+ * `responses`. The anonymity quorum is a different question and keeps
+ * counting anonymous respondents only (status.ts). See docs/LIMITS.md §2.
  */
 
 import {
@@ -100,8 +108,9 @@ export interface AggregationInput {
   responses: AggregationResponse[];
   /** Non-self buckets only. `self` is handled structurally. */
   buckets: BucketMeta[];
-  /** Distinct completed NON-self respondents (from assignments). Drives the
-   *  low-reliability caveat; not derivable from `responses`. */
+  /** Distinct completed ANONYMOUS respondents (from assignments): neither
+   *  self nor the feedback owner. Not derivable from `responses`. The name
+   *  predates the feedback owner (M0043) and mirrors the database column. */
   nonSelfRespondentCount: number;
   /** Whether this reader sees the self-assessment's comments
    *  (selfCommentsVisible, M0038). Self scores are always included. */
@@ -184,9 +193,14 @@ export interface ReportData {
   questions: QuestionReport[];
   /** One axis per section, in section order — radar + self overlay. */
   radar: RadarAxis[];
+  /** Anonymous respondents only (see AggregationInput). */
   nonSelfRespondentCount: number;
-  /** True when nonSelfRespondentCount is below the reliability threshold;
-   *  the report still renders, the UI just flags it as indicative. */
+  /** Everyone whose scores feed the means, besides the self-assessment:
+   *  the anonymous respondents plus the feedback owner, when they answered.
+   *  This is the "N avaliadores" a reader counts in the report. */
+  raterCount: number;
+  /** True when raterCount is below the reliability threshold; the report
+   *  still renders, the UI just flags it as indicative. */
   lowReliability: boolean;
   /** False when the evaluatee has zero non-self answers — the screen shows the
    *  unavailability message and nothing else (the never-cut minimum). */
@@ -367,12 +381,18 @@ export function aggregateReport(input: AggregationInput): ReportData {
 
   const hasAnyNonSelf = input.responses.some((r) => !isSelf(r.evaluatorRole));
 
+  const ownerAnswered = input.responses.some(
+    (r) => r.evaluatorRole === FEEDBACK_OWNER_SLUG,
+  );
+  const raterCount = input.nonSelfRespondentCount + (ownerAnswered ? 1 : 0);
+
   return {
     sections: sectionReports,
     questions: questionReports,
     radar,
     nonSelfRespondentCount: input.nonSelfRespondentCount,
-    lowReliability: isLowReliability(input.nonSelfRespondentCount),
+    raterCount,
+    lowReliability: isLowReliability(raterCount),
     hasAnyNonSelf,
   };
 }

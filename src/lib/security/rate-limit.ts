@@ -4,6 +4,9 @@ import { Ratelimit } from "@upstash/ratelimit";
 import { Redis } from "@upstash/redis";
 import { headers } from "next/headers";
 
+import { summarizeError, type ErrorSummary } from "@/lib/error-summary";
+import { audit } from "@/lib/logger";
+
 /**
  * Sonar — rate limiting for sensitive pre-auth routes (Sprint 4 hardening).
  *
@@ -26,8 +29,18 @@ import { headers } from "next/headers";
  * login availability beats rate limiting — brute force is independently
  * slowed by bcrypt-12 (~250ms/attempt) and the timing-equal generic error
  * (ANONYMITY.md §3.8.1); the limiter is defense-in-depth, not the wall.
+ *
+ * Failing open must not be silent: every time the limiter cannot answer,
+ * the external audit trail gets `security.rate_limit_unavailable` (one line
+ * per scope every 10 minutes per server instance). Without that line the
+ * brake can be off with nobody noticing. One way it happens: the backend
+ * answers HTTP 200 with an error body, the client throws while reading it,
+ * and every request goes through.
+ *
  * What is logged: scope + decision only — never passwords, never tokens,
- * never full identifiers (CLAUDE.md §7 logging rules).
+ * never full identifiers (CLAUDE.md §7 logging rules). A failed check logs
+ * the error's name and code, not its message: an Upstash error quotes the
+ * command, and the command holds the key (IP and, on login, the e-mail).
  */
 
 const url = process.env.UPSTASH_REDIS_REST_URL;
@@ -81,6 +94,45 @@ export interface RateLimitDecision {
   ok: boolean;
 }
 
+/** An outage has to show up in the trail, not flood it: one line per scope
+ *  in this window. Module state, so it is per server instance. */
+const UNAVAILABLE_REPORT_INTERVAL_MS = 10 * 60 * 1000;
+const lastUnavailableReportAt = new Map<string, number>();
+
+function reportUnavailable(
+  scope: string,
+  reason: "not_configured" | "check_failed",
+  summary: ErrorSummary | null,
+): void {
+  const now = Date.now();
+  const last = lastUnavailableReportAt.get(scope);
+  if (last !== undefined && now - last < UNAVAILABLE_REPORT_INTERVAL_MS) return;
+  lastUnavailableReportAt.set(scope, now);
+  audit.rateLimitUnavailable({
+    scope,
+    reason,
+    errorName: summary?.errorName ?? null,
+    errorCode: summary?.errorCode ?? null,
+  });
+}
+
+/** A check threw: allow the request (fail-open) and leave the outage in
+ *  the logs and in the trail, with the error's name and code only. */
+function allowAfterFailure(scope: string, error: unknown): RateLimitDecision {
+  const summary = summarizeError(error);
+  console.error("[rate-limit] check failed, allowing request:", summary);
+  reportUnavailable(scope, "check_failed", summary);
+  return { ok: true };
+}
+
+/** No limiter in this deployment: allow, and say so in production. */
+function allowUnconfigured(scope: string): RateLimitDecision {
+  if (process.env.NODE_ENV === "production") {
+    reportUnavailable(scope, "not_configured", null);
+  }
+  return { ok: true };
+}
+
 /**
  * `scope` namespaces the counters (e.g. "login", "onboarding"); `source` is
  * the client IP; `target` (optional) engages the tighter per-target limiter
@@ -91,7 +143,7 @@ export async function checkRateLimit(
   source: string,
   target?: string,
 ): Promise<RateLimitDecision> {
-  if (!perSource || !perTarget) return { ok: true };
+  if (!perSource || !perTarget) return allowUnconfigured(scope);
 
   try {
     const sourceResult = await perSource.limit(`${scope}:${source}`);
@@ -111,8 +163,7 @@ export async function checkRateLimit(
     return { ok: true };
   } catch (err) {
     // Upstash outage must not take the login down with it (fail-open).
-    console.error("[rate-limit] check failed, allowing request:", err);
-    return { ok: true };
+    return allowAfterFailure(scope, err);
   }
 }
 
@@ -125,7 +176,7 @@ export async function checkAccountRateLimit(
   scope: string,
   account: string,
 ): Promise<RateLimitDecision> {
-  if (!perAccount) return { ok: true };
+  if (!perAccount) return allowUnconfigured(scope);
   const accountKey = createHash("sha256").update(account).digest("hex");
   try {
     const result = await perAccount.limit(`${scope}:${accountKey}`);
@@ -135,7 +186,6 @@ export async function checkAccountRateLimit(
     }
     return { ok: true };
   } catch (err) {
-    console.error("[rate-limit] account check failed, allowing request:", err);
-    return { ok: true };
+    return allowAfterFailure(scope, err);
   }
 }

@@ -46,15 +46,15 @@ Use o Sonar para desenvolvimento. Se a organização precisa que o 360 informe a
 
 ## 2. Quórum mínimo libera o relatório, mas não garante confiabilidade estatística
 
-O Sonar libera o relatório com no mínimo **2 respondentes não-self** (ver [ANONYMITY.md](./ANONYMITY.md) §3.5). Esse piso é uma garantia de **anonimato** — abaixo dele o relatório não é gerado — e **não** uma garantia de **confiabilidade estatística** da nota individual.
+O Sonar libera o relatório com no mínimo **2 respondentes anônimos** (ver [ANONYMITY.md](./ANONYMITY.md) §3.5; a autoavaliação e a avaliação identificada do responsável pelo feedback não contam para esse piso). Esse piso é uma garantia de **anonimato** — abaixo dele o relatório não é gerado — e **não** uma garantia de **confiabilidade estatística** da nota individual.
 
 A literatura é clara: confiabilidade individual de score exige bem mais avaliadores (~4 supervisores, **~8 pares**, ~9 subordinados para *r* ≥ 0,70 — Greguras & Robie, 1998), e relatar com 2-3 respondentes é o que Bracken & Rose (2011) chamam de *microsample* — "potencialmente inadequado para medição confiável".
 
-Por isso, um relatório com **menos de 4 respondentes não-self** carrega uma **ressalva explícita de baixa confiabilidade**: ele renderiza e exporta normalmente, mas a interface avisa o leitor para tratar os números como **indicativos, não precisos**. O limiar (4) está implementado em `src/lib/reports/status.ts` (`isLowReliability`) e documentado em ANONYMITY.md §3.5.
+Por isso, um relatório com **menos de 4 avaliadores além da autoavaliação** carrega uma **ressalva explícita de baixa confiabilidade**: ele renderiza e exporta normalmente, mas a interface avisa o leitor para tratar os números como **indicativos, não precisos**. Aqui conta todo avaliador cuja nota entra nas médias: os respondentes anônimos e o responsável pelo feedback, quando ele respondeu (3 anônimos + o responsável = 4, sem ressalva). O limiar (4) está implementado em `src/lib/reports/status.ts` (`isLowReliability`), a contagem em `src/lib/reports/aggregate.ts` (`raterCount`), e os dois estão documentados em ANONYMITY.md §3.5.
 
-> Resumindo os dois pisos, que servem a propósitos diferentes:
-> - **2 não-self** → libera o relatório (gate de anonimato).
-> - **4 não-self** → abaixo disso, ressalva de baixa confiabilidade (gate de qualidade, não bloqueia nada).
+> Resumindo os dois pisos, que servem a propósitos diferentes e contam coisas diferentes:
+> - **2 anônimos** → libera o relatório (gate de anonimato; o responsável pelo feedback é identificado e não conta).
+> - **4 avaliadores** (anônimos + responsável pelo feedback) → abaixo disso, ressalva de baixa confiabilidade (gate de qualidade, não bloqueia nada).
 
 ---
 

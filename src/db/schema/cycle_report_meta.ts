@@ -69,8 +69,11 @@ export const cycleReportMeta = pgTable(
     evaluateeId: uuid("evaluatee_id")
       .notNull()
       .references(() => users.id, { onDelete: "restrict" }),
-    // Distinct completed NON-self respondents. Drives quorum (≥2) and the
-    // low-reliability caveat (<4). 0 is valid (nobody non-self responded).
+    // Distinct completed ANONYMOUS respondents: neither self nor the
+    // feedback owner (M0043; the column name predates the owner). Drives
+    // the anonymity quorum (≥2). The low-reliability caveat (<4) adds the
+    // owner's identified evaluation at read time
+    // (src/lib/reports/aggregate.ts). 0 is valid (nobody responded).
     nonSelfRespondentCount: integer("non_self_respondent_count").notNull(),
     // Weighted final score 0–100 (per-question, section-weight multiplier —
     // template_sections.ts formula). NULL when there's no releasable non-self

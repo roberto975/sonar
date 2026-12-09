@@ -33,6 +33,7 @@ function report(questions: QuestionReport[]): ReportData {
     questions,
     radar: [],
     nonSelfRespondentCount: 4,
+    raterCount: 4,
     lowReliability: false,
     hasAnyNonSelf: true,
   };

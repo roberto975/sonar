@@ -240,8 +240,10 @@ export async function runClosingShuffle(tx: Tx): Promise<ShuffleResult> {
 
     // --- cycle_report_meta: the aggregates the member can't derive (RLS) ---
 
-    // §3.5 quorum/reliability basis: ANONYMOUS respondents. Neither self nor
-    // the feedback owner's identified evaluation counts (M0043).
+    // §3.5 quorum basis: ANONYMOUS respondents. Neither self nor the
+    // feedback owner's identified evaluation counts (M0043). The
+    // low-reliability caveat adds the owner back at read time, because
+    // their scores feed the means (src/lib/reports/aggregate.ts).
     const nonSelfRespondentCount = categories
       .filter((c) => !isStructuralRole(c.slug))
       .reduce((sum, c) => sum + (completedCountsByCategoryId[c.id] ?? 0), 0);
