@@ -5,6 +5,7 @@ import { AuthError } from "next-auth";
 import { signIn } from "@/auth";
 import { MAX_PASSWORD_BYTES } from "@/lib/auth/password-policy";
 import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
+import { safeRedirectPath } from "@/lib/security/safe-redirect";
 
 /**
  * Login form server action.
@@ -97,23 +98,8 @@ export async function loginAction(
     throw error;
   }
 
-  // Open-redirect guard. `from.startsWith("/")` alone passes
-  // protocol-relative URLs like "//evil.com" which browsers
-  // resolve off-site after a 302; the `!from.startsWith("//")`
-  // check closes that hole. The `from !== "/"` clause rejects
-  // the bare root — / is the server-side router entry
-  // (src/app/page.tsx), not a destination, so honoring it
-  // would land the user on a page whose only job is to bounce
-  // them to /dashboard anyway. Skipping the hop is cleaner and
-  // avoids the brief flash of the router page mid-redirect.
-  // Falls back to /dashboard in every other malformed case.
-  const safeFrom =
-    typeof from === "string" &&
-    from.startsWith("/") &&
-    !from.startsWith("//") &&
-    from !== "/"
-      ? from
-      : "/dashboard";
-
-  return { status: "success", redirectTo: safeFrom };
+  // `from` comes from the URL, so it is attacker-writable: only a path
+  // inside this site is honored, anything else falls back to /dashboard
+  // (src/lib/security/safe-redirect.ts explains the bypasses it closes).
+  return { status: "success", redirectTo: safeRedirectPath(from) };
 }

@@ -18,7 +18,10 @@ import {
   type ParsedMemberRow,
   type ParseResult,
 } from "@/lib/colaboradores/excel";
+import { summarizeError } from "@/lib/error-summary";
+import { audit } from "@/lib/logger";
 
+import { memberEditLocks } from "./edit-locks";
 import {
   planMemberImport,
   type ExistingCompanyUser,
@@ -74,6 +77,17 @@ function manageableRoleCondition(ctx: CompanyContext) {
     : eq(users.role, "member");
 }
 
+/** Whose row the edit form may open: admins and members, never a
+ *  super_admin. What each actor may change in it is decided by
+ *  updateMember (an admin edits another admin's job title and direct
+ *  leader only). */
+const EDITABLE_ROLES = inArray(users.role, ["admin", "member"]);
+
+const EMAIL_LOCKED_ERROR =
+  "O e-mail não pode ser alterado. Se estiver errado, desative este cadastro e crie outro, ou fale com o suporte do Sonar.";
+const ADMIN_NAME_LOCKED_ERROR =
+  "O nome de um administrador só é alterado pelo suporte do Sonar. Aqui você define cargo e líder direto.";
+
 /**
  * Map a Postgres error to a friendly message. Parsing by SQLSTATE +
  * partial message match is the correct pattern for trigger errors:
@@ -112,7 +126,14 @@ function mapDbError(err: unknown): string {
   if (code === "23514" && message.includes("direct leader")) {
     return LEADER_COMPANY_ERROR;
   }
-  console.error("colaboradores action — unexpected DB error:", err);
+  // Name and code only: the message of a failed query carries its
+  // parameters (e-mails, the provisional password hash, a raw onboarding
+  // token). See src/lib/error-summary.ts and TODO.md "raw onboarding token
+  // nunca em log".
+  console.error(
+    "colaboradores action — unexpected DB error:",
+    summarizeError(err),
+  );
   return "Erro ao salvar colaborador. Tente novamente em alguns instantes.";
 }
 
@@ -334,7 +355,11 @@ export async function createMember(
       );
     }
   } catch (err) {
-    console.error("[createMember] onboarding pipeline error:", err);
+    // summarizeError: the failed query's message would print the raw token.
+    console.error(
+      "[createMember] onboarding pipeline error:",
+      summarizeError(err),
+    );
   }
 
   // Modal flow: revalidate the list so the new row is there when the
@@ -344,14 +369,33 @@ export async function createMember(
   return { ok: true };
 }
 
-/** Update name, email, job title and direct leader. Never role,
- *  company, is_active or onboarding state. RLS scopes the UPDATE for admin; for
- *  super_admin it is transversal by design. A zero-row result means
- *  the target is outside the caller's scope (or gone). */
+/**
+ * Update a person's name, job title and direct leader. Never role, company,
+ * is_active or onboarding state. Who may change what (decision 09/12/2026):
+ *
+ *   - E-MAIL: only the super_admin, and each change leaves an audit line.
+ *     A company admin never changes an e-mail. The e-mail is the login and
+ *     the address "Esqueci minha senha" answers to, so an admin who could
+ *     repoint it would receive the reset link, enter as that person, read
+ *     their report (even having rated them, docs/ANONYMITY.md §3.13) and
+ *     answer evaluations in their name. A wrong e-mail is fixed by
+ *     deactivating the record and creating another.
+ *   - ANOTHER ADMIN (or the admin themself): job title and direct leader
+ *     only, so an evaluated admin has a title in the cycle. Name stays
+ *     with the super_admin, like every other admin field.
+ *   - A MEMBER: name, job title and direct leader.
+ *
+ * The form sends every field; a locked field must come back unchanged, and
+ * a different value is refused with the reason instead of being ignored.
+ * RLS scopes the UPDATE for admin; for super_admin it is transversal by
+ * design. A zero-row result means the target is outside the caller's scope
+ * (or gone).
+ */
 export async function updateMember(
   formData: FormData,
 ): Promise<MemberActionResult> {
   const ctx = await requireManager();
+  const isSuperAdmin = ctx.role === "super_admin";
 
   const id = formData.get("id");
   if (typeof id !== "string" || id.length === 0) {
@@ -373,21 +417,49 @@ export async function updateMember(
     return { ok: false, error: "Verifique os campos.", fieldErrors };
   }
 
-  // The leader must be of the target's company: read it (super_admin edits
-  // any company; for admin, RLS already limits this to their own).
-  const target = await withTenant(ctx, (tx) =>
+  // The current row: its company (the leader must be of the same one;
+  // super_admin edits any company, RLS limits admin to their own) and the
+  // values the locked fields are compared against.
+  const [target] = await withTenant(ctx, (tx) =>
     tx
-      .select({ companyId: users.companyId })
+      .select({
+        companyId: users.companyId,
+        role: users.role,
+        name: users.name,
+        email: users.email,
+      })
       .from(users)
-      .where(and(eq(users.id, id), manageableRoleCondition(ctx)))
+      .where(and(eq(users.id, id), EDITABLE_ROLES))
       .limit(1),
   );
-  if (!target[0]?.companyId) {
+  if (!target?.companyId) {
     return { ok: false, error: "Colaborador não encontrado." };
   }
+
+  const emailChanged = parsed.data.email !== target.email;
+  const { emailLocked, nameLocked } = memberEditLocks({
+    actorIsSuperAdmin: isSuperAdmin,
+    // EDITABLE_ROLES above leaves only these two.
+    targetRole: target.role === "admin" ? "admin" : "member",
+  });
+  const lockedFieldErrors: Record<string, string> = {};
+  if (emailChanged && emailLocked) {
+    lockedFieldErrors.email = EMAIL_LOCKED_ERROR;
+  }
+  if (nameLocked && parsed.data.name !== target.name) {
+    lockedFieldErrors.name = ADMIN_NAME_LOCKED_ERROR;
+  }
+  if (Object.keys(lockedFieldErrors).length > 0) {
+    return {
+      ok: false,
+      error: "Verifique os campos.",
+      fieldErrors: lockedFieldErrors,
+    };
+  }
+
   const leaderError = await directLeaderError(ctx, {
     leaderId: parsed.data.directLeaderId,
-    companyId: target[0].companyId,
+    companyId: target.companyId,
     selfId: id,
   });
   if (leaderError) {
@@ -403,13 +475,15 @@ export async function updateMember(
       tx
         .update(users)
         .set({
-          name: parsed.data.name,
-          email: parsed.data.email,
           jobTitle: parsed.data.jobTitle,
           directLeaderId: parsed.data.directLeaderId,
           updatedAt: new Date(),
+          // Locked fields are left out of the statement, not just
+          // re-written with the same value.
+          ...(nameLocked ? {} : { name: parsed.data.name }),
+          ...(emailLocked ? {} : { email: parsed.data.email }),
         })
-        .where(and(eq(users.id, id), manageableRoleCondition(ctx)))
+        .where(and(eq(users.id, id), EDITABLE_ROLES))
         .returning({ id: users.id }),
     );
     if (!updated[0]) {
@@ -419,6 +493,12 @@ export async function updateMember(
     }
   } catch (err) {
     return { ok: false, error: mapDbError(err) };
+  }
+
+  // §3.11 external trail: a login e-mail was repointed. Ids only, never
+  // the addresses.
+  if (emailChanged) {
+    audit.memberEmailChanged({ actorUserId: ctx.userId, targetUserId: id });
   }
 
   // Modal flow (see createMember): revalidate the list, return ok, and
@@ -563,7 +643,7 @@ export async function resendOnboardingAction(
       companyName,
     });
   } catch (err) {
-    console.error("[resendOnboarding] pipeline error:", err);
+    console.error("[resendOnboarding] pipeline error:", summarizeError(err));
     redirect(`/admin/colaboradores?error=unknown`);
   }
 
@@ -647,7 +727,7 @@ export async function importMembersFromExcel(
   try {
     parsed = await parseMembersWorkbook(await file.arrayBuffer());
   } catch (err) {
-    console.error("[importMembers] parse error:", err);
+    console.error("[importMembers] parse error:", summarizeError(err));
     return {
       ok: false,
       error:
@@ -721,7 +801,7 @@ export async function importMembersFromExcel(
         emailsFailed++;
         console.error(
           `[importMembers] onboarding pipeline error for ${u.id}:`,
-          err,
+          summarizeError(err),
         );
       }
     }

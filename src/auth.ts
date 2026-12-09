@@ -54,6 +54,12 @@ import {
 } from "@/lib/auth/events";
 import { verify } from "@/lib/auth/hash";
 import { findUserForLogin } from "@/lib/auth/find-user-for-login";
+import {
+  accountStillValid,
+  credentialStamp,
+  SESSION_MAX_AGE_SECONDS,
+  sessionVerdict,
+} from "@/lib/auth/session-policy";
 
 /**
  * Shape returned by the `find_session_user(text)` SQL function (M0009).
@@ -144,15 +150,15 @@ const sonarAdapter: Adapter = (() => {
 export const { handlers, auth, signIn, signOut } = NextAuth({
   adapter: sonarAdapter,
   // JWT strategy as Plan B: Credentials + database sessions throws
-  // UnsupportedStrategy in v5 beta 31 (smoke-tested 13/05/2026).
-  // Trade-off: revocation is not instantaneous — a deactivated user
-  // keeps a valid token until `maxAge` elapses. The 1h ceiling
-  // bounds that window to a value acceptable for V1 (employees, not
-  // public users); a forced logout via session sweep is therefore
-  // unnecessary in the current threat model. When the upstream
-  // restriction lifts, flip `strategy` back to `"database"` and the
-  // adapter override above takes over without further code changes.
-  session: { strategy: "jwt", maxAge: 60 * 60 },
+  // UnsupportedStrategy in v5 beta (smoke-tested 13/05/2026). A JWT has
+  // no server-side row to delete, and Auth.js re-signs the cookie on every
+  // page request, so `maxAge` alone is an idle timeout. The `jwt` callback
+  // below adds what a session table would give: a ceiling counted from the
+  // login and a periodic check against the database
+  // (src/lib/auth/session-policy.ts). When the upstream restriction lifts,
+  // flip `strategy` back to `"database"` and the adapter override above
+  // takes over without further code changes.
+  session: { strategy: "jwt", maxAge: SESSION_MAX_AGE_SECONDS },
   pages: { signIn: "/login" },
   // Trust the Host header behind Vercel's proxy. Without this NextAuth
   // can reject the request host in production.
@@ -163,13 +169,59 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     // undefined and `token` carries the values we copy here. The
     // module augmentation in src/lib/auth/context.ts (declare module
     // "next-auth/jwt") makes these fields typed on `token`.
+    //
+    // Returning null ends the session (Auth.js clears the cookie). That
+    // happens 12 hours after the login, and whenever the periodic check
+    // finds the account deactivated, changed, or with another password
+    // (src/lib/auth/session-policy.ts).
     async jwt({ token, user }) {
+      const nowSeconds = Math.floor(Date.now() / 1000);
       if (user) {
         token.name = user.name;
         token.role = user.role;
         token.companyId = user.companyId;
         token.isActive = user.isActive;
+        token.credentialStamp = user.credentialStamp;
+        token.loginAt = nowSeconds;
+        token.checkedAt = nowSeconds;
+        return token;
       }
+
+      const verdict = sessionVerdict({
+        loginAt: token.loginAt,
+        checkedAt: token.checkedAt,
+        nowSeconds,
+      });
+      if (verdict === "expired") return null;
+      if (verdict === "keep") return token;
+
+      if (typeof token.email !== "string") return null;
+      let row;
+      try {
+        row = await findUserForLogin(token.email);
+      } catch {
+        // Database unreachable: keep the session and check again on the
+        // next request. Ending every session on a connection blip would
+        // log everyone out of an app that cannot serve them anyway.
+        return token;
+      }
+      const stillValid = accountStillValid(
+        {
+          userId: token.sub,
+          role: token.role,
+          companyId: token.companyId,
+          credentialStamp: token.credentialStamp,
+        },
+        row,
+      );
+      if (!stillValid) {
+        authLog.event("session_revoked", {
+          userId: token.sub ?? "unknown",
+          revokedBy: "account_check",
+        });
+        return null;
+      }
+      token.checkedAt = nowSeconds;
       return token;
     },
     // Project the token onto `session.user` so the rest of the app
@@ -270,8 +322,10 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         // the cookie is the only source. `isActive: true` is hard-
         // coded because we already failed-closed above on
         // !row.user_is_active; reaching here implies an active user
-        // at login time. Mid-session deactivation is bounded by
-        // `session.maxAge` (1h) — see the config below.
+        // at login time. A deactivation or a password change after
+        // the login ends the session at the next account check (the
+        // `jwt` callback above), within minutes. `credentialStamp`
+        // is what lets that check notice a changed password.
         return {
           id: row.id,
           name: row.name,
@@ -279,6 +333,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           role: row.role,
           companyId: row.company_id,
           isActive: true,
+          credentialStamp: credentialStamp(row.password_hash),
         };
       },
     }),
