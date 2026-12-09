@@ -160,7 +160,7 @@ export async function GET(
   sheet.columns = [
     { key: "name", width: 32 },
     { key: "email", width: 34 },
-    { key: "evaluators", width: 14 },
+    { key: "evaluators", width: 22 },
     { key: "finalScore", width: 12 },
     { key: "selfScore", width: 14 },
     { key: "situation", width: 22 },
@@ -180,7 +180,9 @@ export async function GET(
   const header = sheet.addRow([
     "Avaliado(a)",
     "E-mail",
-    "Avaliadores",
+    // The count behind the anonymity quorum: the feedback owner's
+    // identified evaluation is not in it.
+    "Avaliadores anônimos",
     "Nota final",
     "Autoavaliação",
     "Situação",

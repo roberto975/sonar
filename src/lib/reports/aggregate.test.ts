@@ -186,6 +186,32 @@ describe("aggregateReport — radar, comments, reliability", () => {
     expect(aggregateReport(baseInput({ nonSelfRespondentCount: 3 })).lowReliability).toBe(true);
     expect(aggregateReport(baseInput({ nonSelfRespondentCount: 4 })).lowReliability).toBe(false);
   });
+
+  it("counts the feedback owner as a rater for the reliability flag", () => {
+    const withOwner = baseInput().responses.concat(r("q1", "feedback_owner", 4));
+
+    // 3 anonymous + the owner: 4 raters feed the means, no caveat.
+    const four = aggregateReport(
+      baseInput({ nonSelfRespondentCount: 3, responses: withOwner }),
+    );
+    expect(four.raterCount).toBe(4);
+    expect(four.lowReliability).toBe(false);
+    // The anonymous count itself is untouched (it is the quorum's basis).
+    expect(four.nonSelfRespondentCount).toBe(3);
+
+    // 2 anonymous + the owner: still below 4.
+    const three = aggregateReport(
+      baseInput({ nonSelfRespondentCount: 2, responses: withOwner }),
+    );
+    expect(three.raterCount).toBe(3);
+    expect(three.lowReliability).toBe(true);
+  });
+
+  it("does not count an owner who did not answer", () => {
+    const result = aggregateReport(baseInput({ nonSelfRespondentCount: 3 }));
+    expect(result.raterCount).toBe(3);
+    expect(result.lowReliability).toBe(true);
+  });
 });
 
 describe("aggregateReport — empty / self-only inputs", () => {

@@ -20,8 +20,9 @@
  *   closed + completedCount ≥ 2 → "available"   (report + PDF)
  *   closed + completedCount < 2 → "unavailable" (quorum failed, by design)
  *
- * `completedCount` is the NON-self respondent count (the §3.5 floor counts
- * non-self only; self is always its own structural bucket).
+ * `completedCount` is the ANONYMOUS respondent count: the §3.5 floor is an
+ * anonymity gate, so neither self nor the feedback owner's identified
+ * evaluation counts toward it (both are structural buckets).
  */
 
 import { isReportReleased } from "./release";
@@ -41,8 +42,10 @@ export type ReportStatus =
 const FINAL_QUORUM = 2;
 
 /**
- * Below this many non-self respondents, an available report carries an
- * explicit low-reliability caveat (research-backed, decision 2026-06-09 —
+ * Below this many raters (everyone whose scores feed the means: anonymous
+ * respondents plus the feedback owner, never self), an available report
+ * carries an explicit low-reliability caveat (research-backed, decision
+ * 2026-06-09 —
  * docs/ANONYMITY.md §3.5 + docs/LIMITS.md). This is NOT the release floor:
  * FINAL_QUORUM (2) decides whether the report exists at all. RELIABILITY_-
  * THRESHOLD is orthogonal — the report still renders and exports, but the UI
@@ -86,11 +89,15 @@ export function canExportPdf(status: ReportStatus): boolean {
 
 /**
  * Whether an available report should carry a low-reliability caveat. Takes
- * the non-self respondent count (same basis as the quorum — `self` never
- * counts). True for the honest-but-weak band of 2-3 non-self answers; the
- * report still renders and exports, the caveat just tells the reader to
- * treat the numbers as indicative, not precise. See RELIABILITY_THRESHOLD.
+ * the number of raters whose scores feed the means: the anonymous
+ * respondents plus the feedback owner's identified evaluation (`raterCount`
+ * in aggregate.ts). NOT the quorum's basis: the quorum protects anonymity
+ * and counts anonymous respondents only; this one is about how many
+ * opinions a mean summarizes. True for the honest-but-weak band of 2-3
+ * raters; the report still renders and exports, the caveat just tells the
+ * reader to treat the numbers as indicative, not precise. See
+ * RELIABILITY_THRESHOLD.
  */
-export function isLowReliability(completedNonSelfCount: number): boolean {
-  return completedNonSelfCount < RELIABILITY_THRESHOLD;
+export function isLowReliability(raterCount: number): boolean {
+  return raterCount < RELIABILITY_THRESHOLD;
 }
