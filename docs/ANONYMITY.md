@@ -412,7 +412,7 @@ A submissão de respostas no Sonar foi projetada pra **eliminar todo estado inte
 
 **Submit atômico.** Quando o member clica "Enviar pesquisa":
 
-1. Transação ACID começa.
+1. Transação ACID começa e toma o lock de fechamento em modo compartilhado (§3.10).
 2. N rows inseridas em `pending_submissions` (uma por pergunta; o comentário, quando existe, vai na própria row da pergunta — modelo C1).
 3. `cycle_assignments.is_completed = true`.
 4. Transação commit.
@@ -437,8 +437,15 @@ Falha em qualquer etapa = nada persistido. Não existe estado meio-submetido ent
 4. **Para cada `evaluatee`**, conta respondentes por categoria via `cycle_assignments.is_completed` (contagens **finais** — o ciclo já fechou) e **aplica o algoritmo de agrupamento (§3.5)** — produz o `evaluator_role` final por response (original / receptor do trecho agrupado / `'general'`). Respostas de categorias abaixo do piso são omitidas (§3.5).
 5. INSERT em batch em `responses` (`inserted_at_day = NOW()::date`, `evaluator_role` pós-agrupamento).
 6. Grava (upsert) **`cycle_report_meta`** por avaliado: contagem de respondentes não-self, nota final ponderada (avaliadores e self, M0028) e a **composição dos buckets** exibida no relatório (`[{slug, label, count}]`, M0031) — os agregados que o avaliado não consegue derivar sob RLS (a policy de member em `cycle_assignments` é evaluator-scoped). Sem nenhum dado por avaliador — só contagens e scores.
-7. Remove **exatamente as rows lidas** de `pending_submissions` (delete por id, race-safe — submissão que chegou no meio do run sobra pro próximo).
+7. Remove **exatamente as rows lidas** de `pending_submissions` (delete por id).
 8. Commit.
+
+**Ordem entre envio e fechamento (lock de fechamento, 09/12/2026 — `src/lib/anonymity/closing-lock.ts`).** Antes de ler o buffer (e, no cron, antes de fechar os ciclos), a transação toma um lock consultivo do Postgres em modo **exclusivo**. Cada envio de avaliação segura o mesmo lock em modo **compartilhado** do começo ao fim da sua transação. Consequências:
+- o fechamento espera os envios em andamento terminarem, então toda resposta de quem viu o ciclo ativo está no buffer quando ele é lido;
+- um envio que chega durante o fechamento espera a transação terminar (sem erro: a tela só demora um instante a mais) e então encontra o ciclo encerrado;
+- duas drenagens nunca rodam ao mesmo tempo (dois encerramentos manuais, ou um manual e o cron).
+
+Sem o lock havia duas corridas, raras mas graves, encontradas na revisão de 09/12/2026: (1) um envio confirmado logo depois da leitura do buffer ficava para a execução seguinte, que processava só aquelas linhas — podendo gravá-las num bucket de uma pessoa e sobrescrever a nota final do avaliado com a nota dela; (2) duas drenagens simultâneas gravavam as mesmas linhas duas vezes em `responses`, que é imutável. O lock é de transação: o próprio Postgres o libera no commit ou no rollback.
 
 Resultado: `responses` recebe as respostas do ciclo embaralhadas e agregadas conforme a regra de privacidade, **de uma vez**. **Zero timestamps em hora/minuto/segundo**; ordem dentro do batch perdida.
 

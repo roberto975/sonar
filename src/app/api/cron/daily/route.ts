@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 
 import { withTenant } from "@/db";
+import { holdShuffleLock } from "@/lib/anonymity/closing-lock";
 import { runClosingShuffle, type ShuffleResult } from "@/lib/anonymity/shuffle";
 import { SYSTEM_CONTEXT } from "@/lib/auth/system-context";
 import { checkCronAuthorization } from "@/lib/cron/authorization";
@@ -26,6 +27,8 @@ import { audit, type CronStep } from "@/lib/logger";
  *   - cron.step_failed: a step threw, with the step and the error's name and
  *     code. Never the message: it can carry query parameters, such as
  *     comments in a failed shuffle insert (src/lib/error-summary.ts);
+ *   - buffer.buffer_drain (trigger "cron"): the close and the drain were
+ *     committed, with counts; emitted before the e-mail steps;
  *   - cron.daily_run: the run finished, with counts.
  * No line at all means Vercel did not call the route.
  */
@@ -57,6 +60,18 @@ export async function GET(request: Request): Promise<Response> {
     });
     return new Response("cron run failed", { status: 500 });
   }
+
+  // §3.11 external trail: the drain leaves its line as soon as it is
+  // committed, BEFORE the e-mail steps. cron.daily_run only goes out at the
+  // end, so a timeout while sending e-mails used to leave a drained buffer
+  // with no line at all. Counts only, never content.
+  audit.bufferDrain({
+    trigger: "cron",
+    evaluatees: lifecycle.shuffle.evaluatees,
+    rows: lifecycle.shuffle.shuffled,
+    omitted: lifecycle.shuffle.omitted,
+    metaWritten: lifecycle.shuffle.metaWritten,
+  });
 
   // E-mail steps run AFTER the lifecycle transaction commits (external IO
   // must not hold a DB transaction open). Each is isolated: a failure is
@@ -121,6 +136,11 @@ async function closeAndFinalize(progress: {
 }): Promise<LifecycleResult> {
   return withTenant(SYSTEM_CONTEXT, async (tx) => {
     progress.step = "close_cycles";
+    // The shuffle's lock, taken BEFORE closing (closing-lock.ts): the
+    // submissions in flight finish against a still-active cycle and are in
+    // the buffer when it is read; the ones arriving now wait for this
+    // transaction and then find the cycle closed.
+    await holdShuffleLock(tx);
     const lifecycle = await tx.execute(
       sql`SELECT cycle_run_daily() AS result`,
     );
