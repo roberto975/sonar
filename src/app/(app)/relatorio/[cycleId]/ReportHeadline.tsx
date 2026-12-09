@@ -5,10 +5,12 @@ import {
 import { type ReportFinalScore } from "@/lib/reports/query";
 
 /**
- * Sonar — report headline (shared by the screen report and the print/PDF
- * route): the evaluators' final score (emphasized) beside the self score,
- * with a soft perception-gap label underneath (±10 pts on 0–100 — see
- * src/lib/reports/perception-gap.ts). self is NEVER folded into the final
+ * Sonar — the final result cards (screen report): the evaluators' final
+ * score (emphasized) beside the self score, with a soft perception-gap label
+ * underneath (±10 pts on 0–100 — see src/lib/reports/perception-gap.ts).
+ * Since 07/12/2026 (item 8a) they close the report, smaller, after the
+ * highlights and the detail (DevelopmentReport): the report leads with
+ * development, not a grade. self is NEVER folded into the final
  * score (decision 2026-06-09). Cycles without a self-assessment (or where
  * the evaluatee never submitted theirs) render a single full-width card and
  * no comparison label (decision 2026-06-10). Server-safe: no hooks, no
@@ -49,7 +51,7 @@ function ScoreCard({
 }) {
   return (
     <div
-      className="flex flex-col gap-2 rounded-[var(--radius-md)] border px-5 py-4"
+      className="flex flex-col gap-1 rounded-[var(--radius-md)] border px-4 py-3"
       style={
         emphasis
           ? {
@@ -70,7 +72,7 @@ function ScoreCard({
       <div className="flex items-baseline gap-x-2">
         <span
           className={`font-extrabold text-text-primary ${
-            emphasis ? "text-5xl" : "text-3xl"
+            emphasis ? "text-3xl" : "text-2xl"
           }`}
           style={{ letterSpacing: "-0.02em" }}
         >

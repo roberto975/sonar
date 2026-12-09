@@ -136,6 +136,16 @@ V1 **sem gráfico de linha temporal** nem comparação entre ciclos (§4).
 Aparece apenas quando o ciclo terminou e há respondentes suficientes (ver `ANONYMITY.md` §3.5).
 
 - Cabeçalho: nome do ciclo, período.
+- **Ordem orientada a desenvolvimento** (item 8a, decisão 07/12/2026). O relatório abre pelo que ajuda a pessoa a se desenvolver e deixa o número para o fim. A mesma ordem vale para a tela do avaliado, a área Devolutivas do responsável e o PDF:
+  1. **"Como ler este relatório"**, aberto a cada visita e fechado com um clique (texto único em `src/lib/reports/reading-guide.ts`, também no PDF); traz o link para `/docs/uso-administrativo`;
+  2. aviso de poucos respondentes, quando houver;
+  3. **Destaques** (`src/lib/reports/highlights.ts`), lidos das médias dos avaliadores por pergunta, que o relatório já mostra:
+     - **Pontos fortes:** as 3 perguntas com as maiores médias;
+     - **Oportunidades:** as 3 com as menores médias. Com menos de 6 perguntas respondidas, os pontos fortes ficam com a metade de cima e as oportunidades com o resto, e nenhuma pergunta aparece nas duas listas. Uma oportunidade precisa ficar abaixo de todos os pontos fortes; se todas as médias forem iguais, não há oportunidade a apontar;
+     - **Sua visão e a do grupo:** as 3 perguntas em que a autoavaliação mais se afastou da média dos avaliadores, só acima de meio ponto (o mesmo limite de 10 pontos em 0–100 do rótulo da nota final). Some quando não há autoavaliação;
+     - empates seguem a ordem do relatório; o filtro por grupo de avaliadores não muda os destaques;
+  4. **Detalhamento:** composição ("Você foi avaliado por"), filtro por grupo, radar e o detalhamento por seção e pergunta descritos abaixo;
+  5. **Resultado geral**, em cartões menores: nota final (0–100, sem a autoavaliação), autoavaliação e o rótulo de percepção; depois, a legenda da escala.
 - **Gráfico radar**: cada eixo é uma seção (Comportamental, Técnica, etc.). A **nota média geral** de cada seção é calculada **somente sobre respondentes não-self** — a autoavaliação (`self`) **nunca** entra no overall. Isso segue a prática padrão de 360: o valor do relatório está no *contraste* self × demais, não num número que mistura os dois (e blendar self no overall reintroduziria assimetria entre avaliados com nº de avaliadores diferente). A autoavaliação aparece como **série sobreposta separada** no radar, permitindo a comparação visual self × demais. (Decisão 2026-06-09 — proposta de "peso fixo da autoavaliação" no overall foi avaliada e descartada por contrariar o padrão de 360; reabrir só se um cliente exigir, mantendo as duas visualizações como alternativa.) **Fundamentação:** Atwater & Yammarino (1998) e Smither, London & Reilly (2005) tratam o gap self × demais como sinal diagnóstico (não ruído a diluir); Bracken, Rose & Church (2016) recomendam explicitamente que a autoavaliação **não** entre no overall scoring; e a convenção de mercado converge (Culture Amp, Spidergap computam "All without Self"). Pesquisa completa de 2026-06-09.
 - **Por seção**: bloco expansível mostrando, dentro da seção:
   - Nota média geral (somente respondentes não-self — `self` nunca entra no cálculo)
@@ -145,7 +155,7 @@ Aparece apenas quando o ciclo terminou e há respondentes suficientes (ver `ANON
 - **Comentários por pergunta** (nas perguntas com `supports_comment`, modelo C1): comentários textuais embaralhados (ver `ANONYMITY.md` §3.4), exibidos dentro do bloco da pergunta correspondente, rotulados pelo bucket de origem (mesma regra de agrupamento das notas). Não existe comentário final.
 - **Interpretação da pergunta** (M0039): quando a pergunta tem, aparece recolhida abaixo dela no relatório; no PDF, em texto menor logo depois da pergunta.
 - **Comentário da autoavaliação** (M0038): aparece no bloco da pergunta, rotulado "Comentário da autoavaliação" e separado dos comentários anônimos, no relatório e no PDF. Nos ciclos criados antes da M0038, só o próprio avaliado o vê (`ANONYMITY.md` §3.14).
-- Botão "Baixar PDF": gera versão imprimível do relatório.
+- Botão "Baixar PDF": gera o relatório em PDF, na mesma ordem. Capa → "Como ler" e destaques → detalhes da pesquisa (composição) → médias por seção e detalhamento → resultado geral.
 
 #### Configurações (`/configuracoes`)
 - **Conta**: alterar senha. Email é fixo (definido pelo admin).

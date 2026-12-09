@@ -24,6 +24,11 @@ import {
   type SectionReport,
 } from "@/lib/reports/aggregate";
 import {
+  computeHighlights,
+  type GapItem,
+  type HighlightItem,
+} from "@/lib/reports/highlights";
+import {
   classifyPerceptionGap,
   type PerceptionGapVerdict,
 } from "@/lib/reports/perception-gap";
@@ -31,6 +36,7 @@ import {
   type ReportCycleMeta,
   type ReportFinalScore,
 } from "@/lib/reports/query";
+import { READING_GUIDE, READING_GUIDE_TITLE } from "@/lib/reports/reading-guide";
 
 /**
  * Sonar — the 360 report as a born-PDF document (decision 2026-06-10 v2:
@@ -38,16 +44,20 @@ import {
  * brand identity via the design-system tokens below (globals.css :root,
  * light theme) and Inter (pdf/fonts.ts).
  *
- * Structure (Roberto's spec):
+ * Structure — the development-first order of the screen (board request
+ * 07/12/2026, item 8a; DevelopmentReport):
  *   P1  cover — sonar mark + wordmark, report title, evaluatee, cycle.
- *   P2  survey details — evaluatee, cycle, periods, response deadline,
- *       closing date, scale (name + 5 labels), comments policy, final
- *       buckets. Bucket LABELS + COUNTS only, never evaluator names
- *       (model "a", docs/ANONYMITY.md §3.5).
- *   P3  result — score cards (evaluators emphasized + self) + perception
- *       label + radar (bars list when ≥9 sections; nothing under 3).
- *   P4+ sections & questions as FLOWING text — no cards, so question
- *       blocks may split across pages (explicit requirement).
+ *   P2  "Como ler este relatório" (shared copy, reading-guide.ts), the
+ *       low-reliability caveat, and the highlights: strengths,
+ *       opportunities, self vs group gaps (highlights.ts).
+ *   P3  survey details (the composition) — evaluatee, cycle, periods,
+ *       response deadline, closing date, scale (name + 5 labels), comments
+ *       policy, final buckets. Bucket LABELS + COUNTS only, never evaluator
+ *       names (model "a", docs/ANONYMITY.md §3.5).
+ *   P4+ section means (radar; bars list when ≥9 sections; nothing under 3),
+ *       then sections & questions as FLOWING text — no cards, so question
+ *       blocks may split across pages (explicit requirement) — and, last
+ *       and smaller, the final result (score cards + perception label).
  *
  * PRIVACY: renders only post-grouping data (same ReportView as the screen).
  */
@@ -115,17 +125,19 @@ export function ReportPdf(input: ReportPdfInput) {
       language="pt-BR"
     >
       <CoverPage input={input} />
+      <Page size="A4" style={styles.page} wrap>
+        <PageChrome input={input} />
+        <GuideAndHighlights data={data} />
+      </Page>
       <Page size="A4" style={styles.page}>
         <PageChrome input={input} />
         <DetailsSection input={input} hasSelf={hasSelf} />
       </Page>
-      <Page size="A4" style={styles.page}>
-        <PageChrome input={input} />
-        <ResultSection input={input} hasSelf={hasSelf} />
-      </Page>
       <Page size="A4" style={styles.page} wrap>
         <PageChrome input={input} />
+        <SectionMeans data={data} hasSelf={hasSelf} />
         <SectionsFlow data={data} buckets={input.buckets} />
+        <FinalResultSection finalScore={input.finalScore} />
       </Page>
     </Document>
   );
@@ -315,7 +327,7 @@ function DetailsSection({
       ) : null}
       <DetailRow label="Ciclo" value={cycle.name} />
       {cycle.description ? (
-        <DetailRow label="Descrição" value={cycle.description} />
+        <DetailRow label="Propósito" value={cycle.description} />
       ) : null}
       <DetailRow
         label="Período avaliado"
@@ -354,26 +366,6 @@ function DetailsSection({
         value={hasSelf ? "Realizada" : "Não realizada"}
       />
 
-      {data.lowReliability && (
-        <View
-          style={{
-            marginTop: 20,
-            paddingLeft: 10,
-            borderLeftWidth: 2,
-            borderLeftColor: C.warning,
-          }}
-        >
-          <Text style={{ fontSize: 9, color: C.text2, lineHeight: 1.5 }}>
-            <Text style={{ fontWeight: 600, color: C.text }}>
-              Resultado baseado em poucos respondentes.{" "}
-            </Text>
-            Este relatório reúne menos de 4 avaliadores (além de você). Leia os
-            números como indicativos, não como uma medida precisa — com poucos
-            respondentes, uma única opinião pesa muito na média.
-          </Text>
-        </View>
-      )}
-
       <View style={{ marginTop: 28 }}>
         <Text style={{ fontSize: 9, color: C.text3, lineHeight: 1.6 }}>
           Sobre o anonimato: as respostas são agregadas por grupos de
@@ -406,7 +398,193 @@ function DetailRow({ label, value }: { label: string; value: string }) {
   );
 }
 
-/* ─── page 3: result (cards + perception + radar) ───────────────────── */
+/* ─── page 2: how to read + highlights ──────────────────────────────── */
+
+function GuideAndHighlights({ data }: { data: ReportData }) {
+  const highlights = computeHighlights(data);
+  return (
+    <View>
+      <Text style={styles.h2}>{READING_GUIDE_TITLE}</Text>
+      <View style={styles.accentBar} />
+      {READING_GUIDE.map((item) => (
+        <Text
+          key={item.title}
+          style={{ fontSize: 9.5, color: C.text2, lineHeight: 1.55, marginBottom: 7 }}
+        >
+          <Text style={{ fontWeight: 600, color: C.text }}>{item.title}. </Text>
+          {item.text}
+        </Text>
+      ))}
+
+      {data.lowReliability && (
+        <View
+          style={{
+            marginTop: 10,
+            paddingLeft: 10,
+            borderLeftWidth: 2,
+            borderLeftColor: C.warning,
+          }}
+        >
+          <Text style={{ fontSize: 9, color: C.text2, lineHeight: 1.5 }}>
+            <Text style={{ fontWeight: 600, color: C.text }}>
+              Resultado baseado em poucos respondentes.{" "}
+            </Text>
+            Este relatório reúne menos de 4 avaliadores (além da
+            autoavaliação). Leia os números como indicativos, não como uma
+            medida precisa — com poucos respondentes, uma única opinião pesa
+            muito na média.
+          </Text>
+        </View>
+      )}
+
+      {highlights.strengths.length > 0 && (
+        <View style={{ marginTop: 26 }}>
+          <Text style={styles.h2}>Destaques</Text>
+          <View style={styles.accentBar} />
+          <HighlightBlock
+            title="Pontos fortes"
+            hint="Onde os avaliadores veem mais força (média de 1 a 5)."
+            items={highlights.strengths}
+          />
+          <HighlightBlock
+            title="Oportunidades"
+            hint="Onde as médias ficaram mais baixas: bons pontos para conversar e desenvolver."
+            items={highlights.opportunities}
+            empty="Nenhuma pergunta ficou abaixo das demais."
+          />
+          {highlights.hasSelf && <GapBlock items={highlights.gaps} />}
+        </View>
+      )}
+    </View>
+  );
+}
+
+function HighlightHeader({ title, hint }: { title: string; hint: string }) {
+  return (
+    <View style={{ marginBottom: 6 }}>
+      <Text style={{ fontSize: 11, fontWeight: 600, color: C.text }}>{title}</Text>
+      <Text style={{ fontSize: 8.5, color: C.text3, marginTop: 2 }}>{hint}</Text>
+    </View>
+  );
+}
+
+function HighlightRow({
+  item,
+  value,
+}: {
+  item: HighlightItem;
+  value: string;
+}) {
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        justifyContent: "space-between",
+        paddingVertical: 5,
+        borderBottomWidth: 1,
+        borderBottomColor: C.borderSubtle,
+      }}
+    >
+      <View style={{ width: "74%" }}>
+        <Text style={{ fontSize: 9.5, color: C.text, lineHeight: 1.4 }}>
+          {item.questionText}
+        </Text>
+        <Text style={{ fontSize: 8, color: C.text3, marginTop: 1 }}>
+          {item.sectionName}
+        </Text>
+      </View>
+      <Text
+        style={{
+          width: "24%",
+          fontSize: 9.5,
+          fontWeight: 600,
+          color: C.text,
+          textAlign: "right",
+        }}
+      >
+        {value}
+      </Text>
+    </View>
+  );
+}
+
+function HighlightBlock({
+  title,
+  hint,
+  items,
+  empty,
+}: {
+  title: string;
+  hint: string;
+  items: HighlightItem[];
+  empty?: string;
+}) {
+  return (
+    <View wrap={false} style={{ marginBottom: 16 }}>
+      <HighlightHeader title={title} hint={hint} />
+      {items.length === 0 ? (
+        <Text style={{ fontSize: 9.5, color: C.text2 }}>{empty}</Text>
+      ) : (
+        items.map((item) => (
+          <HighlightRow key={item.questionId} item={item} value={formatMean(item.mean)} />
+        ))
+      )}
+    </View>
+  );
+}
+
+function GapBlock({ items }: { items: GapItem[] }) {
+  return (
+    <View wrap={false} style={{ marginBottom: 16 }}>
+      <HighlightHeader
+        title="Sua visão e a do grupo"
+        hint="As perguntas em que a autoavaliação mais se afastou da média dos avaliadores (mais de meio ponto)."
+      />
+      {items.length === 0 ? (
+        <Text style={{ fontSize: 9.5, color: C.text2 }}>
+          Em todas as perguntas, a autoavaliação ficou a até meio ponto da
+          média dos avaliadores.
+        </Text>
+      ) : (
+        items.map((item) => (
+          <HighlightRow
+            key={item.questionId}
+            item={item}
+            value={`Você ${formatMean(item.self)} · Aval. ${formatMean(item.mean)}`}
+          />
+        ))
+      )}
+    </View>
+  );
+}
+
+/* ─── page 4: section means (radar or bars) ─────────────────────────── */
+
+function SectionMeans({ data, hasSelf }: { data: ReportData; hasSelf: boolean }) {
+  const sectionCount = data.radar.length;
+  if (sectionCount < 3) return null;
+  return (
+    <View wrap={false} style={{ marginBottom: 24 }}>
+      <Text style={styles.h2}>Médias por seção</Text>
+      <View style={styles.accentBar} />
+      {sectionCount <= 8 ? (
+        <View style={{ alignItems: "center" }}>
+          <RadarChart axes={data.radar} />
+          <RadarLegend hasSelf={hasSelf} />
+        </View>
+      ) : (
+        <View>
+          {data.radar.map((axis) => (
+            <SectionMeanBar key={axis.sectionId} axis={axis} />
+          ))}
+          <RadarLegend hasSelf={hasSelf} />
+        </View>
+      )}
+    </View>
+  );
+}
+
+/* ─── end of the flow: final result (smaller, item 8a) ──────────────── */
 
 const PERCEPTION_COPY: Record<Exclude<PerceptionGapVerdict, "no-self">, string> = {
   "over-rater":
@@ -417,84 +595,40 @@ const PERCEPTION_COPY: Record<Exclude<PerceptionGapVerdict, "no-self">, string> 
     "Sua autopercepção está próxima da percepção dos seus avaliadores — um sinal de autoconsciência. Use o detalhamento por seção para encontrar os pontos específicos onde ainda há diferença.",
 };
 
-function ResultSection({
-  input,
-  hasSelf,
+function FinalResultSection({
+  finalScore,
 }: {
-  input: ReportPdfInput;
-  hasSelf: boolean;
+  finalScore: ReportFinalScore | null;
 }) {
-  const { finalScore, data } = input;
-  const gap = finalScore ? classifyPerceptionGap(finalScore) : null;
+  if (finalScore?.evaluators == null) return null;
+  const gap = classifyPerceptionGap(finalScore);
   const showSelfCard =
-    finalScore?.self != null && gap !== null && gap.verdict !== "no-self";
-  const sectionCount = data.radar.length;
+    finalScore.self !== null && gap !== null && gap.verdict !== "no-self";
 
   return (
-    <View>
+    <View wrap={false} style={{ marginTop: 28 }}>
       <Text style={styles.h2}>Resultado geral</Text>
       <View style={styles.accentBar} />
-
-      {finalScore?.evaluators != null && (
-        <View style={{ flexDirection: "row", marginBottom: 14 }}>
-          <ScoreCard
-            label="Nota final"
-            value={finalScore.evaluators}
-            emphasis
-            wide={!showSelfCard}
-          />
-          {showSelfCard && (
-            <ScoreCard label="Autoavaliação" value={finalScore.self!} />
-          )}
-        </View>
-      )}
-
+      <Text style={{ fontSize: 9, color: C.text2, lineHeight: 1.5, marginBottom: 10 }}>
+        A nota final resume as médias numa escala de 0 a 100, com o peso de cada
+        seção. A autoavaliação fica de fora dela.
+      </Text>
+      <View style={{ flexDirection: "row", marginBottom: 12 }}>
+        <ScoreCard
+          label="Nota final"
+          value={finalScore.evaluators}
+          emphasis
+          wide={!showSelfCard}
+        />
+        {showSelfCard && finalScore.self !== null && (
+          <ScoreCard label="Autoavaliação" value={finalScore.self} />
+        )}
+      </View>
       {gap && gap.verdict !== "no-self" && (
-        <Text
-          style={{
-            fontSize: 9.5,
-            color: C.text2,
-            lineHeight: 1.6,
-            marginBottom: 20,
-          }}
-        >
+        <Text style={{ fontSize: 9.5, color: C.text2, lineHeight: 1.6 }}>
           {PERCEPTION_COPY[gap.verdict]}
         </Text>
       )}
-
-      {sectionCount >= 3 && sectionCount <= 8 ? (
-        <View style={{ alignItems: "center", marginTop: 8 }}>
-          <Text
-            style={{
-              fontSize: 11,
-              fontWeight: 600,
-              color: C.text,
-              marginBottom: 8,
-            }}
-          >
-            Médias por seção
-          </Text>
-          <RadarChart axes={data.radar} />
-          <RadarLegend hasSelf={hasSelf} />
-        </View>
-      ) : sectionCount >= 9 ? (
-        <View style={{ marginTop: 8 }}>
-          <Text
-            style={{
-              fontSize: 11,
-              fontWeight: 600,
-              color: C.text,
-              marginBottom: 10,
-            }}
-          >
-            Médias por seção
-          </Text>
-          {data.radar.map((axis) => (
-            <SectionMeanBar key={axis.sectionId} axis={axis} />
-          ))}
-          <RadarLegend hasSelf={hasSelf} />
-        </View>
-      ) : null}
     </View>
   );
 }
@@ -519,8 +653,8 @@ function ScoreCard({
         borderColor: emphasis ? C.sonar100 : C.border,
         backgroundColor: emphasis ? C.sonar50 : C.white,
         borderRadius: 10,
-        paddingVertical: 16,
-        paddingHorizontal: 18,
+        paddingVertical: 10,
+        paddingHorizontal: 14,
       }}
     >
       <Text
@@ -539,7 +673,7 @@ function ScoreCard({
       >
         <Text
           style={{
-            fontSize: emphasis ? 38 : 26,
+            fontSize: emphasis ? 24 : 18,
             fontWeight: 800,
             color: emphasis ? C.sonar700 : C.text,
             letterSpacing: -0.8,
@@ -552,7 +686,7 @@ function ScoreCard({
             fontSize: 11,
             color: C.text3,
             marginLeft: 4,
-            marginBottom: emphasis ? 5 : 3,
+            marginBottom: emphasis ? 3 : 2,
           }}
         >
           / 100

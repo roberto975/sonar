@@ -6,8 +6,8 @@ import { formatDateBRT } from "@/lib/dates";
 import { canExportPdf } from "@/lib/reports/status";
 import { getEvaluateeReport, type ReportView } from "@/lib/reports/query";
 
-import { ReportExplorer } from "./ReportExplorer";
-import { HeadlineCards, Notice } from "./ReportHeadline";
+import { DevelopmentReport } from "./DevelopmentReport";
+import { Notice } from "./ReportHeadline";
 
 /**
  * Sonar — "Meu relatório" (`/relatorio/[cycleId]`). PRIVACY-CRITICAL
@@ -26,10 +26,10 @@ import { HeadlineCards, Notice } from "./ReportHeadline";
  *   - available   → render. A low-reliability caveat rides along when there
  *                   were fewer than 4 non-self respondents (docs/LIMITS.md §2).
  *
- * Layout when available: headline cards (ReportHeadline, shared with the
- * print route) + the interactive explorer (composition banner, bucket filter,
- * radar/bars, section detail). "Baixar PDF" opens the print-optimized
- * `./print` route (same data, light theme, everything expanded).
+ * Layout when available: DevelopmentReport — "Como ler", highlights, the
+ * interactive explorer (composition banner, bucket filter, radar/bars,
+ * section detail) and, last and smaller, the final score (item 8a,
+ * 07/12/2026). "Baixar PDF" streams the PDF, which follows the same order.
  */
 export default async function ReportPage(props: {
   params: Promise<{ cycleId: string }>;
@@ -137,32 +137,14 @@ function ReportBody({ view }: { view: ReportView }) {
     );
   }
 
-  const { data, cycle, finalScore, buckets } = view;
-
   return (
-    <div className="flex flex-col gap-6">
-      {finalScore && <HeadlineCards score={finalScore} />}
-
-      {data.lowReliability && (
-        <Notice tone="warning" title="Resultado baseado em poucos respondentes">
-          Este relatório reúne menos de 4 avaliadores (além de você). Leia os
-          números como <strong className="text-text-primary">indicativos</strong>,
-          não como uma medida precisa — com poucos respondentes, uma única
-          opinião pesa muito na média.
-        </Notice>
-      )}
-
-      {/* Composition banner + bucket filter + charts (radar/bars + section
-          detail). Client island: the filter only re-slices post-grouping data
-          and never touches the headline above. */}
-      <ReportExplorer data={data} buckets={buckets} />
-
-      {cycle.scaleLabels && cycle.scaleLabels.length === 5 && (
-        <p className="text-xs text-text-tertiary">
-          Escala: 1 = {cycle.scaleLabels[0]} … 5 = {cycle.scaleLabels[4]}.
-        </p>
-      )}
-    </div>
+    <DevelopmentReport
+      data={view.data}
+      buckets={view.buckets}
+      finalScore={view.finalScore}
+      scaleLabels={view.cycle.scaleLabels}
+      lowReliabilityNote="além de você"
+    />
   );
 }
 
