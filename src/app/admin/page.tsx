@@ -1,4 +1,7 @@
+import { Suspense } from "react";
+
 import CompletedEvaluations from "@/app/(app)/dashboard/components/CompletedEvaluations";
+import { DashboardFlash } from "@/app/(app)/dashboard/components/DashboardFlash";
 import FeedbackDuties from "@/app/(app)/dashboard/components/FeedbackDuties";
 import Greeting from "@/app/(app)/dashboard/components/Greeting";
 import MyReports from "@/app/(app)/dashboard/components/MyReports";
@@ -91,6 +94,12 @@ export default async function AdminHomePage() {
           <EmpresaFilter companies={companies} selected={selectedCompany} />
         </div>
       )}
+
+      {/* "Avaliação enviada" / "já enviada": admins answer evaluations too
+          (M0030) and the proxy brings them here from /dashboard. */}
+      <Suspense fallback={null}>
+        <DashboardFlash />
+      </Suspense>
 
       <Greeting firstName={displayName} />
 
