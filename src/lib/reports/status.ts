@@ -11,18 +11,22 @@
  *
  * Anonymity-critical (docs/ANONYMITY.md §3.5): the evaluatee dashboard MUST
  * NOT show absolute counts of who-has-responded. We collapse the
- * (cycleStatus, completedCount) pair into a three-state qualitative enum at
- * the server, and only the enum crosses into the rendered JSX —
- * `completedCount` never reaches the client bundle.
+ * (cycleStatus, quorumMet) pair into a qualitative enum at the server, and
+ * only the enum crosses into the rendered JSX.
  *
- *   not closed (draft/active) → "collecting"   (no report until the cycle ends)
- *   closed, before the release → "scheduled"   (evaluatee only, M0041)
- *   closed + completedCount ≥ 2 → "available"   (report + PDF)
- *   closed + completedCount < 2 → "unavailable" (quorum failed, by design)
+ *   not closed (draft/active)  → "collecting"   (no report until the cycle ends)
+ *   closed, before the release → "scheduled"    (evaluatee only, M0041)
+ *   closed + quorum met        → "available"    (report + PDF)
+ *   closed + quorum not met    → "unavailable"  (by design)
  *
- * `completedCount` is the ANONYMOUS respondent count: the §3.5 floor is an
- * anonymity gate, so neither self nor the feedback owner's identified
- * evaluation counts toward it (both are structural buckets).
+ * `quorumMet` is the closing grouping's verdict, persisted at close in
+ * cycle_report_meta.quorum_met (M0045). It is NOT recomputed here and not
+ * derived from a respondent count: the floor is 2 anonymous respondents,
+ * counted without the feedback owner's own answer when the owner answered
+ * anonymously, and only the grouping knows that
+ * (src/lib/anonymity/grouping.ts, REPORT_FLOOR). An evaluatee without a
+ * meta row (nobody answered, or the close has not been drained yet) has no
+ * verdict: callers pass false.
  */
 
 import { isReportReleased } from "./release";
@@ -36,19 +40,15 @@ export type ReportStatus =
   | "available"
   | "unavailable";
 
-/** Absolute floor to release a report at all (§3.5): ≥2 non-self respondents.
- *  This is an ANONYMITY gate, not a reliability guarantee — see
- *  RELIABILITY_THRESHOLD and docs/LIMITS.md §2. */
-const FINAL_QUORUM = 2;
-
 /**
  * Below this many raters (everyone whose scores feed the means: anonymous
  * respondents plus the feedback owner, never self), an available report
  * carries an explicit low-reliability caveat (research-backed, decision
  * 2026-06-09 —
  * docs/ANONYMITY.md §3.5 + docs/LIMITS.md). This is NOT the release floor:
- * FINAL_QUORUM (2) decides whether the report exists at all. RELIABILITY_-
- * THRESHOLD is orthogonal — the report still renders and exports, but the UI
+ * the anonymity quorum (`quorumMet` above) decides whether the report
+ * exists at all. RELIABILITY_THRESHOLD is orthogonal — the report still
+ * renders and exports, but the UI
  * flags it as indicative, not statistically reliable, because individual-score
  * reliability needs far more raters (~8 peers for r=.70; Greguras & Robie
  * 1998) and n≤2-3 is a "microsample" (Bracken & Rose 2011). 4 is the agreed
@@ -65,7 +65,7 @@ const RELIABILITY_THRESHOLD = 4;
  */
 export function getReportStatus(
   cycleStatus: CycleStatusForReport,
-  completedCount: number,
+  quorumMet: boolean,
   release?: { releaseAt: Date | null; now: Date },
 ): ReportStatus {
   // No report until the cycle closes: during draft/active, `responses` holds
@@ -75,7 +75,7 @@ export function getReportStatus(
   if (release && !isReportReleased(release.releaseAt, release.now)) {
     return "scheduled";
   }
-  return completedCount >= FINAL_QUORUM ? "available" : "unavailable";
+  return quorumMet ? "available" : "unavailable";
 }
 
 /**

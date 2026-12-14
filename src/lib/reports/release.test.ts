@@ -54,22 +54,23 @@ describe("release gap in days", () => {
 describe("getReportStatus with a release date", () => {
   it("shows 'scheduled' to the evaluatee before the release, whatever the quorum", () => {
     const release = { releaseAt: RELEASE, now: BEFORE };
-    expect(getReportStatus("closed", 5, release)).toBe("scheduled");
-    expect(getReportStatus("closed", 0, release)).toBe("scheduled");
+    expect(getReportStatus("closed", true, release)).toBe("scheduled");
+    expect(getReportStatus("closed", false, release)).toBe("scheduled");
   });
 
-  it("falls back to the quorum rule once released", () => {
+  it("falls back to the quorum verdict once released", () => {
     const release = { releaseAt: RELEASE, now: RELEASE };
-    expect(getReportStatus("closed", 2, release)).toBe("available");
-    expect(getReportStatus("closed", 1, release)).toBe("unavailable");
+    expect(getReportStatus("closed", true, release)).toBe("available");
+    expect(getReportStatus("closed", false, release)).toBe("unavailable");
   });
 
   it("is not gated for readers who pass no release (administration)", () => {
-    expect(getReportStatus("closed", 2)).toBe("available");
+    expect(getReportStatus("closed", true)).toBe("available");
+    expect(getReportStatus("closed", false)).toBe("unavailable");
   });
 
   it("keeps 'collecting' while the cycle is open", () => {
-    expect(getReportStatus("active", 3, { releaseAt: RELEASE, now: BEFORE })).toBe(
+    expect(getReportStatus("active", true, { releaseAt: RELEASE, now: BEFORE })).toBe(
       "collecting",
     );
   });

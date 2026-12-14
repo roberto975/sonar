@@ -34,8 +34,8 @@ responsável pelo feedback, M0043).
 | 0 | Este arquivo, `CLAUDE.md` §5 e §6 | — | não | aberto (#98) |
 | 1 | Introdução com declaração, cabeçalho, propósito obrigatório na Tela 1 | 2, 4 | não | aberto (#99) |
 | 2 | Prefácio do PDF | 5 | não | aberto (#100) |
-| 3 | Agrupamento ciente do responsável: função pura e testes, sem mudar comportamento | 1 | não | aberto |
-| 4 | M0045, worker de fechamento e os leitores do quórum | 1 | sim | a fazer |
+| 3 | Agrupamento ciente do responsável: função pura e testes, sem mudar comportamento | 1 | não | aberto (#101) |
+| 4 | M0045, worker de fechamento e os leitores do quórum | 1 | sim | aberto; **M0045 a aplicar** (dev, depois produção) |
 | 5 | Wizard, ativação, avisos, e-mail, relatório, PDF e documentação | 1 | não | a fazer |
 | 6 | M0046 e worker: comentário de seção no pipeline | 3 | sim | a fazer |
 | 7 | Relatório e PDF leem o comentário de seção | 3 | não | a fazer |
@@ -47,16 +47,17 @@ ser aceito entre a aplicação da migration e o deploy. Cada uma vai primeiro
 para o branch `dev` do Neon (`npm run db:migrate:dev` + `npm run
 db:check:dev`), depois para produção, e só então o PR é mergeado.
 
-### Pontos que o PR 4 precisa fechar
+### O que o PR 4 fechou
 
-- **Quem decide "tem relatório".** Hoje cinco leitores derivam isso de
-  `cycle_report_meta.non_self_respondent_count >= 2` (o relatório, o
-  dashboard, a planilha de notas, o e-mail de resultados e uma policy de
-  admin). Com o responsável entre os anônimos, a conta deixa de valer: o
-  fechamento grava a decisão numa coluna e todos leem dela.
+- **Quem decide "tem relatório".** O fechamento grava o veredito do
+  agrupamento em `cycle_report_meta.quorum_met` e todos leem dele: o
+  relatório, o dashboard, a planilha de notas, o e-mail de resultados e a
+  home do admin. Esta última era um sexto leitor, que comparava com 2 a
+  contagem de avaliações concluídas (autoavaliação incluída) e podia
+  mostrar "Relatório disponível" sem relatório.
 - **`ReportData.questions[].distribution`** (contagem de respostas por nota,
-  por pergunta) vai para o navegador dentro dos dados do relatório sem ser
-  exibida em tela nenhuma. Sai do que é enviado.
+  por pergunta) ia para o navegador sem ser exibida. Saiu dos dados do
+  relatório, com um teste que impede a volta.
 
 ### Critérios de aceite
 
@@ -100,6 +101,23 @@ que fecha a rodada (PR 9).
   A regra e os números da decisão (200 composições: 4 e 62 sem a regra, 0 e
   9 com ela) estão em `src/lib/anonymity/owner-aware-grouping.test.ts`;
   `npm test` os reproduz.
+- **M0045 e leitores do quórum (PR 4):**
+  - antes do merge: `npm run db:migrate:dev` e `npm run db:check:dev`
+    passam, com as linhas "M0042 OK", "M0043 OK" e "M0045 OK"; depois,
+    ponto de restauração, `npm run db:migrate` e `npm run db:check` em
+    produção;
+  - nada muda para quem responde nem no relatório de um ciclo já
+    encerrado: os relatórios que existiam continuam abrindo e os sem
+    quórum continuam sem relatório (a coluna nova foi preenchida com a
+    regra antiga);
+  - encerrar um ciclo de teste grava o veredito: avaliado com 2 ou mais
+    respondentes anônimos tem relatório, com 1 não tem;
+  - na home do admin, um avaliado só com a autoavaliação e 1 avaliador
+    concluídos mostra "Quórum insuficiente" (antes: "Relatório
+    disponível"); a pessoa que o admin avaliou e cujo resultado ele não lê
+    mostra "Você avaliou"; a linha do próprio admin, antes da data de
+    liberação, mostra a data;
+  - na planilha de notas, a coluna "Situação" segue o mesmo veredito.
 
 ---
 

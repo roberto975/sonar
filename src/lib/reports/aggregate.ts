@@ -3,10 +3,19 @@
  * docs/PRODUCT.md §"Meu relatório").
  *
  * Turns one evaluatee's already-shuffled, already-grouped responses into the
- * numbers the report screen renders: per-section means, per-question means +
- * distribution, the radar series, and the self-vs-others contrast. Pure: no
+ * numbers the report screen renders: per-section means, per-question means,
+ * the radar series, and the self-vs-others contrast. Pure: no
  * I/O, no randomness, no Date — fully unit-testable. The DB/query layer (the
  * NEXT slice) feeds it; this module never touches Drizzle.
+ *
+ * ONLY WHAT IS SHOWN LEAVES THIS MODULE (M0045 review, 14/12/2026). The
+ * result goes whole to the browser (the report explorer is a client
+ * component), so a field nobody renders is still a field the reader can
+ * open. Until 14/12/2026 each question carried the count of answers per
+ * score, which no screen drew: with it, a reader who knows their own answer
+ * could read off the exact scores of the others instead of their mean. It
+ * was removed; a number enters ReportData only together with the screen
+ * that shows it.
  *
  * Three privacy invariants live here, not by accident:
  *
@@ -27,7 +36,9 @@
  *      to showing the raw slug — it is never silently dropped from the
  *      overall, so a labelling gap can never hide a response from the mean.
  *
- *   4. THE FEEDBACK OWNER IS IDENTIFIED (M0043, ANONYMITY.md §3.16). Their
+ *   4. THE IDENTIFIED FEEDBACK-OWNER EVALUATION (M0043, ANONYMITY.md §3.16;
+ *      cycles started before M0045, where the owner became one more
+ *      anonymous evaluator). Those
  *      answers (slug "feedback_owner") are a non-self bucket of their own:
  *      they count in the evaluators' means and distribution, like the
  *      final score, and their bucket label carries their name. Their
@@ -61,11 +72,6 @@ import {
 } from "@/lib/anonymity/structural-roles";
 
 import { isLowReliability } from "./status";
-
-/** Likert scores are 1..5 everywhere (scales table). Distribution is indexed
- *  0..4 for scores 1..5. */
-const SCORE_MIN = 1;
-const SCORE_MAX = 5;
 
 export interface ReportSection {
   id: string;
@@ -149,8 +155,6 @@ export interface QuestionReport {
   description: string | null;
   /** Non-self mean for this question. Null when no non-self answers. */
   overall: ScoreStats | null;
-  /** Non-self counts per score, index 0→score 1 … index 4→score 5. */
-  distribution: number[];
   /** Per non-self bucket (only buckets with ≥1 answer here), ordered. */
   buckets: BucketScore[];
   /** Self score(s) mean for this question (self is one respondent, so usually
@@ -293,16 +297,6 @@ function selfComment(responses: AggregationResponse[]): string | null {
   );
 }
 
-function distribution(scores: number[]): number[] {
-  const dist = new Array<number>(SCORE_MAX - SCORE_MIN + 1).fill(0);
-  for (const score of scores) {
-    if (score < SCORE_MIN || score > SCORE_MAX) continue;
-    const idx = score - SCORE_MIN;
-    dist[idx] = (dist[idx] ?? 0) + 1;
-  }
-  return dist;
-}
-
 /**
  * Aggregate one evaluatee's report. See the module header for the invariants
  * (self out of overall; grouping pre-baked into the slug).
@@ -337,7 +331,6 @@ export function aggregateReport(input: AggregationInput): ReportData {
       text: q.text,
       description: q.description,
       overall: stats(nonSelf),
-      distribution: distribution(nonSelf),
       buckets: bucketScores(rs, input.buckets),
       self,
       selfComment: input.includeSelfComments ? selfComment(rs) : null,

@@ -8,7 +8,8 @@
  * member-readable by RLS (the evaluatee reads their OWN report):
  *   - `cycles` (member: active/closed in company),
  *   - `cycle_report_meta` (member: own-evaluatee row) — the non-self respondent
- *      count + the weighted final score, computed by the worker at close
+ *      count, the quorum verdict + the weighted final score, computed by the
+ *      worker at close
  *      because the member CANNOT read them from `cycle_assignments` (member RLS
  *      there is evaluator-scoped),
  *   - `responses` (member: rows where they are the evaluatee),
@@ -164,10 +165,12 @@ export async function getEvaluateeReport(
     };
 
     // The aggregates the worker persisted at close. No row → not finalized
-    // (nobody responded, or a manual close hasn't been drained yet) → count 0.
+    // (nobody responded, or a manual close hasn't been drained yet) → count 0
+    // and no quorum verdict.
     const [meta] = await tx
       .select({
         nonSelfRespondentCount: cycleReportMeta.nonSelfRespondentCount,
+        quorumMet: cycleReportMeta.quorumMet,
         finalScore: cycleReportMeta.finalScore,
         finalScoreSelf: cycleReportMeta.finalScoreSelf,
         buckets: cycleReportMeta.buckets,
@@ -184,11 +187,11 @@ export async function getEvaluateeReport(
     const nonSelfRespondentCount = meta?.nonSelfRespondentCount ?? 0;
     // The release date gates only the evaluatee reading their own report
     // (M0041). RLS gates the same rows, so before the release the meta
-    // above came back empty and the count is 0: "scheduled" must win.
+    // above came back empty and there is no verdict: "scheduled" must win.
     const readerIsEvaluatee = ctx.userId === evaluateeId;
     const status = getReportStatus(
       cycle.status,
-      nonSelfRespondentCount,
+      meta?.quorumMet ?? false,
       readerIsEvaluatee
         ? { releaseAt: cycle.reportReleaseAt, now: new Date() }
         : undefined,

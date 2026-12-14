@@ -28,12 +28,12 @@ import { getReportStatus } from "@/lib/reports/status";
  * counts and not retried per-recipient — same philosophy as invitations.
  *
  * Variant per evaluatee, decided by the SAME single source the report
- * screen uses (getReportStatus over cycle_report_meta's non-self
- * respondent count, §3.5 quorum ≥2):
+ * screen uses (getReportStatus over the quorum verdict persisted at close,
+ * cycle_report_meta.quorum_met, M0045):
  *   - available   → "seus resultados estão disponíveis".
  *   - unavailable → honest no-quorum message (cycle closed, no report —
- *     anonymity floor, by design). A missing meta row means nobody's
- *     answers survived the shuffle → count 0 → same honest variant.
+ *     anonymity floor, by design). A missing meta row means nobody
+ *     answered about the person → no verdict → same honest variant.
  *
  * Recipients: DISTINCT active evaluatees from cycle_assignments. An
  * evaluatee still pending onboarding receives it too — their report (or
@@ -88,7 +88,7 @@ export async function dispatchCycleResults(
           evaluateeId: cycleAssignments.evaluateeId,
           name: users.name,
           email: users.email,
-          nonSelfRespondentCount: cycleReportMeta.nonSelfRespondentCount,
+          quorumMet: cycleReportMeta.quorumMet,
         })
         .from(cycleAssignments)
         .innerJoin(users, eq(users.id, cycleAssignments.evaluateeId))
@@ -112,7 +112,7 @@ export async function dispatchCycleResults(
     const sends = await Promise.allSettled(
       evaluatees.map((evaluatee) => {
         const hasReport =
-          getReportStatus("closed", evaluatee.nonSelfRespondentCount ?? 0) ===
+          getReportStatus("closed", evaluatee.quorumMet ?? false) ===
           "available";
         const message = buildCycleResults({
           evaluateeName: evaluatee.name,

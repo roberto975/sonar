@@ -1796,9 +1796,10 @@ try {
     }
   }
 
-  // 3o. M0042 — feedback owner: never one of the evaluatee's evaluators
-  //     (triggers on both tables), and reads the report from the close,
-  //     before the evaluatee's release date; other members do not.
+  // 3o. M0042 — feedback owner: never the evaluatee, and reads the report
+  //     from the close, before the evaluatee's release date; other members
+  //     do not. (Until M0045 the owner was also kept out of the evaluators;
+  //     3q covers what replaced that.)
   {
     const client = await pool.connect();
     try {
@@ -1864,13 +1865,6 @@ try {
           };
 
           await assign(evaluator);
-          await expectRejected("an evaluator as feedback owner", () =>
-            client.query(
-              `INSERT INTO cycle_evaluatees (cycle_id, evaluatee_id, feedback_owner_id)
-               VALUES ($1, $2, $3)`,
-              [cycleId, evaluatee, evaluator],
-            ),
-          );
           await expectRejected("the evaluatee as their own feedback owner", () =>
             client.query(
               `INSERT INTO cycle_evaluatees (cycle_id, evaluatee_id, feedback_owner_id)
@@ -1882,9 +1876,6 @@ try {
             `INSERT INTO cycle_evaluatees (cycle_id, evaluatee_id, feedback_owner_id)
              VALUES ($1, $2, $3)`,
             [cycleId, evaluatee, owner],
-          );
-          await expectRejected("the feedback owner as a new evaluator", () =>
-            assign(owner),
           );
 
           // Activate, close, and give the evaluatee a release date ahead.
@@ -1948,7 +1939,7 @@ try {
             );
           }
           console.log(
-            "M0042 OK: feedback owner is never an evaluator (rejected from both tables) nor the evaluatee; before the release date the owner reads the evaluatee's responses and meta while the evaluatee and other members read nothing",
+            "M0042 OK: the feedback owner is never the evaluatee; before the release date the owner reads the evaluatee's responses and meta while the evaluatee and other members read nothing",
           );
         }
       } finally {
@@ -1959,9 +1950,10 @@ try {
     }
   }
 
-  // 3p. M0043 — the feedback owner evaluates, identified: only under the
-  //     `feedback_owner` category, which only the owner may use; and the
-  //     M0037 "rated" rule ignores that identified evaluation.
+  // 3p. M0043 — the identified evaluation by the feedback owner (cycles
+  //     started before M0045): the `feedback_owner` category is reserved to
+  //     the evaluatee's owner, and the M0037 "rated" rule ignores that
+  //     identified evaluation.
   {
     const client = await pool.connect();
     try {
@@ -2032,9 +2024,6 @@ try {
             }
             if (!rejected) throw new Error(`M0043: ${label} was NOT rejected`);
           };
-          await expectRejected("the owner evaluating anonymously (peer)", () =>
-            assign(owner, peer_id),
-          );
           await expectRejected("someone else under feedback_owner", () =>
             assign(rater, owner_cat_id),
           );
@@ -2095,7 +2084,193 @@ try {
             );
           }
           console.log(
-            "M0043 OK: feedback_owner seeded; the owner evaluates only under feedback_owner and nobody else uses it; an admin owner who answered still reads the report, while an admin who rated anonymously (2 raters) does not (M0037)",
+            "M0043 OK: feedback_owner seeded and reserved to the evaluatee's owner; an admin owner who answered under it still reads the report, while an admin who rated anonymously (2 raters) does not (M0037)",
+          );
+        }
+      } finally {
+        await client.query("ROLLBACK");
+      }
+    } finally {
+      client.release();
+    }
+  }
+
+  // 3q. M0045 — every evaluator anonymous. The feedback owner may be one of
+  //     the anonymous evaluators (in both write orders); `feedback_owner`
+  //     stays reserved to the owner and one person holds a single
+  //     assignment per evaluatee; cycle_report_meta carries the quorum
+  //     verdict, false by default; and an admin who is the evaluatee's
+  //     feedback owner reads the report of someone they rated anonymously,
+  //     while any other admin rater still does not (M0037).
+  {
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      try {
+        await client.query(
+          "SELECT set_config('app.current_user_role', 'super_admin', true)",
+        );
+        const column = await client.query(
+          `SELECT data_type, is_nullable, column_default
+             FROM information_schema.columns
+            WHERE table_schema = 'public'
+              AND table_name = 'cycle_report_meta'
+              AND column_name = 'quorum_met'`,
+        );
+        const quorumColumn = column.rows[0];
+        if (
+          !quorumColumn ||
+          quorumColumn.data_type !== "boolean" ||
+          quorumColumn.is_nullable !== "NO" ||
+          quorumColumn.column_default !== "false"
+        ) {
+          throw new Error(
+            `M0045: cycle_report_meta.quorum_met must be boolean NOT NULL DEFAULT false, got ${JSON.stringify(quorumColumn)}`,
+          );
+        }
+        const fixture = await client.query(
+          `SELECT c.id AS company_id, s.id AS scale_id,
+                  (SELECT id FROM evaluator_role_categories
+                    WHERE company_id = c.id AND slug = 'peer') AS peer_id,
+                  (SELECT id FROM evaluator_role_categories
+                    WHERE company_id = c.id AND slug = 'feedback_owner') AS owner_cat_id,
+                  (SELECT array_agg(u.id ORDER BY u.created_at)
+                     FROM users u WHERE u.company_id = c.id) AS user_ids
+             FROM companies c
+             JOIN scales s ON s.company_id = c.id AND s.is_system = true
+            WHERE (SELECT count(*) FROM users u WHERE u.company_id = c.id) >= 4
+              AND EXISTS (SELECT 1 FROM questions q
+                            JOIN sections sec ON sec.id = q.section_id
+                           WHERE sec.company_id = c.id AND q.is_active AND sec.is_active)
+            LIMIT 1`,
+        );
+        if (fixture.rows.length === 0) {
+          console.log("M0045 skipped: no company with 4 users and an active question");
+        } else {
+          const { company_id, scale_id, peer_id, owner_cat_id, user_ids } =
+            fixture.rows[0];
+          const [rater, evaluatee, owner, evaluatee2] = user_ids;
+          const template = await client.query(
+            `INSERT INTO templates (company_id, name, description)
+             VALUES ($1, 'M0045 template', '') RETURNING id`,
+            [company_id],
+          );
+          const cycle = await client.query(
+            `INSERT INTO cycles (company_id, name, status,
+                evaluation_period_start, evaluation_period_end,
+                response_window_start, response_window_end, scale_id)
+             VALUES ($1, 'M0045 anonymous owner', 'draft',
+                now() - interval '20 days', now() - interval '10 days',
+                now() - interval '5 days',  now() + interval '5 days', $2)
+             RETURNING id`,
+            [company_id, scale_id],
+          );
+          const cycleId = cycle.rows[0].id;
+          const assign = (who, whom, categoryId) =>
+            client.query(
+              `INSERT INTO cycle_assignments (cycle_id, evaluator_id, evaluatee_id,
+                  evaluator_role_category_id, template_id)
+               VALUES ($1, $2, $3, $4, $5)`,
+              [cycleId, who, whom, categoryId, template.rows[0].id],
+            );
+          const nameOwner = (whom) =>
+            client.query(
+              `INSERT INTO cycle_evaluatees (cycle_id, evaluatee_id, feedback_owner_id)
+               VALUES ($1, $2, $3)`,
+              [cycleId, whom, owner],
+            );
+          const expectRejected = async (label, run) => {
+            await client.query("SAVEPOINT m45_reject");
+            let rejected = false;
+            try {
+              await run();
+            } catch {
+              rejected = true;
+              await client.query("ROLLBACK TO SAVEPOINT m45_reject");
+            }
+            if (!rejected) throw new Error(`M0045: ${label} was NOT rejected`);
+          };
+
+          // Order A: the owner already evaluates anonymously, then is named.
+          await assign(owner, evaluatee, peer_id);
+          await nameOwner(evaluatee);
+          // Order B: named first, then given an anonymous assignment.
+          await nameOwner(evaluatee2);
+          await assign(owner, evaluatee2, peer_id);
+
+          await expectRejected("someone else under feedback_owner", () =>
+            assign(rater, evaluatee, owner_cat_id),
+          );
+          await expectRejected(
+            "the owner under feedback_owner on top of their anonymous assignment",
+            () => assign(owner, evaluatee, owner_cat_id),
+          );
+
+          // Two anonymous respondents: the owner and one other rater.
+          await assign(rater, evaluatee, peer_id);
+          await client.query(
+            `UPDATE cycle_assignments SET is_completed = true
+              WHERE cycle_id = $1 AND evaluatee_id = $2 AND evaluator_id = ANY($3)`,
+            [cycleId, evaluatee, [rater, owner]],
+          );
+          await client.query(`UPDATE cycles SET status='active' WHERE id=$1`, [cycleId]);
+          await client.query(`UPDATE cycles SET status='closed' WHERE id=$1`, [cycleId]);
+          const question = await client.query(
+            `SELECT id FROM cycle_snapshot_questions WHERE cycle_id=$1 LIMIT 1`,
+            [cycleId],
+          );
+          for (let i = 0; i < 2; i += 1) {
+            await client.query(
+              `INSERT INTO responses (cycle_id, evaluatee_id, snapshot_question_id,
+                  evaluator_role, score)
+               VALUES ($1, $2, $3, 'general', 4)`,
+              [cycleId, evaluatee, question.rows[0].id],
+            );
+          }
+          // No quorum_met in the INSERT: the default must be "no report".
+          await client.query(
+            `INSERT INTO cycle_report_meta (cycle_id, evaluatee_id,
+                non_self_respondent_count, final_score)
+             VALUES ($1, $2, 2, 80)`,
+            [cycleId, evaluatee],
+          );
+          const verdict = await client.query(
+            `SELECT quorum_met FROM cycle_report_meta
+              WHERE cycle_id=$1 AND evaluatee_id=$2`,
+            [cycleId, evaluatee],
+          );
+          if (verdict.rows[0].quorum_met !== false) {
+            throw new Error("M0045: quorum_met must default to false");
+          }
+
+          const adminSees = async (userId, table) => {
+            await client.query(
+              `SELECT set_config('app.current_user_role', 'admin', true),
+                      set_config('app.current_user_id', $1, true),
+                      set_config('app.current_company_id', $2, true)`,
+              [userId, company_id],
+            );
+            const r = await client.query(
+              `SELECT count(*)::int AS n FROM ${table}
+                WHERE cycle_id=$1 AND evaluatee_id=$2`,
+              [cycleId, evaluatee],
+            );
+            return r.rows[0].n;
+          };
+          const seen = {
+            ownerResponses: await adminSees(owner, "responses"),
+            ownerMeta: await adminSees(owner, "cycle_report_meta"),
+            raterResponses: await adminSees(rater, "responses"),
+            raterMeta: await adminSees(rater, "cycle_report_meta"),
+          };
+          const expected = { ownerResponses: 2, ownerMeta: 1, raterResponses: 0, raterMeta: 0 };
+          if (JSON.stringify(seen) !== JSON.stringify(expected)) {
+            throw new Error(
+              `M0045: admin RLS wrong: ${JSON.stringify(seen)} (expected ${JSON.stringify(expected)})`,
+            );
+          }
+          console.log(
+            "M0045 OK: quorum_met is boolean NOT NULL DEFAULT false; the feedback owner may evaluate anonymously (named before or after the assignment); feedback_owner stays reserved to the owner and never stacks on an anonymous assignment; an admin owner who rated anonymously reads the responses and the meta, another admin rater (2 raters) reads neither",
           );
         }
       } finally {

@@ -14,8 +14,8 @@ import {
  * invariants from the module header — (1) self never enters any overall mean,
  * it is a separate series; (2) grouping is read from the stored slug, never
  * recomputed; (3) the self comment only for readers allowed to see it — plus
- * the reliability flag (docs/LIMITS.md §2) and the
- * distribution/radar shapes the screen renders.
+ * the reliability flag (docs/LIMITS.md §2), the radar shape the screen
+ * renders, and the rule that nothing unrendered is in the result.
  */
 
 const SECTION_A: ReportSection = { id: "sa", name: "Comportamental", position: 1 };
@@ -75,15 +75,33 @@ describe("aggregateReport — self stays out of the overall", () => {
     expect(a.self).toBeCloseTo(3.5);
   });
 
-  it("never counts a self score in a question overall or distribution", () => {
+  it("never counts a self score in a question overall", () => {
     const { questions } = aggregateReport(baseInput());
     const q1 = questions.find((q) => q.questionId === "q1")!;
     // Non-self [4,2,5] → mean 11/3, count 3 (the self 3 is excluded).
     expect(q1.overall!.count).toBe(3);
     expect(q1.overall!.mean).toBeCloseTo(11 / 3);
     expect(q1.self).toBe(3);
-    // Distribution counts non-self only: scores 4,2,5 → idx 3,1,4.
-    expect(q1.distribution).toEqual([0, 1, 0, 1, 1]);
+  });
+});
+
+describe("aggregateReport — only what is shown leaves the module", () => {
+  it("a question carries no per-score counts (they reached the browser unrendered)", () => {
+    const { questions } = aggregateReport(baseInput());
+    for (const question of questions) {
+      expect(Object.keys(question).sort()).toEqual([
+        "buckets",
+        "comments",
+        "description",
+        "overall",
+        "ownerComment",
+        "questionId",
+        "sectionId",
+        "self",
+        "selfComment",
+        "text",
+      ]);
+    }
   });
 });
 

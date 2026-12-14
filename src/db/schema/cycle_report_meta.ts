@@ -10,10 +10,11 @@
  * report's per-section/per-question means come straight from there), but the
  * member RLS on `cycle_assignments` is EVALUATOR-scoped — a member cannot read
  * the rows where they are the evaluatee. So the two things the report needs
- * from the assignment side — the non-self RESPONDENT count (quorum + the
- * low-reliability caveat) and the weighted FINAL SCORE (which needs the
- * template's frozen section weights) — are computed once, at close, by the
- * privileged worker, and persisted here for the member to read.
+ * from the assignment side — the non-self RESPONDENT count (the
+ * low-reliability caveat), the QUORUM verdict (M0045) and the weighted
+ * FINAL SCORE (which needs the template's frozen section weights) — are
+ * computed once, at close, by the privileged worker, and persisted here
+ * for the member to read.
  *
  * Deliberately NO per-evaluator data: no evaluator_id, no per-rater
  * is_completed — nothing that reveals WHO responded (which the report path
@@ -43,6 +44,7 @@
 
 import { sql } from "drizzle-orm";
 import {
+  boolean,
   check,
   integer,
   jsonb,
@@ -69,12 +71,22 @@ export const cycleReportMeta = pgTable(
     evaluateeId: uuid("evaluatee_id")
       .notNull()
       .references(() => users.id, { onDelete: "restrict" }),
-    // Distinct completed ANONYMOUS respondents: neither self nor the
-    // feedback owner (M0043; the column name predates the owner). Drives
-    // the anonymity quorum (≥2). The low-reliability caveat (<4) adds the
-    // owner's identified evaluation at read time
+    // Distinct completed ANONYMOUS respondents: everyone but self and the
+    // identified `feedback_owner` evaluation of cycles started before
+    // M0045 (the column name predates the owner). A feedback owner who
+    // answered anonymously is one of them. The low-reliability caveat (<4)
+    // adds the identified evaluation at read time
     // (src/lib/reports/aggregate.ts). 0 is valid (nobody responded).
+    // NOT the quorum by itself since M0045: see quorum_met.
     nonSelfRespondentCount: integer("non_self_respondent_count").notNull(),
+    // Whether this evaluatee has a report at all (M0045, docs/ANONYMITY.md
+    // §3.5): the closing grouping's verdict (`minimumMet`), written by the
+    // worker. It is not derivable from the count above: when the feedback
+    // owner answered among the anonymous evaluators, their own answer does
+    // not count toward the floor, so 2 respondents may not be enough. Every
+    // reader decides "is there a report" from this column, never from the
+    // count. Default false: a row without the verdict releases nothing.
+    quorumMet: boolean("quorum_met").notNull().default(false),
     // Weighted final score 0–100 (per-question, section-weight multiplier —
     // template_sections.ts formula). NULL when there's no releasable non-self
     // data. numeric → string in Drizzle; the worker writes/reads convert.

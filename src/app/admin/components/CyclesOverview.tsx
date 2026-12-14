@@ -79,7 +79,18 @@ export default function CyclesOverview({
                           {e.totalCount === 1 ? "avaliador" : "avaliadores"}{" "}
                           concluiu{e.completedCount === 1 ? "" : "ram"}
                         </span>
-                        <ReportStatusBadge status={e.status} />
+                        {e.withheldFromReader ? (
+                          // M0037: the reader rated this person, so the
+                          // result is not shown to them.
+                          <span className="text-xs text-text-tertiary">
+                            Você avaliou
+                          </span>
+                        ) : (
+                          <ReportStatusBadge
+                            status={e.status}
+                            releaseAt={e.releaseAt}
+                          />
+                        )}
                       </span>
                     </span>
                   }
