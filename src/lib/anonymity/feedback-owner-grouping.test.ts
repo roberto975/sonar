@@ -33,7 +33,13 @@ const PEERS: CategoryMeta = {
 const CATEGORIES = [OWNER, PEERS];
 
 function answer(slug: string, score: number, comment: string | null = null): PendingAnswer {
-  return { snapshotQuestionId: "q1", evaluatorRoleSlug: slug, score, comment };
+  return {
+    snapshotQuestionId: "q1",
+    snapshotSectionId: null,
+    evaluatorRoleSlug: slug,
+    score,
+    comment,
+  };
 }
 
 describe("grouping with a feedback owner", () => {

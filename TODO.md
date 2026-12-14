@@ -31,13 +31,13 @@ responsável pelo feedback, M0043).
 
 | PR | Conteúdo | Pedido | Migration | Estado |
 |---|---|---|---|---|
-| 0 | Este arquivo, `CLAUDE.md` §5 e §6 | — | não | aberto (#98) |
-| 1 | Introdução com declaração, cabeçalho, propósito obrigatório na Tela 1 | 2, 4 | não | aberto (#99) |
-| 2 | Prefácio do PDF | 5 | não | aberto (#100) |
-| 3 | Agrupamento ciente do responsável: função pura e testes, sem mudar comportamento | 1 | não | aberto (#101) |
-| 4 | M0045, worker de fechamento e os leitores do quórum | 1 | sim | aberto (#102); **M0045 a aplicar** (dev, depois produção) |
-| 5 | Wizard, ativação, avisos, relatório, PDF e documentação | 1 | não | aberto |
-| 6 | M0046 e worker: comentário de seção no pipeline | 3 | sim | a fazer |
+| 0 | Este arquivo, `CLAUDE.md` §5 e §6 | — | não | mergeado (#98) |
+| 1 | Introdução com declaração, cabeçalho, propósito obrigatório na Tela 1 | 2, 4 | não | mergeado (#99) |
+| 2 | Prefácio do PDF | 5 | não | mergeado (#100) |
+| 3 | Agrupamento ciente do responsável: função pura e testes, sem mudar comportamento | 1 | não | mergeado (#101) |
+| 4 | M0045, worker de fechamento e os leitores do quórum | 1 | sim | mergeado (#102), M0045 aplicada |
+| 5 | Wizard, ativação, avisos, relatório, PDF e documentação | 1 | não | mergeado (#103) |
+| 6 | M0046 e worker: comentário de seção no pipeline | 3 | sim | aberto; **M0046 a aplicar** (dev, depois produção) |
 | 7 | Relatório e PDF leem o comentário de seção | 3 | não | a fazer |
 | 8 | Wizard, formulário e API gravam o comentário de seção; documentação | 3 | não | a fazer |
 | 9 | Roteiro de teste da rodada e remoção do `docs/PLANO-DIRETORIA.md` | — | não | a fazer |
@@ -152,6 +152,15 @@ que fecha a rodada (PR 9).
     ser o responsável continua vendo "Você avaliou";
   - um ciclo iniciado antes desta mudança continua com a avaliação
     identificada do responsável no relatório e com o "Como ler" antigo.
+- **M0046, comentário de seção no pipeline (PR 6):**
+  - antes do merge: `npm run db:migrate:dev` e `npm run db:check:dev`
+    passam, com a linha "M0046 OK"; depois, ponto de restauração,
+    `npm run db:migrate` e `npm run db:check` em produção;
+  - nada muda na tela: nenhum caminho grava comentário de seção ainda;
+    responder uma avaliação, encerrar um ciclo e abrir relatório e PDF
+    funcionam como antes;
+  - no banco, os ciclos ativos e encerrados ficam com
+    `section_comments = 'off'` e os rascunhos com `'optional'`.
 
 ---
 
@@ -260,6 +269,12 @@ produção. Era a "M0045" deste arquivo até 14/12/2026; os números 0045 e
 
 (O item 4 original, os comentários de catálogo desatualizados pela M0043,
 passou para a M0045, que reescreve os mesmos objetos.)
+
+5. **Configuração de comentários imutável depois da ativação.**
+   `cycles.comments_required` e `cycles.section_comments` (M0046) só são
+   gravadas pela Tela 1, com o ciclo em rascunho; nada no banco impede uma
+   troca com o ciclo em andamento, que mudaria o formulário no meio das
+   respostas. Trigger como o de `self_assessment_disclosed`.
 
 ### Anotado na revisão de 09/12/2026 (sem data)
 

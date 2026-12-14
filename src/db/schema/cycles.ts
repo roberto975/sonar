@@ -40,6 +40,17 @@
  * `comments_required=true` still respects `supports_comment=false`
  * questions (those never render a textarea regardless).
  *
+ * `section_comments` (M0046, board request 14/12/2026): whether each
+ * section of the questionnaire ends with a comment field, about the
+ * section as a whole. 'off': no field (every cycle started before M0046;
+ * respondents of a running cycle never see the form change under them).
+ * 'optional': the field is there and may stay empty (the default for new
+ * cycles). 'required': the response screen and the server require it.
+ * Independent of `comments_required`, which is about the per-question
+ * comment. The answers are stored next to the question answers, in the
+ * same tables and under the same rules (pending_submissions.ts,
+ * responses.ts).
+ *
  * `has_self_assessment` (M0016): cycle-level toggle for whether
  * self-evaluation rows are auto-generated at activation. Default
  * `true`. When the cycle transitions draft → active,
@@ -144,6 +155,9 @@ export const cycles = pgTable(
 
     // Cycle-level global "comment required" toggle. See header.
     commentsRequired: boolean("comments_required").notNull().default(false),
+    // The comment field at the end of each section (M0046): 'off' |
+    // 'optional' | 'required'. See header.
+    sectionComments: text("section_comments").notNull().default("optional"),
     // Cycle-level toggle for auto-generation of self-evaluation
     // assignments at activation (M0016). See header.
     hasSelfAssessment: boolean("has_self_assessment").notNull().default(true),
@@ -249,6 +263,10 @@ export const cycles = pgTable(
     check(
       "cycles_status_valid",
       sql`${table.status} IN ('draft', 'active', 'closed')`,
+    ),
+    check(
+      "cycles_section_comments_valid",
+      sql`${table.sectionComments} IN ('off', 'optional', 'required')`,
     ),
     // evaluation_period bounds.
     check(

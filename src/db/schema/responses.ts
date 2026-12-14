@@ -37,6 +37,19 @@
  *     as pending_submissions.created_at (defeats timing
  *     correlation).
  *
+ * Two shapes of row (M0046, board request 14/12/2026), one CHECK:
+ *   - a QUESTION answer: `snapshot_question_id` + `score` (+ an optional
+ *     `comment` on that question). The only shape until M0046.
+ *   - a SECTION comment: `snapshot_section_id` + `comment`, no score.
+ * `responses_question_or_section` admits exactly these two. Section
+ * comments live in this table, and not in one of their own, because who
+ * may read what was said about an evaluatee is decided HERE: these
+ * policies were changed by M0037, M0041, M0042, M0043 and M0045. A second
+ * table would need the same policies kept in step forever, and a reader
+ * rule applied to one and forgotten in the other would be a leak. One
+ * table, one set of reader rules. The same goes for immutability, the
+ * grants, the post-grouping `evaluator_role` and the DATE-only stamp.
+ *
  * RLS (SELECT-only policies):
  *   - super_admin: FOR ALL (read, plus shuffle worker's INSERT,
  *     plus cascade DELETE).
@@ -70,6 +83,7 @@ import {
 } from "drizzle-orm/pg-core";
 
 import { cycleSnapshotQuestions } from "./cycle_snapshot_questions";
+import { cycleSnapshotSections } from "./cycle_snapshot_sections";
 import { cycles } from "./cycles";
 import { users } from "./users";
 
@@ -90,15 +104,23 @@ export const responses = pgTable(
     // snapshot is immutable (M0015); even if admin edits the live
     // question text later, the response shows the question as it
     // was at activation.
-    snapshotQuestionId: uuid("snapshot_question_id")
-      .notNull()
-      .references(() => cycleSnapshotQuestions.id, {
-        onDelete: "cascade",
-      }),
+    // Set on a question answer; NULL on a section comment (M0046).
+    snapshotQuestionId: uuid("snapshot_question_id").references(
+      () => cycleSnapshotQuestions.id,
+      { onDelete: "cascade" },
+    ),
+    // Set on a section comment; NULL on a question answer (M0046). Points
+    // at the snapshot, like the question: the section's name on an old
+    // report is the one the respondents saw.
+    snapshotSectionId: uuid("snapshot_section_id").references(
+      () => cycleSnapshotSections.id,
+      { onDelete: "cascade" },
+    ),
     // Post-cascade slug. Possibly a real category slug, possibly
     // the synthetic 'general', possibly 'self'.
     evaluatorRole: text("evaluator_role").notNull(),
-    score: integer("score").notNull(),
+    // 1..5 on a question answer; NULL on a section comment (M0046).
+    score: integer("score"),
     comment: text("comment"),
     // DATE, not timestamptz. See header.
     insertedAtDay: date("inserted_at_day").notNull().defaultNow(),
@@ -116,6 +138,13 @@ export const responses = pgTable(
       "responses_comment_max_length",
       sql`${table.comment} IS NULL OR length(${table.comment}) <= 1000`,
     ),
+    // Exactly one of the two shapes (see header).
+    check(
+      "responses_question_or_section",
+      sql`(${table.snapshotQuestionId} IS NOT NULL AND ${table.snapshotSectionId} IS NULL AND ${table.score} IS NOT NULL)
+          OR (${table.snapshotQuestionId} IS NULL AND ${table.snapshotSectionId} IS NOT NULL AND ${table.score} IS NULL
+              AND ${table.comment} IS NOT NULL AND length(trim(${table.comment})) > 0)`,
+    ),
     // Hot path: member-as-evaluatee report (own results).
     index("responses_evaluatee_cycle_idx").on(
       table.evaluateeId,
@@ -125,6 +154,8 @@ export const responses = pgTable(
     index("responses_snapshot_question_id_idx").on(
       table.snapshotQuestionId,
     ),
+    // Same, for the snapshot CASCADE through sections (M0046).
+    index("responses_snapshot_section_id_idx").on(table.snapshotSectionId),
     // Hot path: admin report aggregation by role within a cycle.
     index("responses_cycle_role_idx").on(
       table.cycleId,
