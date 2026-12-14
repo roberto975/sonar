@@ -13,7 +13,9 @@
  *     version said no group ever has fewer than 3 people.
  *   - It names nothing only one medium draws. The screen marks the series
  *     with ▼ and ▲ and the PDF with a square and a dashed line; each has
- *     its own legend next to the chart.
+ *     its own legend next to the chart. The same goes for position: on the
+ *     screen the highlights sit below the guide, in the PDF on the page
+ *     after the preface (14/12/2026), so the text says "depois deste guia".
  */
 
 export interface ReadingGuideItem {
@@ -30,7 +32,7 @@ export const READING_GUIDE: readonly ReadingGuideItem[] = [
   },
   {
     title: "Comece pelos destaques",
-    text: "Logo abaixo estão os pontos em que o grupo te vê mais forte, os que ficaram com as médias mais baixas e as perguntas em que a sua visão mais se afastou da do grupo. São os melhores lugares para começar a conversa de devolutiva.",
+    text: "Logo depois deste guia vêm os pontos em que o grupo te vê mais forte, os que ficaram com as médias mais baixas e as perguntas em que a sua visão mais se afastou da do grupo. São os melhores lugares para começar a conversa de devolutiva.",
   },
   {
     title: "Como as notas são agrupadas",

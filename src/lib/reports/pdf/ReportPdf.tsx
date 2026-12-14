@@ -27,6 +27,7 @@ import {
   computeHighlights,
   type GapItem,
   type HighlightItem,
+  type ReportHighlights,
 } from "@/lib/reports/highlights";
 import {
   classifyPerceptionGap,
@@ -45,16 +46,20 @@ import { READING_GUIDE, READING_GUIDE_TITLE } from "@/lib/reports/reading-guide"
  * light theme) and Inter (pdf/fonts.ts).
  *
  * Structure — the development-first order of the screen (board request
- * 07/12/2026, item 8a; DevelopmentReport):
+ * 07/12/2026, item 8a; DevelopmentReport), behind a preface (board request
+ * 14/12/2026):
  *   P1  cover — sonar mark + wordmark, report title, evaluatee, cycle.
- *   P2  "Como ler este relatório" (shared copy, reading-guide.ts), the
- *       low-reliability caveat, and the highlights: strengths,
+ *   P2  preface — the evaluated period, the cycle's purpose and "Como ler
+ *       este relatório" (shared copy, reading-guide.ts). Nothing on it
+ *       comes from the answers: the reader gets the context before any
+ *       number.
+ *   P3  the low-reliability caveat and the highlights: strengths,
  *       opportunities, self vs group gaps (highlights.ts).
- *   P3  survey details (the composition) — evaluatee, cycle, periods,
+ *   P4  survey details (the composition) — evaluatee, cycle, periods,
  *       response deadline, closing date, scale (name + 5 labels), comments
  *       policy, final buckets. Bucket LABELS + COUNTS only, never evaluator
  *       names (model "a", docs/ANONYMITY.md §3.5).
- *   P4+ section means (radar; bars list when ≥9 sections; nothing under 3),
+ *   P5+ section means (radar; bars list when ≥9 sections; nothing under 3),
  *       then sections & questions as FLOWING text — no cards, so question
  *       blocks may split across pages (explicit requirement) — and, last
  *       and smaller, the final result (score cards + perception label).
@@ -117,6 +122,9 @@ export interface ReportPdfInput {
 export function ReportPdf(input: ReportPdfInput) {
   const { data } = input;
   const hasSelf = data.sections.some((s) => s.self !== null);
+  const highlights = computeHighlights(data);
+  const hasHighlightsPage =
+    data.lowReliability || highlights.strengths.length > 0;
 
   return (
     <Document
@@ -127,8 +135,17 @@ export function ReportPdf(input: ReportPdfInput) {
       <CoverPage input={input} />
       <Page size="A4" style={styles.page} wrap>
         <PageChrome input={input} />
-        <GuideAndHighlights data={data} />
+        <Preface cycle={input.cycle} />
       </Page>
+      {hasHighlightsPage ? (
+        <Page size="A4" style={styles.page} wrap>
+          <PageChrome input={input} />
+          <HighlightsSection
+            highlights={highlights}
+            lowReliability={data.lowReliability}
+          />
+        </Page>
+      ) : null}
       <Page size="A4" style={styles.page}>
         <PageChrome input={input} />
         <DetailsSection input={input} hasSelf={hasSelf} />
@@ -398,28 +415,87 @@ function DetailRow({ label, value }: { label: string; value: string }) {
   );
 }
 
-/* ─── page 2: how to read + highlights ──────────────────────────────── */
+/* ─── page 2: preface ───────────────────────────────────────────────── */
 
-function GuideAndHighlights({ data }: { data: ReportData }) {
-  const highlights = computeHighlights(data);
+/**
+ * What the reader needs before any number (board request 14/12/2026): the
+ * period the answers are about, what the cycle is for, and how to read the
+ * report. Nothing here comes from the answers. A cycle started before the
+ * purpose became required may have none; the block is then left out.
+ */
+function Preface({ cycle }: { cycle: ReportCycleMeta }) {
+  const purpose = cycle.description?.trim() || null;
   return (
     <View>
-      <Text style={styles.h2}>{READING_GUIDE_TITLE}</Text>
+      <Text style={styles.h2}>Prefácio</Text>
       <View style={styles.accentBar} />
-      {READING_GUIDE.map((item) => (
-        <Text
-          key={item.title}
-          style={{ fontSize: 9.5, color: C.text2, lineHeight: 1.55, marginBottom: 7 }}
-        >
-          <Text style={{ fontWeight: 600, color: C.text }}>{item.title}. </Text>
-          {item.text}
-        </Text>
-      ))}
 
-      {data.lowReliability && (
+      <PrefaceLabel text="Período avaliado" />
+      <Text style={{ fontSize: 18, fontWeight: 600, color: C.text }}>
+        {formatDate(cycle.evaluationPeriodStart)} a{" "}
+        {formatDate(cycle.evaluationPeriodEnd)}
+      </Text>
+      <Text style={{ fontSize: 9.5, color: C.text2, lineHeight: 1.55, marginTop: 4 }}>
+        Tudo o que este relatório traz diz respeito a esse período.
+      </Text>
+
+      {purpose ? (
+        <View style={{ marginTop: 22 }}>
+          <PrefaceLabel text="Propósito desta avaliação" />
+          <Text style={{ fontSize: 13, fontWeight: 600, color: C.text, lineHeight: 1.45 }}>
+            {purpose}
+          </Text>
+        </View>
+      ) : null}
+
+      <View style={{ marginTop: 30 }}>
+        <Text style={styles.h2}>{READING_GUIDE_TITLE}</Text>
+        <View style={styles.accentBar} />
+        {READING_GUIDE.map((item) => (
+          <Text
+            key={item.title}
+            style={{ fontSize: 9.5, color: C.text2, lineHeight: 1.55, marginBottom: 7 }}
+          >
+            <Text style={{ fontWeight: 600, color: C.text }}>{item.title}. </Text>
+            {item.text}
+          </Text>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+function PrefaceLabel({ text }: { text: string }) {
+  return (
+    <Text
+      style={{
+        fontSize: 8,
+        color: C.text3,
+        textTransform: "uppercase",
+        letterSpacing: 0.6,
+        marginBottom: 5,
+      }}
+    >
+      {text}
+    </Text>
+  );
+}
+
+/* ─── page 3: caveat + highlights ───────────────────────────────────── */
+
+function HighlightsSection({
+  highlights,
+  lowReliability,
+}: {
+  highlights: ReportHighlights;
+  lowReliability: boolean;
+}) {
+  return (
+    <View>
+      {lowReliability && (
         <View
           style={{
-            marginTop: 10,
+            marginBottom: 22,
             paddingLeft: 10,
             borderLeftWidth: 2,
             borderLeftColor: C.warning,
@@ -438,7 +514,7 @@ function GuideAndHighlights({ data }: { data: ReportData }) {
       )}
 
       {highlights.strengths.length > 0 && (
-        <View style={{ marginTop: 26 }}>
+        <View>
           <Text style={styles.h2}>Destaques</Text>
           <View style={styles.accentBar} />
           <HighlightBlock

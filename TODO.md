@@ -32,8 +32,8 @@ responsável pelo feedback, M0043).
 | PR | Conteúdo | Pedido | Migration | Estado |
 |---|---|---|---|---|
 | 0 | Este arquivo, `CLAUDE.md` §5 e §6 | — | não | aberto (#98) |
-| 1 | Introdução com declaração, cabeçalho, propósito obrigatório na Tela 1 | 2, 4 | não | aberto |
-| 2 | Prefácio do PDF | 5 | não | a fazer |
+| 1 | Introdução com declaração, cabeçalho, propósito obrigatório na Tela 1 | 2, 4 | não | aberto (#99) |
+| 2 | Prefácio do PDF | 5 | não | aberto |
 | 3 | Agrupamento ciente do responsável: função pura e testes, sem mudar comportamento | 1 | não | a fazer |
 | 4 | M0045, worker de fechamento e os leitores do quórum | 1 | sim | a fazer |
 | 5 | Wizard, ativação, avisos, e-mail, relatório, PDF e documentação | 1 | não | a fazer |
@@ -84,6 +84,17 @@ que fecha a rodada (PR 9).
   avaliado aparecem com o mesmo destaque e continuam visíveis ao rolar e
   ao trocar de seção, inclusive no celular; trocar de seção ainda leva ao
   título da seção, logo abaixo do cabeçalho.
+- **Prefácio do PDF (PR 2):**
+  - a página 2 é o "Prefácio": período avaliado, propósito do ciclo e "Como
+    ler este relatório", sem nenhuma nota, média ou contagem;
+  - os destaques (e, com menos de 4 avaliadores, o aviso de poucos
+    respondentes) começam na página 3; depois, detalhes da pesquisa,
+    médias e detalhamento, resultado geral;
+  - vale para o PDF do avaliado, o da área Devolutivas e o que o admin
+    baixa;
+  - conferir no papel: o prefácio cabe numa página com um propósito de 500
+    caracteres, e nenhum bloco fica cortado entre páginas;
+  - num ciclo sem propósito, o prefácio traz só o período e o guia.
 
 ---
 
