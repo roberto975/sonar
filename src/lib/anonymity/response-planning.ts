@@ -61,11 +61,18 @@ export function planEvaluateeResponses(input: {
   hasSelfAssessment: boolean;
   /** The feedback owner's name, for their identified bucket label (M0043). */
   feedbackOwnerName?: string | null;
+  /** The anonymous category the feedback owner answered under, when they
+   *  did (GroupingInput.ownerAnonymousCategoryId): their own answer does
+   *  not count toward the floors of the group it falls in. It only moves
+   *  the floors. The owner's rows are planned like everyone else's and
+   *  carry the same slug as the rest of their group. */
+  ownerAnonymousCategoryId?: string | null;
 }): { rows: PlannedResponse[]; omitted: number; buckets: ReportBucketMeta[] } {
   const result = simulateGrouping({
     countsByCategoryId: input.completedCountsByCategoryId,
     categories: input.categories,
     hasSelfAssessment: input.hasSelfAssessment,
+    ownerAnonymousCategoryId: input.ownerAnonymousCategoryId,
   });
 
   // Map every ORIGINAL category slug to its post-cascade evaluator_role.

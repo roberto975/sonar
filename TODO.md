@@ -33,8 +33,8 @@ responsável pelo feedback, M0043).
 |---|---|---|---|---|
 | 0 | Este arquivo, `CLAUDE.md` §5 e §6 | — | não | aberto (#98) |
 | 1 | Introdução com declaração, cabeçalho, propósito obrigatório na Tela 1 | 2, 4 | não | aberto (#99) |
-| 2 | Prefácio do PDF | 5 | não | aberto |
-| 3 | Agrupamento ciente do responsável: função pura e testes, sem mudar comportamento | 1 | não | a fazer |
+| 2 | Prefácio do PDF | 5 | não | aberto (#100) |
+| 3 | Agrupamento ciente do responsável: função pura e testes, sem mudar comportamento | 1 | não | aberto |
 | 4 | M0045, worker de fechamento e os leitores do quórum | 1 | sim | a fazer |
 | 5 | Wizard, ativação, avisos, e-mail, relatório, PDF e documentação | 1 | não | a fazer |
 | 6 | M0046 e worker: comentário de seção no pipeline | 3 | sim | a fazer |
@@ -95,6 +95,11 @@ que fecha a rodada (PR 9).
   - conferir no papel: o prefácio cabe numa página com um propósito de 500
     caracteres, e nenhum bloco fica cortado entre páginas;
   - num ciclo sem propósito, o prefácio traz só o período e o guia.
+- **Agrupamento ciente do responsável (PR 3):** nada muda na tela nem no
+  relatório, porque nenhum caminho passa ainda a categoria do responsável.
+  A regra e os números da decisão (200 composições: 4 e 62 sem a regra, 0 e
+  9 com ela) estão em `src/lib/anonymity/owner-aware-grouping.test.ts`;
+  `npm test` os reproduz.
 
 ---
 
