@@ -155,10 +155,10 @@ A árvore acima é o desenho original; a estrutura real segue esse espírito com
 - ✅ **Limitador de tentativas (login, reset, onboarding) deixa rastro quando falha** (09/12/2026). Ele falha aberto por decisão de projeto: se a Upstash não responde, o pedido passa. Até então isso só ia para o log da Vercel. Agora cada falha, ou um deploy de produção sem as credenciais dele, deixa `security.rate_limit_unavailable` na trilha externa. A decisão sobre falhar aberto no login está em `TODO.md`.
 - ✅ Dependências atualizadas em 08/12/2026 (Next 16.4.5, Auth.js beta.32, zod, ws e as indiretas). Os alertas restantes estão triados em `TODO.md`.
 - ✅ Mudanças pedidas pela diretoria em 07/12/2026 em produção (PRs #76–#97) e apresentadas à diretoria: relatório com liberação posterior e responsável pelo feedback, interpretação das perguntas, cargo e líder direto, filtro de comentários, autoavaliação identificada, relatório orientado a desenvolvimento, reset de senha.
-- 🔄 **Em andamento: segunda rodada da diretoria (14/12/2026).** Cinco mudanças: todos os avaliadores anônimos (desfaz a avaliação identificada do responsável pelo feedback, M0043, para ciclos novos), introdução com declaração antes da avaliação, comentário por seção, cabeçalho da avaliação e prefácio no PDF. A fila de PRs está no **`TODO.md`** e as decisões na §6. Tudo implementado; falta o ciclo de teste que fecha a rodada.
+- 🔄 **Em validação: segunda rodada da diretoria (14/12/2026), em produção desde o mesmo dia** (PRs #98–#106, M0045 e M0046; `db:check` sem erro no `dev` e em produção). Cinco mudanças: todos os avaliadores anônimos (desfaz a avaliação identificada do responsável pelo feedback, M0043, para ciclos novos), introdução com declaração antes da avaliação, comentário por seção, cabeçalho da avaliação e prefácio no PDF. As decisões estão na §6. Falta o ciclo de teste; o roteiro está no **`TODO.md`**.
 - ⬜ Cláusula contratual com Jobin não revisada juridicamente.
 
-**Próximo marco**: ciclo de teste novo com as mudanças da segunda rodada, iniciado quando a fila do `TODO.md` estiver em produção, com conferência visual do PDF.
+**Próximo marco**: ciclo de teste com as mudanças da segunda rodada, pelo roteiro do `TODO.md`, com a primeira conferência visual das telas novas e do PDF.
 
 ---
 
@@ -216,7 +216,7 @@ Cada uma migrou para a §2, `PRODUCT.md` e `ANONYMITY.md` no PR que a implemento
 
 ### Banco / Drizzle
 - Toda alteração de schema passa por migration explícita (`drizzle-kit generate` → revisar SQL → `drizzle-kit migrate`). **Nunca** `drizzle-kit push`, nem em produção nem em dev.
-- A migration vai primeiro para o branch `dev` do Neon (`npm run db:migrate:dev` + `npm run db:check:dev`, que leem o `.env.dev.local` via `scripts/db-dev.mjs` e se recusam a rodar contra o mesmo endpoint do `.env.local`), depois para produção (`npm run db:migrate`), e só então o PR é mergeado.
+- A migration vai primeiro para o branch `dev` do Neon (`npm run db:migrate:dev` + `npm run db:check:dev`, que leem o `.env.dev.local` via `scripts/db-dev.mjs` e se recusam a rodar contra o mesmo endpoint do `.env.local`), depois para produção (`npm run db:migrate`, com um ponto de restauração antes: um branch do Neon criado a partir de produção), e só então o PR é mergeado. Depois de cada aplicação, `npm run db:check` (ou `db:check:dev`) precisa terminar sem erro.
 - Schema é uma **pasta** (`src/db/schema/*.ts`), uma tabela ou tabelas-de-um-bloco por arquivo. Re-exports centralizados em `src/db/schema/index.ts`.
 - Comentários SQL no schema explicando *por que* uma decisão foi tomada (especialmente nas tabelas relacionadas a anonimato).
 - Toda tabela com escopo de empresa carrega `company_id` (FK pra `companies`) e tem RLS habilitado. `super_admin` opera transversal — sem `company_id`.
@@ -275,9 +275,20 @@ Este projeto é open source. O código será lido por colaboradores céticos, cl
 
 GitHub Actions roda em push/PR pra `main`: `lint`, `typecheck`, `build` em paralelo. Workflow em `.github/workflows/ci.yml`. Sem secrets — o job `build` injeta placeholders pra `AUTH_SECRET` e `DATABASE_URL` porque a build do Next não conecta no banco nem assina tokens, só precisa que as vars existam em `process.env` quando os módulos forem importados.
 
-`db:check` fica **fora** por enquanto: o setup atual tem branch única no Neon, então um job de CI tocando essa branch é o mesmo que tocar em produção. Quando separarmos `sonar-prod` de `sonar-dev` (entry em `TODO.md`), adiciona job `db:check` apontando pra uma branch dedicada de CI, com a `DATABASE_URL` correspondente como secret no repositório.
+`db:check` fica **fora** do CI: ele precisa de um banco de verdade e de credenciais. O branch `dev` do Neon existe e recebe cada migration primeiro, mas o `db:check:dev` é rodado à mão. Um job de CI apontando para um branch dedicado, com a `DATABASE_URL` correspondente como secret no repositório, continua pendente.
 
 O job `test` (vitest) já roda no workflow ao lado de lint/typecheck/build.
+
+### Operação
+
+**Branch `dev` do Neon.** O `.env.dev.local` tem só `DATABASE_URL` e `DATABASE_URL_UNPOOLED` do branch `dev` (mesmos papéis do `.env.local`) e fica fora do git pela regra `.env*`. `npm run db:migrate:dev` e `npm run db:check:dev` leem esse arquivo e se recusam a rodar se faltar uma chave ou se alguma URL apontar para o mesmo endpoint do `.env.local`. O `drizzle-kit migrate` aplica as migrations do checkout atual, então rode a partir do branch que contém a migration.
+
+**Cron diário.**
+- Execução bem-sucedida: a linha `daily_run` nos logs da Vercel e o evento `cron.daily_run` no Better Stack, com `cyclesClosed`.
+- Recusa: `cron.request_rejected`, com o motivo (`secret_not_configured`, `header_missing` ou `header_mismatch`). Falha: `cron.step_failed`, com a etapa (`close_cycles`, `closing_shuffle`, `reminders`, `results`), o nome e o código do erro; `fatal: true` quando a execução parou ali e respondeu 500. Nenhuma das três linhas significa que a Vercel não chamou a rota.
+- Os erros `Failed to find Server Action "x"` nos logs não são do cron: são sondas automáticas de scanners (POST com cabeçalho `Next-Action: x`, procurando a CVE-2025-55182). A versão em uso já tem a correção.
+- Se o `CRON_SECRET` for trocado, a variável precisa estar marcada para **Production** e o deploy de produção precisa ser refeito; sem isso a rota responde 401.
+- O botão "Run" da Vercel **executa o job real** (fecha ciclos com janela vencida, drena o buffer, envia lembretes e resultados). Antes de usá-lo, rodar o preview somente leitura (`scripts/smoke-cron-preview.mjs`, local e fora do git), que lista o que o cron faria agora.
 
 ---
 

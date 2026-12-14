@@ -9,7 +9,8 @@ import type { ImportRowError } from "./queries";
  * sheet and the company's users that the sheet mentions, then writes the
  * plan in one transaction, or nothing when `rowErrors` is not empty.
  *
- * Rules (decision 08/12/2026, PLANO-DIRETORIA PR 10):
+ * Rules (decision 08/12/2026; docs/PRODUCT.md §2.3, "Cadastro de
+ * colaboradores"):
  *   - a new e-mail becomes a pending member, as before;
  *   - an e-mail already in the company UPDATES that person: name always,
  *     job title and direct leader only when the cell is filled (a blank

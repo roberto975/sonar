@@ -1,6 +1,6 @@
 /**
  * Sonar — a cycle whose response window ended but that is still `active`
- * (docs/PLANO-DIRETORIA.md PR 5).
+ * (docs/PRODUCT.md §3.10, "Aguardando encerramento").
  *
  * Nothing closes a cycle at the deadline itself: the daily cron does it
  * (cycle_run_daily, `response_window_end <= now()`), right after midnight in

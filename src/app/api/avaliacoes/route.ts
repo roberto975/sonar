@@ -13,7 +13,7 @@ import { isSameOriginRequest } from "@/lib/security/same-origin";
  * (docs/ANONYMITY.md §3.7, §3.9; the write itself is
  * src/lib/evaluations/submit.ts).
  *
- * A route handler, not a server action (decision 08/12/2026, PLANO PR 6).
+ * A route handler, not a server action (decision 08/12/2026, CLAUDE.md §7).
  * The form holds every answer in memory and must never lose them:
  *   - a server action's id changes on every deploy, so a form left open
  *     across a deploy could only retry by reloading the page;

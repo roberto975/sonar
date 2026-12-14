@@ -1,7 +1,7 @@
 /**
  * Runs the migrations or db:check against the Neon `dev` branch without
- * touching .env.local (docs/PLANO-DIRETORIA.md §5: every migration lands on
- * `dev` first, then production).
+ * touching .env.local (CLAUDE.md §7, "Banco / Drizzle": every migration
+ * lands on `dev` first, then production).
  *
  *   npm run db:migrate:dev   drizzle-kit migrate on the dev branch
  *   npm run db:check:dev     scripts/check-db.mjs on the dev branch

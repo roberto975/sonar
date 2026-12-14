@@ -22,7 +22,7 @@ import { summarizeError } from "@/lib/error-summary";
 import { checkAccountRateLimit } from "@/lib/security/rate-limit";
 
 /**
- * Sonar — "Esqueci minha senha" request (PLANO-DIRETORIA PR 17, M0044;
+ * Sonar — "Esqueci minha senha" request (board request 07/12/2026, M0044;
  * docs/ANONYMITY.md §3.8.1).
  *
  * The browser always gets the same answer, whether the account exists or

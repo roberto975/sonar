@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * POST /api/avaliacoes gates (docs/PLANO-DIRETORIA.md PR 6): every outcome is
+ * POST /api/avaliacoes gates (decision 08/12/2026, CLAUDE.md §7): every outcome is
  * a typed JSON body the form can show without losing the answers. Session,
  * context and the write itself are mocked; the write's rules live in
  * src/lib/evaluations/submit.ts.

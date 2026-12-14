@@ -3,7 +3,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * The cron route's failure reporting (docs/PLANO-DIRETORIA.md PR 5): every
+ * The cron route's failure reporting (08/12/2026; CLAUDE.md §5): every
  * refusal and every failing step leaves an audit line naming the reason or
  * the step, without the error message. Database, shuffle, e-mail and logger
  * are mocked; the cycle logic itself is covered by db:check and the

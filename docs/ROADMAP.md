@@ -19,8 +19,10 @@
 | **15/06/2026** | **Início dos testes internos com 5-10 pessoas** | ✅ |
 | 22/06/2026 | Fim dos testes internos, ajustes finais | ✅ |
 | 01/07/2026 | **Lançamento oficial pra Jobin (1º semestre)** | ✅ |
-| 07/12/2026 | Pedido de mudanças da diretoria após o primeiro ciclo real — fila em `PLANO-DIRETORIA.md` | 🔄 |
-| **09/12/2026** | **Ciclo de teste da Jobin com as funcionalidades novas** | 🎯 |
+| 07/12/2026 | Pedido de mudanças da diretoria após o primeiro ciclo real (PRs #76–#97) | ✅ |
+| 09/12/2026 | Rodada de teste das funcionalidades novas e apresentação à diretoria | ✅ |
+| 14/12/2026 | Segunda rodada de pedidos da diretoria, em produção no mesmo dia (PRs #98–#106) | ✅ |
+| **a definir** | **Ciclo de teste da segunda rodada (roteiro no `TODO.md`)** | 🎯 |
 
 Margem de flexibilidade: 1-2 semanas. Roberto confirmou que o lançamento oficial pode ser adiado até ~15/07 se necessário, sem prejuízo significativo com a Jobin.
 
