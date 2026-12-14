@@ -12,7 +12,7 @@ const VALID_SCALE_ID = "11111111-1111-4111-8111-111111111111";
 function baseInput(overrides: Record<string, unknown> = {}) {
   return {
     name: "Ciclo 2025-H1",
-    description: "",
+    description: "Apoiar o plano de desenvolvimento individual.",
     evaluationPeriodStart: "2025-01-01",
     evaluationPeriodEnd: "2025-06-30",
     responseWindowStart: "2025-07-01",
@@ -24,6 +24,37 @@ function baseInput(overrides: Record<string, unknown> = {}) {
     ...overrides,
   };
 }
+
+describe("Step1Schema purpose (required since 14/12/2026)", () => {
+  function purposeIssue(description: unknown): string | undefined {
+    const parsed = Step1Schema.safeParse(baseInput({ description }));
+    if (parsed.success) return undefined;
+    return parsed.error.issues.find((issue) => issue.path[0] === "description")
+      ?.message;
+  }
+
+  it("keeps the purpose, trimmed", () => {
+    const parsed = Step1Schema.safeParse(
+      baseInput({ description: "  Preparar as devolutivas de 2027.  " }),
+    );
+    expect(parsed.success).toBe(true);
+    if (!parsed.success) return;
+    expect(parsed.data.description).toBe("Preparar as devolutivas de 2027.");
+  });
+
+  it.each([
+    ["an empty field", ""],
+    ["only spaces", "   \n  "],
+    ["a missing field", null],
+  ])("refuses %s", (_label, description) => {
+    expect(purposeIssue(description)).toBe("Explique o propósito do ciclo.");
+  });
+
+  it("accepts 500 characters and refuses 501", () => {
+    expect(purposeIssue("a".repeat(500))).toBeUndefined();
+    expect(purposeIssue("a".repeat(501))).toBe("Máximo 500 caracteres.");
+  });
+});
 
 describe("Step1Schema report release (M0041; days after the window, 09/12/2026)", () => {
   it("stores the release at 00:00 BRT, 14 days after the window's last day", () => {

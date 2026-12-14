@@ -906,6 +906,7 @@ async function validateForActivation(
       .select({
         companyId: cycles.companyId,
         status: cycles.status,
+        purpose: cycles.description,
         draftState: cycles.draftState,
         responseWindowEnd: cycles.responseWindowEnd,
         reportReleaseAt: cycles.reportReleaseAt,
@@ -918,6 +919,15 @@ async function validateForActivation(
   if (!row) return { ok: false, error: "Ciclo não encontrado." };
   if (row.status !== "draft") {
     return { ok: false, error: "Ciclo não está em rascunho." };
+  }
+  // The purpose opens every evaluation and the respondent declares having
+  // read it (decision 14/12/2026). Tela 1 requires it; this catches a draft
+  // saved before the rule.
+  if (!row.purpose || row.purpose.trim() === "") {
+    return {
+      ok: false,
+      error: "Explique o propósito do ciclo (Tela 1).",
+    };
   }
   // M0041: every new cycle has a release date (the evaluatee reads the
   // report from it on). Drafts got the default at the migration or at
