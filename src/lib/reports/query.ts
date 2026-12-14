@@ -41,6 +41,10 @@ import {
 } from "@/db/schema";
 import { type ReportBucketMeta } from "@/lib/anonymity/response-planning";
 import { type CompanyContext } from "@/lib/auth/context";
+import {
+  toSectionCommentMode,
+  type SectionCommentMode,
+} from "@/lib/evaluations/section-comments";
 
 import { aggregateReport, type ReportData } from "./aggregate";
 import { selfCommentsVisible } from "./self-comment-access";
@@ -62,6 +66,8 @@ export interface ReportCycleMeta {
   /** When the cycle closed. Null only while not closed. */
   closedAt: Date | null;
   commentsRequired: boolean;
+  /** The comment at the end of each section (M0046). */
+  sectionComments: SectionCommentMode;
   /** Respondents were told the self-assessment is identified (M0038). */
   selfAssessmentDisclosed: boolean;
   /** When the evaluatee starts reading the report (M0041); null = at close. */
@@ -124,6 +130,7 @@ export async function getEvaluateeReport(
         responseWindowEnd: cycles.responseWindowEnd,
         closedAt: cycles.closedAt,
         commentsRequired: cycles.commentsRequired,
+        sectionComments: cycles.sectionComments,
         selfAssessmentDisclosed: cycles.selfAssessmentDisclosed,
         reportReleaseAt: cycles.reportReleaseAt,
         scaleName: cycles.scaleName,
@@ -158,6 +165,7 @@ export async function getEvaluateeReport(
       responseWindowEnd: cycleRow.responseWindowEnd,
       closedAt: cycleRow.closedAt,
       commentsRequired: cycleRow.commentsRequired,
+      sectionComments: toSectionCommentMode(cycleRow.sectionComments),
       selfAssessmentDisclosed: cycleRow.selfAssessmentDisclosed,
       reportReleaseAt: cycleRow.reportReleaseAt,
       scaleName: cycleRow.scaleName,

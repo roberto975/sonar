@@ -11,6 +11,7 @@ const PAYLOAD = {
       comment: null,
     },
   ],
+  sectionComments: [],
 };
 
 function replyWith(body: string, status = 200): void {

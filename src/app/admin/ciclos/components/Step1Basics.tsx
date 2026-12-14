@@ -63,7 +63,8 @@ function initialReleaseGap(cycle: WizardCycle): number {
  * Tela 1 — nome, descrição, datas e toggles. Submits to
  * `updateCycleStep1`; on success the shell navigates to Tela 2.
  *
- * `commentsRequired=true` shows a risk banner linking to
+ * Either "required" toggle (per question, or per section since M0046)
+ * shows a risk banner linking to
  * docs/COMMENTS_RISK.md per the wizard plan — comments are the
  * single biggest place an evaluator can betray themselves stylometrically,
  * so the UX has to surface that tradeoff at the moment the choice
@@ -83,6 +84,9 @@ export function Step1Basics({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [commentsRequired, setCommentsRequired] = useState(
     cycle.commentsRequired,
+  );
+  const [sectionCommentsRequired, setSectionCommentsRequired] = useState(
+    cycle.sectionCommentsRequired,
   );
   // Draft-time scale pick. A brand-new draft has scale_id=null
   // (createCycleDraft doesn't set it), so default to the company's system
@@ -326,7 +330,7 @@ export function Step1Basics({
           />
           <span>
             <span className="block font-medium text-text-primary">
-              Comentários obrigatórios
+              Comentários obrigatórios por pergunta
             </span>
             <span className="text-text-secondary">
               Toda pergunta com campo de comentário exigirá um texto. Pode
@@ -335,7 +339,27 @@ export function Step1Basics({
           </span>
         </label>
 
-        {commentsRequired && (
+        <label className="flex items-start gap-3 text-sm">
+          <input
+            type="checkbox"
+            name="sectionCommentsRequired"
+            checked={sectionCommentsRequired}
+            onChange={(e) => setSectionCommentsRequired(e.target.checked)}
+            className="mt-0.5 accent-sonar-500"
+          />
+          <span>
+            <span className="block font-medium text-text-primary">
+              Comentário obrigatório por seção
+            </span>
+            <span className="text-text-secondary">
+              Cada seção termina com um campo de comentário sobre a seção
+              como um todo. Marcado, o campo é obrigatório; desmarcado, ele
+              aparece como opcional.
+            </span>
+          </span>
+        </label>
+
+        {(commentsRequired || sectionCommentsRequired) && (
           <div
             role="alert"
             className="rounded-[var(--radius-md)] border px-3 py-2 text-xs"

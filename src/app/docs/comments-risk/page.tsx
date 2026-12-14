@@ -168,6 +168,16 @@ export default function CommentsRiskPage() {
             Se você administra o ciclo
           </h2>
           <p>
+            O ciclo tem dois controles independentes: comentários obrigatórios{" "}
+            <strong className="text-text-primary">por pergunta</strong> e
+            comentário obrigatório{" "}
+            <strong className="text-text-primary">por seção</strong> (um campo
+            no fim de cada seção, sobre a seção como um todo, que existe em
+            todo ciclo novo). Obrigar por seção pede menos texto que obrigar
+            por pergunta, então expõe menos o estilo de quem escreve; ainda
+            assim é texto obrigatório, e o que segue vale para os dois.
+          </p>
+          <p>
             Tornar comentários obrigatórios é um trade-off legítimo: rende mais
             material qualitativo, mas, em respostas curtas e obrigatórias, o
             estilo pessoal fica mais visível — especialmente em ciclos com

@@ -69,7 +69,7 @@ Resultado: mesmo que alguém tente correlacionar timestamps em `responses`, **n�
 
 ### 3.4 Comentários textuais
 
-O Sonar suporta comentário **por pergunta** (modelo C1 — `PRODUCT.md §3.5`; não existe comentário final na V1), nas perguntas marcadas com `supports_comment`, opcional ou obrigatório conforme a configuração do ciclo. O tratamento de anonimato:
+O Sonar suporta comentário **por pergunta** (modelo C1 — `PRODUCT.md §3.5`), nas perguntas marcadas com `supports_comment`, e, desde a M0046 (14/12/2026), um comentário **por seção**, no fim de cada seção, sobre a seção como um todo. Cada um é opcional ou obrigatório conforme a configuração do ciclo. O comentário de seção é uma linha própria das mesmas tabelas (seção + texto, sem nota, §3.1) e passa pelo mesmo caminho: o mesmo envio atômico, o mesmo buffer, o mesmo embaralhamento e o mesmo papel pós-agrupamento das notas de quem escreveu. Quando as respostas de uma pessoa não entram no relatório (abaixo do piso), os comentários de seção dela também não entram. O tratamento de anonimato:
 
 - Armazenados em `responses.comment`, **sem vínculo com `evaluator_id`**.
 - Embaralhados pelo worker antes de gravar (junto com as notas).
@@ -694,7 +694,9 @@ Se você encontrar uma falha que vaze anonimato, abra uma issue no GitHub — ou
 
 Cada mudança neste documento é registrada em commit no repositório público. Não há versão "interna" deste documento — o que está aqui é o que está no produto.
 
-**Última atualização** (2026-12-14, terceira revisão): §3.1, §3.9 e §3.10, M0046. `pending_submissions` e `responses` passam a aceitar uma segunda forma de linha, o comentário de seção (seção + texto, sem nota), nas mesmas tabelas e sob as mesmas regras das respostas de pergunta.
+**Última atualização** (2026-12-14, quarta revisão): §3.4. A tela de resposta passa a ter um comentário no fim de cada seção, opcional ou obrigatório por ciclo, gravado e lido sob as mesmas regras dos comentários por pergunta.
+
+**2026-12-14, terceira revisão**: §3.1, §3.9 e §3.10, M0046. `pending_submissions` e `responses` passam a aceitar uma segunda forma de linha, o comentário de seção (seção + texto, sem nota), nas mesmas tabelas e sob as mesmas regras das respostas de pergunta.
 
 **2026-12-14, segunda revisão**: §3.5, §3.13 e §3.16. Todos os avaliadores passam a ser anônimos, inclusive o responsável pelo feedback, que continua lendo o relatório; os pisos do agrupamento são contados sem a resposta dele no grupo em que ela cai (relatório com 2 respondentes além dele; o grupo dele separado só com 3 além dele). Ciclos iniciados antes disso mantêm a avaliação identificada do responsável.
 

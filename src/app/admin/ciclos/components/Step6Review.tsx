@@ -264,8 +264,11 @@ export function Step6Review({
           <Item label="Autoavaliação">
             {cycle.hasSelfAssessment ? "Habilitada" : "Desabilitada"}
           </Item>
-          <Item label="Comentários obrigatórios">
+          <Item label="Comentários obrigatórios por pergunta">
             {cycle.commentsRequired ? "Sim" : "Não"}
+          </Item>
+          <Item label="Comentário por seção">
+            {cycle.sectionCommentsRequired ? "Obrigatório" : "Opcional"}
           </Item>
           <Item label="Escala de resposta">{scaleName}</Item>
         </dl>

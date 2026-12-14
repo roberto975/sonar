@@ -17,6 +17,7 @@ import { Text as SvgText } from "@react-pdf/renderer";
 
 import { type ReportBucketMeta } from "@/lib/anonymity/response-planning";
 import { formatDateBRT, formatLongDateBRT } from "@/lib/dates";
+import { SECTION_COMMENT_LABELS } from "@/lib/evaluations/section-comments";
 import {
   type QuestionReport,
   type RadarAxis,
@@ -375,9 +376,15 @@ function DetailsSection({
         }
       />
       <DetailRow
-        label="Comentários"
+        label="Comentários por pergunta"
         value={cycle.commentsRequired ? "Obrigatórios" : "Opcionais"}
       />
+      {cycle.sectionComments !== "off" ? (
+        <DetailRow
+          label="Comentário por seção"
+          value={SECTION_COMMENT_LABELS[cycle.sectionComments]}
+        />
+      ) : null}
       <DetailRow
         label="Avaliadores"
         value={`${data.raterCount} ${

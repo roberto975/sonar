@@ -15,23 +15,25 @@ import { QuestionInterpretation } from "@/components/QuestionInterpretation";
 import { Likert } from "@/components/ui/Likert";
 import { FEEDBACK_OWNER_SLUG } from "@/lib/anonymity/structural-roles";
 import { formatDateBRT } from "@/lib/dates";
-import {
-  checkComments,
-  describeCommentIssue,
-  MAX_COMMENT_LENGTH,
-} from "@/lib/evaluations/comment-quality";
+import { checkComments } from "@/lib/evaluations/comment-quality";
 import { postEvaluation } from "@/lib/evaluations/post-evaluation";
+import {
+  keyedComments,
+  sectionCommentKey,
+} from "@/lib/evaluations/section-comments";
 import type { SubmitEvaluationResult } from "@/lib/evaluations/submit-result";
 
 import type { AssignmentForResponse } from "../queries";
-import { CommentGuidance } from "./CommentGuidance";
+import { CommentField } from "./CommentField";
 import { RespondentNotice } from "./RespondentNotice";
 
 /**
  * Sonar — evaluation response form (Sprint 3 F4).
  *
  * Controlled questionnaire, one section per tab (mirrors the cycle wizard's
- * stepper). One Likert per question plus an optional/required comment. All
+ * stepper). One Likert per question plus an optional/required comment, and,
+ * when the cycle has it, a comment at the end of each section about the
+ * section as a whole (M0046; src/lib/evaluations/section-comments.ts). All
  * answers live in client state for the whole session — nothing is persisted
  * here (PRODUCT.md §3.11: no intermediate saves) until submit, which posts to
  * /api/avaliacoes — an atomic, race-safe write to pending_submissions +
@@ -108,10 +110,21 @@ export default function EvaluationForm({
     null,
   );
   const [submitted, setSubmitted] = useState(false);
+  // The comment at the end of each section (M0046), by section id. Like the
+  // answers, it lives here until the final submit.
+  const [sectionComments, setSectionComments] = useState<
+    Record<string, string>
+  >({});
 
   const { sections } = assignment;
-  // M0043: the owner's evaluation is identified, like the self-assessment.
+  const hasSectionComments = assignment.sectionComments !== "off";
+  const sectionCommentRequired = assignment.sectionComments === "required";
+  // M0043: in cycles started before 14/12/2026 the owner's evaluation is
+  // identified, like the self-assessment.
   const isFeedbackOwner = assignment.roleSlug === FEEDBACK_OWNER_SLUG;
+  // Guidance on writing without giving the author away is moot in an
+  // identified evaluation.
+  const writesAnonymously = !assignment.isSelf && !isFeedbackOwner;
   const allQuestions = useMemo(
     () => sections.flatMap((s) => s.questions),
     [sections],
@@ -125,17 +138,27 @@ export default function EvaluationForm({
     assignment.commentsRequired && supportsComment;
 
   // Comment quality (board item 5): the same check the server runs, live.
-  // A filled comment with an issue keeps its question incomplete, so the
-  // submit stays blocked until it is fixed; the answers never leave.
+  // A filled comment with an issue keeps its question (or its section)
+  // incomplete, so the submit stays blocked until it is fixed; the answers
+  // never leave. Question and section comments are checked as one list, so
+  // one repeating the other is a duplicate.
   const commentIssues = useMemo(
     () =>
       checkComments(
-        allQuestions.map((question) => ({
-          key: question.id,
-          text: answers[question.id]?.comment ?? "",
-        })),
+        keyedComments({
+          answers: allQuestions.map((question) => ({
+            questionId: question.id,
+            comment: answers[question.id]?.comment ?? "",
+          })),
+          sectionComments: hasSectionComments
+            ? sections.map((section) => ({
+                sectionId: section.id,
+                comment: sectionComments[section.id] ?? "",
+              }))
+            : [],
+        }),
       ),
-    [allQuestions, answers],
+    [allQuestions, answers, hasSectionComments, sections, sectionComments],
   );
 
   const isQuestionComplete = (question: {
@@ -153,17 +176,26 @@ export default function EvaluationForm({
     return !commentIssues.has(question.id);
   };
 
-  const sectionComplete = (section: (typeof sections)[number]) =>
-    section.questions.every(isQuestionComplete);
+  const isSectionCommentComplete = (sectionId: string) => {
+    if (!hasSectionComments) return true;
+    const text = (sectionComments[sectionId] ?? "").trim();
+    if (sectionCommentRequired && text === "") return false;
+    return !commentIssues.has(sectionCommentKey(sectionId));
+  };
 
-  const isValid = allQuestions.every(isQuestionComplete);
+  const sectionComplete = (section: (typeof sections)[number]) =>
+    section.questions.every(isQuestionComplete) &&
+    isSectionCommentComplete(section.id);
+
+  const isValid = sections.every(sectionComplete);
 
   // Single-session, no draft: warn before leaving with unsaved answers.
-  const dirty = allQuestions.some((q) => {
-    const answer = answers[q.id];
-    if (!answer) return false;
-    return answer.score !== null || answer.comment.trim() !== "";
-  });
+  const dirty =
+    allQuestions.some((q) => {
+      const answer = answers[q.id];
+      if (!answer) return false;
+      return answer.score !== null || answer.comment.trim() !== "";
+    }) || Object.values(sectionComments).some((text) => text.trim() !== "");
   useEffect(() => {
     if (!dirty || submitted) return;
     const handler = (event: BeforeUnloadEvent) => {
@@ -217,10 +249,20 @@ export default function EvaluationForm({
         (a): a is { questionId: string; score: number; comment: string | null } =>
           a.score !== null,
       );
+    // Only the section comments the person wrote are sent.
+    const sectionCommentsPayload = hasSectionComments
+      ? sections
+          .map((section) => ({
+            sectionId: section.id,
+            comment: (sectionComments[section.id] ?? "").trim(),
+          }))
+          .filter((entry) => entry.comment !== "")
+      : [];
     startTransition(async () => {
       const result = await postEvaluation({
         assignmentId: assignment.assignmentId,
         answers: answersPayload,
+        sectionComments: sectionCommentsPayload,
       });
       // Leaving the form discards the answers: only when they are recorded
       // (now, or by an earlier request in this or another tab).
@@ -320,7 +362,7 @@ export default function EvaluationForm({
         isFeedbackOwner={isFeedbackOwner}
         evaluateeName={assignment.evaluateeName}
         selfAssessmentDisclosed={assignment.selfAssessmentDisclosed}
-        commentsRequired={assignment.commentsRequired}
+        commentsRequired={assignment.commentsRequired || sectionCommentRequired}
         totalQuestions={totalQuestions}
       />
 
@@ -363,66 +405,57 @@ export default function EvaluationForm({
                 </p>
               )}
               {question.supportsComment && (
-                <div className="flex flex-col gap-1">
-                  <div className="flex items-center gap-1.5">
-                    <label className="text-sm text-text-secondary">
-                      Comentário{" "}
-                      {commentRequired(question.supportsComment) ? (
-                        <span className="text-[var(--color-danger)]">
-                          (obrigatório)
-                        </span>
-                      ) : (
-                        <span className="text-text-tertiary">(opcional)</span>
-                      )}
-                    </label>
-                    {/* Writing anonymously is moot in an identified
-                        self-assessment, so no normalization guidance. */}
-                    {!assignment.isSelf && !isFeedbackOwner && (
-                      <CommentGuidance />
-                    )}
-                  </div>
-                  <textarea
-                    value={answer?.comment ?? ""}
-                    onChange={(event) =>
-                      dispatch({
-                        type: "comment",
-                        questionId: question.id,
-                        comment: event.target.value,
-                      })
-                    }
-                    rows={3}
-                    // The field stops here, so the server never refuses a
-                    // comment for its length (it accepts up to 1000).
-                    maxLength={MAX_COMMENT_LENGTH}
-                    placeholder="O comportamento que você observou, o efeito dele e uma sugestão."
-                    aria-invalid={commentIssue ? true : undefined}
-                    className={`rounded-[var(--radius-md)] border bg-surface-card px-3 py-2 text-sm text-text-primary focus:outline-none ${
-                      commentIssue
-                        ? "border-[var(--color-danger)]"
-                        : "border-border-subtle focus:border-sonar-500"
-                    }`}
-                  />
-                  <span className="self-end text-xs text-text-tertiary">
-                    {(answer?.comment ?? "").length} / {MAX_COMMENT_LENGTH}
-                  </span>
-                  {showCommentError && (
-                    <p className="text-xs text-[var(--color-danger)]">
-                      Este comentário é obrigatório neste ciclo.
-                    </p>
-                  )}
-                  {commentIssue && (
-                    <p className="text-xs text-[var(--color-danger)]">
-                      {describeCommentIssue(
-                        commentIssue,
-                        answer?.comment ?? "",
-                      )}
-                    </p>
-                  )}
-                </div>
+                <CommentField
+                  label="Comentário"
+                  required={commentRequired(question.supportsComment)}
+                  value={answer?.comment ?? ""}
+                  onChange={(comment) =>
+                    dispatch({
+                      type: "comment",
+                      questionId: question.id,
+                      comment,
+                    })
+                  }
+                  issue={commentIssue}
+                  showRequiredError={showCommentError}
+                  showGuidance={writesAnonymously}
+                />
               )}
             </div>
           );
         })}
+
+        {/* The comment about the section as a whole (M0046), after its
+            questions. */}
+        {hasSectionComments && (
+          <div className="flex flex-col gap-2 border-t border-border-subtle pt-5">
+            <p className="text-base font-medium text-text-primary">
+              Comentário sobre a seção “{currentSection.name}”
+            </p>
+            <p className="text-sm text-text-secondary">
+              Sobre o conjunto desta seção, não sobre uma pergunta em
+              particular.
+            </p>
+            <CommentField
+              label="Comentário da seção"
+              required={sectionCommentRequired}
+              value={sectionComments[currentSection.id] ?? ""}
+              onChange={(comment) =>
+                setSectionComments((previous) => ({
+                  ...previous,
+                  [currentSection.id]: comment,
+                }))
+              }
+              issue={commentIssues.get(sectionCommentKey(currentSection.id))}
+              showRequiredError={
+                attemptedSubmit &&
+                sectionCommentRequired &&
+                (sectionComments[currentSection.id] ?? "").trim() === ""
+              }
+              showGuidance={writesAnonymously}
+            />
+          </div>
+        )}
       </section>
 
       {/* Footer: navigation + submit */}

@@ -12,6 +12,10 @@ import {
   users,
 } from "@/db/schema";
 import { type CompanyContext } from "@/lib/auth/context";
+import {
+  toSectionCommentMode,
+  type SectionCommentMode,
+} from "@/lib/evaluations/section-comments";
 
 /**
  * Sonar — evaluation response screen (/avaliar) loader.
@@ -69,6 +73,9 @@ export interface AssignmentForResponse {
    *  false only for cycles created before it. */
   selfAssessmentDisclosed: boolean;
   commentsRequired: boolean;
+  /** The comment at the end of each section (M0046): no field, optional or
+   *  required. */
+  sectionComments: SectionCommentMode;
   // Frozen Likert labels from the cycle's scale (M0026). The loader returns
   // only active cycles, whose CHECK cycles_scale_frozen_when_active guarantees
   // 5 non-null labels — the null arm is purely defensive (the Likert then
@@ -112,6 +119,7 @@ export async function loadAssignmentForResponse(
         evaluationPeriodEnd: cycles.evaluationPeriodEnd,
         cycleStatus: cycles.status,
         commentsRequired: cycles.commentsRequired,
+        sectionComments: cycles.sectionComments,
         selfAssessmentDisclosed: cycles.selfAssessmentDisclosed,
         scaleLabels: cycles.scaleLabels,
         responseWindowStart: cycles.responseWindowStart,
@@ -227,6 +235,7 @@ export async function loadAssignmentForResponse(
         isSelf: row.evaluatorId === row.evaluateeId,
         selfAssessmentDisclosed: row.selfAssessmentDisclosed,
         commentsRequired: row.commentsRequired,
+        sectionComments: toSectionCommentMode(row.sectionComments),
         scaleLabels: row.scaleLabels,
         sections,
       },

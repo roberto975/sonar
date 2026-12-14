@@ -18,6 +18,11 @@ import type { CompanyContext } from "@/lib/auth/context";
 import { audit } from "@/lib/logger";
 
 import { checkComments } from "./comment-quality";
+import {
+  keyedComments,
+  sectionCommentsProblem,
+  toSectionCommentMode,
+} from "./section-comments";
 
 import type {
   SubmitEvaluationResult,
@@ -46,6 +51,13 @@ import type {
  *     a submission that saw the cycle active is in the buffer before the
  *     shuffle reads it, never left behind for a later run.
  *
+ * Section comments (M0046): the text written at the end of each section
+ * goes into the same buffer, in the same transaction, as rows of their own
+ * (a section and a comment, no score), under the same role slug as the
+ * scores. Which sections exist and whether the comment is required come
+ * from the cycle and its snapshot, never from the client
+ * (src/lib/evaluations/section-comments.ts).
+ *
  * The closing shuffle later reads pending_submissions, groups, and writes
  * `responses`; this code never touches `responses`. The only log line is the
  * buffer_write audit event, with the cycle and a row count (CLAUDE.md §7).
@@ -64,6 +76,17 @@ const SubmitPayloadSchema = z.object({
       }),
     )
     .min(1),
+  // The comment at the end of each section (M0046). Only the ones the
+  // person wrote are sent. Absent in a form that was loaded before the
+  // field existed: no section comments.
+  sectionComments: z
+    .array(
+      z.object({
+        sectionId: z.uuid(),
+        comment: z.string().max(1000),
+      }),
+    )
+    .default([]),
 });
 
 type Answer = z.infer<typeof SubmitPayloadSchema>["answers"][number];
@@ -88,18 +111,25 @@ export async function submitEvaluation(
 
   const parsed = SubmitPayloadSchema.safeParse(payload);
   if (!parsed.success) return fail("invalid", "Respostas inválidas.");
-  const { assignmentId, answers } = parsed.data;
+  const { assignmentId, answers, sectionComments } = parsed.data;
 
   const answerByQuestion = new Map(answers.map((a) => [a.questionId, a]));
   if (answerByQuestion.size !== answers.length) {
     return fail("invalid", "Há respostas duplicadas.");
   }
+  const commentBySectionId = new Map(
+    sectionComments.map((entry) => [entry.sectionId, entry.comment.trim()]),
+  );
+  if (commentBySectionId.size !== sectionComments.length) {
+    return fail("invalid", "Há comentários de seção duplicados.");
+  }
 
   // Comment quality (board item 5): the same check the form runs live, so
-  // this only fails for a client that skipped it. Nothing about the
-  // rejected text is logged or stored.
+  // this only fails for a client that skipped it. Question and section
+  // comments go in one list, so one repeating the other is a duplicate.
+  // Nothing about the rejected text is logged or stored.
   const commentIssues = checkComments(
-    answers.map((a) => ({ key: a.questionId, text: a.comment ?? "" })),
+    keyedComments({ answers, sectionComments }),
   );
   if (commentIssues.size > 0) {
     return fail(
@@ -154,12 +184,22 @@ export async function submitEvaluation(
       );
       if (mismatch) return mismatch;
 
-      await insertPendingRows(tx, {
+      // The sections of this questionnaire and the cycle's setting decide
+      // which section comments are accepted and whether they are required.
+      const sectionProblem = sectionCommentsProblem({
+        mode: toSectionCommentMode(cycle.sectionComments),
+        sectionIds: new Set(questions.map((question) => question.sectionId)),
+        commentBySectionId,
+      });
+      if (sectionProblem) return fail("invalid", sectionProblem);
+
+      const insertedRows = await insertPendingRows(tx, {
         cycleId: assignment.cycleId,
         evaluateeId: assignment.evaluateeId,
         category,
         questions,
         answerByQuestion,
+        commentBySectionId,
       });
       // Flip is_completed LAST (the trigger sets completed_at; the flip is
       // monotonic). Requests that lost the FOR UPDATE race stopped above.
@@ -168,7 +208,7 @@ export async function submitEvaluation(
         .set({ isCompleted: true })
         .where(eq(cycleAssignments.id, assignmentId));
 
-      written = { cycleId: assignment.cycleId, rows: questions.length };
+      written = { cycleId: assignment.cycleId, rows: insertedRows };
       return { ok: true };
     },
   );
@@ -213,6 +253,7 @@ async function loadCycle(tx: Tx, cycleId: string) {
     .select({
       status: cycles.status,
       commentsRequired: cycles.commentsRequired,
+      sectionComments: cycles.sectionComments,
       windowStart: cycles.responseWindowStart,
       windowEnd: cycles.responseWindowEnd,
     })
@@ -247,7 +288,12 @@ async function loadRoleCategory(tx: Tx, categoryId: string) {
   return category;
 }
 
-type SnapshotQuestion = { id: string; supportsComment: boolean };
+type SnapshotQuestion = {
+  id: string;
+  /** The snapshot section the question belongs to. */
+  sectionId: string;
+  supportsComment: boolean;
+};
 
 async function loadSnapshotQuestions(
   tx: Tx,
@@ -256,6 +302,7 @@ async function loadSnapshotQuestions(
   return tx
     .select({
       id: cycleSnapshotQuestions.id,
+      sectionId: cycleSnapshotSections.id,
       supportsComment: cycleSnapshotQuestions.supportsComment,
     })
     .from(cycleSnapshotTemplateSections)
@@ -299,8 +346,13 @@ function checkAnswers(
   return null;
 }
 
-/** One row per answer. `is_completed` is still false here, so the
- *  member/admin INSERT policy admits these rows. */
+/**
+ * One row per answer, plus one per section comment the person wrote
+ * (M0046): the two shapes pending_submissions admits. Both carry the same
+ * role slug and nothing about who wrote them. `is_completed` is still false
+ * here, so the member/admin INSERT policy admits these rows. Returns how
+ * many rows were written (the only thing the audit trail learns).
+ */
 async function insertPendingRows(
   tx: Tx,
   input: {
@@ -309,21 +361,38 @@ async function insertPendingRows(
     category: { slug: string; hierarchyLevel: number };
     questions: SnapshotQuestion[];
     answerByQuestion: Map<string, Answer>;
+    /** Trimmed text by snapshot section id; already checked against the
+     *  questionnaire's sections. */
+    commentBySectionId: Map<string, string>;
   },
-): Promise<void> {
-  await tx.insert(pendingSubmissions).values(
-    input.questions.map((question) => {
-      const answer = input.answerByQuestion.get(question.id)!;
-      const comment = (answer.comment ?? "").trim();
-      return {
-        cycleId: input.cycleId,
-        evaluateeId: input.evaluateeId,
-        snapshotQuestionId: question.id,
-        evaluatorRoleSlug: input.category.slug,
-        hierarchyLevel: input.category.hierarchyLevel,
-        score: answer.score,
-        comment: comment === "" ? null : comment,
-      };
-    }),
-  );
+): Promise<number> {
+  const shared = {
+    cycleId: input.cycleId,
+    evaluateeId: input.evaluateeId,
+    evaluatorRoleSlug: input.category.slug,
+    hierarchyLevel: input.category.hierarchyLevel,
+  };
+  const questionRows = input.questions.map((question) => {
+    const answer = input.answerByQuestion.get(question.id)!;
+    const comment = (answer.comment ?? "").trim();
+    return {
+      ...shared,
+      snapshotQuestionId: question.id,
+      snapshotSectionId: null,
+      score: answer.score,
+      comment: comment === "" ? null : comment,
+    };
+  });
+  const sectionRows = [...input.commentBySectionId]
+    .filter(([, comment]) => comment !== "")
+    .map(([sectionId, comment]) => ({
+      ...shared,
+      snapshotQuestionId: null,
+      snapshotSectionId: sectionId,
+      score: null,
+      comment,
+    }));
+  const rows = [...questionRows, ...sectionRows];
+  await tx.insert(pendingSubmissions).values(rows);
+  return rows.length;
 }
