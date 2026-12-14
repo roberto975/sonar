@@ -142,7 +142,7 @@ A árvore acima é o desenho original; a estrutura real segue esse espírito com
 
 ---
 
-## 5. Estado atual (07/12/2026)
+## 5. Estado atual (14/12/2026)
 
 - ✅ V1 entregue e em uso pela Jobin: auth (login + onboarding + JWT Plano B), multi-tenancy (RLS forçada + `sonar_app`), CRUDs admin, wizard de ciclo (6 telas), pipeline anônimo completo (submit single-session → `pending_submissions` → shuffle de fechamento → `responses`), relatório + PDF do avaliado, exports do admin (PDF por avaliado + planilha de notas), e-mails (onboarding, convite, lembrete, resultados), headers de segurança, rate limit, `/api/audit/schema-hash`, `/configuracoes`, trilha externa (Better Stack), README + LICENSE.
 - ✅ 45 migrations (M0000–M0044); testes vitest no CI (lint/typecheck/test/build).
@@ -150,21 +150,39 @@ A árvore acima é o desenho original; a estrutura real segue esse espírito com
 - ✅ Cron diário (`/api/cron/daily`) rodando desde 08/12/2026. Até então nunca tinha rodado com sucesso: o `CRON_SECRET` estava ausente ou divergente no ambiente Production da Vercel, e a rota respondia 401 sem log. Agora toda execução deixa uma linha na trilha: `cron.daily_run` (com `cyclesClosed`), `cron.request_rejected` (motivo do 401) ou `cron.step_failed` (etapa + nome/código do erro). Se o cron falhar, o admin vê o ciclo como "Aguardando encerramento" e encerra pelo botão.
 - ✅ **Limitador de tentativas (login, reset, onboarding) deixa rastro quando falha** (09/12/2026). Ele falha aberto por decisão de projeto: se a Upstash não responde, o pedido passa. Até então isso só ia para o log da Vercel. Agora cada falha, ou um deploy de produção sem as credenciais dele, deixa `security.rate_limit_unavailable` na trilha externa. A decisão sobre falhar aberto no login está em `TODO.md`.
 - ✅ Dependências atualizadas em 08/12/2026 (Next 16.4.5, Auth.js beta.32, zod, ws e as indiretas). Os alertas restantes estão triados em `TODO.md`.
-- 🔄 **Em validação:** mudanças pedidas pela diretoria em 07/12/2026 (relatório com liberação posterior e responsável pelo feedback, interpretação das perguntas, cargo e líder direto, filtro de comentários, autoavaliação identificada, relatório orientado a desenvolvimento, reset de senha). Todos os PRs da fila foram abertos até 08/12; o roteiro do teste com a diretoria está em **`docs/PLANO-DIRETORIA.md`** §6, e o arquivo sai depois da rodada de 09/12.
+- ✅ Mudanças pedidas pela diretoria em 07/12/2026 em produção (PRs #76–#97) e apresentadas à diretoria: relatório com liberação posterior e responsável pelo feedback, interpretação das perguntas, cargo e líder direto, filtro de comentários, autoavaliação identificada, relatório orientado a desenvolvimento, reset de senha.
+- 🔄 **Em andamento: segunda rodada da diretoria (14/12/2026).** Cinco mudanças: todos os avaliadores anônimos (desfaz a avaliação identificada do responsável pelo feedback, M0043, para ciclos novos), introdução com declaração antes da avaliação, comentário por seção, cabeçalho da avaliação e prefácio no PDF. A fila de PRs está no **`TODO.md`** e as decisões na §6. Enquanto o PR 5 daquela fila não entra, o produto continua como a §2.1 descreve.
 - ⬜ Cláusula contratual com Jobin não revisada juridicamente.
 
-**Próximo marco**: ciclo de teste da Jobin com as funcionalidades novas em **09/12/2026**.
+**Próximo marco**: ciclo de teste novo com as mudanças da segunda rodada, iniciado quando a fila do `TODO.md` estiver em produção, com conferência visual do PDF.
 
 ---
 
 ## 6. Decisões pendentes
 
-Nenhuma aberta hoje. As decisões de arquitetura do pedido da diretoria (07/12/2026) estão registradas em `docs/PLANO-DIRETORIA.md` §4 e migram para esta seção, `PRODUCT.md` e `ANONYMITY.md` conforme cada PR é mergeado. As quatro originais foram decididas (registro mantido pra rastreabilidade; decisão nova que afete arquitetura entra aqui antes de virar código):
+Nenhuma aberta hoje. As quatro originais foram decididas (registro mantido pra rastreabilidade; decisão nova que afete arquitetura entra aqui antes de virar código). As da segunda rodada da diretoria vêm depois delas.
 
 1. **Serviço de logging externo** → **Better Stack** (2026-06-11). Logger central em `src/lib/logger.ts`; workspace separado; detalhes e limites em `ANONYMITY.md` §3.11.
 2. **Hash do schema em produção** → **runtime** (2026-06-10). `GET /api/audit/schema-hash` lê o catálogo na hora — hash commitado poderia envelhecer; o catálogo não.
 3. **Licença** → **AGPL-3.0** (confirmada 2026-06-11). Arquivo LICENSE + campo `license` entram no PR do README (pré-repo-público).
 4. **Onde o worker de shuffle roda** → **Vercel Cron** (1×/dia 03:00 UTC, `vercel.json`), com o encerramento manual drenando na hora. O limite de 60s não morde no volume V1; revisitar só se o shuffle crescer.
+
+### Segunda rodada da diretoria — decididas em 14/12/2026, ainda não implementadas
+
+Cada uma migra para a §2, `PRODUCT.md` e `ANONYMITY.md` no PR que a implementa (fila no `TODO.md`). Até lá, esses documentos descrevem o produto como ele está.
+
+5. **Todos os avaliadores anônimos** (PRs 3 a 5, M0045). O responsável pelo feedback deixa de ter avaliação identificada nos ciclos novos: avalia numa categoria anônima comum e continua lendo o relatório para a devolutiva. Isso bate na regra da §2.1 (quem lê um relatório que contém as próprias respostas consegue subtraí-las, `ANONYMITY.md` §3.13). Por isso **o quórum passa a ser contado sem a resposta do próprio responsável, só no grupo em que ele está**:
+   - o relatório existe com 2 respondentes anônimos além dele (3 quando ele avaliou; continua 2 quando não avaliou);
+   - o grupo em que ele está só aparece separado com 3 pessoas além dele; os outros grupos continuam separando com 3;
+   - medido em 200 composições sobre o `simulateGrouping` (0–4 liderados, 0–4 pares, 1–2 líderes com o responsável entre eles, 0–3 gestores): sem a regra, em 4 o responsável leria as respostas de exatamente uma pessoa e em 62 sobrariam só 2 pessoas no grupo dele; com a regra, 0 e 9, todas como "Geral". Custo: 4 composições perdem o relatório e 62 ficam com grupos mais largos;
+   - alternativa descartada: quem avaliou não lê o relatório. Não há subtração nenhuma, mas outra pessoa teria de conduzir a devolutiva;
+   - limite honesto, a documentar no PR 5: o responsável sempre conhece o agregado exato dos outros do grupo dele (pelo menos 2 pessoas, ou 3 quando o grupo aparece separado; quando todos deram a mesma nota, o agregado é a nota de cada um), e a visão do líder deixa de aparecer como série própria no relatório;
+   - ciclos já ativados com a avaliação identificada ficam como estão: as respostas são imutáveis e foram dadas sob aquele aviso. A autoavaliação continua identificada;
+   - o líder direto passa a vir sugerido como avaliador em "Líderes" na Tela 5, porque a ativação deixa de criar a avaliação dele sozinha;
+   - a M0045 é aditiva (afrouxa os gatilhos da M0042/M0043); o gatilho que proíbe uma avaliação identificada nova fica para a migration de travas, depois que o último ciclo do modelo antigo encerrar.
+6. **Comentário por seção** (PRs 6 a 8, M0046). Um campo no fim de cada seção e um segundo toggle na Tela 1 ("obrigatório por seção"); com o toggle desligado, o campo aparece como opcional. O comentário por pergunta e o toggle dele não mudam. As linhas vão nas **mesmas tabelas** (`pending_submissions` e `responses`), com um CHECK que garante uma das duas formas (pergunta com nota, ou seção com comentário e sem nota). Motivo: as regras de quem lê `responses` já mudaram quatro vezes (M0037, M0041, M0042, M0043), e uma segunda tabela teria de espelhá-las para sempre; uma regra aplicada numa e esquecida na outra seria vazamento. Ciclos já ativos ficam sem o campo.
+7. **Introdução com declaração e propósito obrigatório** (PR 1). Antes do formulário, a pessoa vê quem avalia, o cargo, o período avaliado e o propósito do ciclo, e marca "Declaro que li e entendi o período avaliado e o propósito desta avaliação". A declaração vive só na tela: não é gravada nem registrada em log. O propósito passa a ser obrigatório na Tela 1 para ciclos novos. No cabeçalho da avaliação, nome, cargo (o congelado no ciclo, M0040) e período ficam em evidência; isso substitui a decisão de 07/12/2026 de mostrar o período só como texto.
+8. **Prefácio no PDF** (PR 2). Depois da capa e antes de qualquer dado: período avaliado, propósito e "Como ler este relatório".
 
 ---
 

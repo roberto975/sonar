@@ -3,7 +3,65 @@
 > Itens que apareceram durante o desenvolvimento e não bloqueiam o roadmap.
 > Cada um tem contexto suficiente pra retomada futura.
 >
-> **Trabalho em andamento** (pedido da diretoria, 07/12/2026): a fila de PRs, o escopo e as decisões vivem em [`docs/PLANO-DIRETORIA.md`](docs/PLANO-DIRETORIA.md) — este arquivo continua só com as dívidas que não estão naquela fila.
+> **Trabalho em andamento** (segunda rodada da diretoria, 14/12/2026): a fila de PRs está na primeira seção abaixo. As decisões de arquitetura estão no `CLAUDE.md` §6. [`docs/PLANO-DIRETORIA.md`](docs/PLANO-DIRETORIA.md) é o registro da primeira rodada (07/12/2026) e sai no último PR desta fila.
+
+---
+
+## Segunda rodada da diretoria (14/12/2026)
+
+Depois da apresentação do sistema, a diretoria pediu cinco mudanças. Uma
+delas desfaz um pedido da primeira rodada (a avaliação identificada do
+responsável pelo feedback, M0043).
+
+1. **Todos os avaliadores anônimos.** O responsável pelo feedback passa a
+   avaliar no meio dos anônimos e continua lendo o relatório. Nada
+   identificado no relatório além da autoavaliação.
+2. **Introdução antes da avaliação**: nome, cargo, período avaliado e
+   propósito em destaque, com a caixa "Declaro que li e entendi o período
+   avaliado e o propósito desta avaliação". Só interface, nada gravado.
+3. **Comentário por seção**: um campo no fim de cada seção, com um segundo
+   "obrigatório: sim/não" na Tela 1. O comentário por pergunta continua
+   como está.
+4. **Nome, cargo e período avaliado em evidência** no cabeçalho da tela de
+   avaliação.
+5. **Prefácio no PDF** (período avaliado, propósito, como ler), depois da
+   capa e antes de qualquer dado.
+
+### Fila de PRs
+
+| PR | Conteúdo | Pedido | Migration | Estado |
+|---|---|---|---|---|
+| 0 | Este arquivo, `CLAUDE.md` §5 e §6 | — | não | aberto |
+| 1 | Introdução com declaração, cabeçalho, propósito obrigatório na Tela 1 | 2, 4 | não | a fazer |
+| 2 | Prefácio do PDF | 5 | não | a fazer |
+| 3 | Agrupamento ciente do responsável: função pura e testes, sem mudar comportamento | 1 | não | a fazer |
+| 4 | M0045, worker de fechamento e os leitores do quórum | 1 | sim | a fazer |
+| 5 | Wizard, ativação, avisos, e-mail, relatório, PDF e documentação | 1 | não | a fazer |
+| 6 | M0046 e worker: comentário de seção no pipeline | 3 | sim | a fazer |
+| 7 | Relatório e PDF leem o comentário de seção | 3 | não | a fazer |
+| 8 | Wizard, formulário e API gravam o comentário de seção; documentação | 3 | não | a fazer |
+| 9 | Roteiro de teste da rodada e remoção do `docs/PLANO-DIRETORIA.md` | — | não | a fazer |
+
+As duas migrations são aditivas: nada que o código em produção usa deixa de
+ser aceito entre a aplicação da migration e o deploy. Cada uma vai primeiro
+para o branch `dev` do Neon (`npm run db:migrate:dev` + `npm run
+db:check:dev`), depois para produção, e só então o PR é mergeado.
+
+### Pontos que o PR 4 precisa fechar
+
+- **Quem decide "tem relatório".** Hoje cinco leitores derivam isso de
+  `cycle_report_meta.non_self_respondent_count >= 2` (o relatório, o
+  dashboard, a planilha de notas, o e-mail de resultados e uma policy de
+  admin). Com o responsável entre os anônimos, a conta deixa de valer: o
+  fechamento grava a decisão numa coluna e todos leem dela.
+- **`ReportData.questions[].distribution`** (contagem de respostas por nota,
+  por pergunta) vai para o navegador dentro dos dados do relatório sem ser
+  exibida em tela nenhuma. Sai do que é enviado.
+
+### Critérios de aceite
+
+Preenchidos à medida que cada PR entra; viram o roteiro do ciclo de teste
+que fecha a rodada (PR 9).
 
 ---
 
@@ -76,12 +134,13 @@ ficar desligado sem ninguém ver.
 - **Decisão em aberto:** manter o login falhando aberto (disponibilidade)
   ou recusar o login quando o limitador cai.
 
-### Próxima migration (M0045): travas que hoje estão só na aplicação (revisão de 09/12/2026)
+### Migration de travas (M0047): o que hoje está só na aplicação (revisão de 09/12/2026)
 
 Saíram da revisão de 09/12/2026. As correções daquele dia foram feitas sem
 migration, para entrar antes do ciclo de teste; estas ficam para um PR
 próprio, com revisão do worker de fechamento e aplicação em `dev` antes de
-produção.
+produção. Era a "M0045" deste arquivo até 14/12/2026; os números 0045 e
+0046 ficaram com a segunda rodada da diretoria (acima).
 
 1. **Vínculo buffer ↔ avaliador para quem lê o banco** (`ANONYMITY.md`
    §3.11). Encurtar a janela:
@@ -101,10 +160,16 @@ produção.
 3. **`cycles.report_release_at` imutável depois da ativação.** Hoje nada
    grava a coluna fora do rascunho; falta o trigger, como o de
    `self_assessment_disclosed` (M0038).
-4. **Comentários do catálogo desatualizados pela M0043**: a coluna
-   `cycle_evaluatees.feedback_owner_id` e a policy
-   `responses_feedback_owner_select` (M0042) ainda dizem que o responsável
-   não avalia a pessoa. `COMMENT ON` novo.
+4. **Nenhuma avaliação identificada nova, também no banco** (segunda rodada
+   da diretoria, 14/12/2026). Depois do PR 5 da fila acima, a aplicação
+   deixa de criar a avaliação do responsável na categoria `feedback_owner`;
+   a M0045 só afrouxa os gatilhos, para não quebrar a ativação entre a
+   migration e o deploy. Falta o gatilho que recusa uma atribuição nova
+   nessa categoria. Entra quando o último ciclo ativado no modelo
+   identificado estiver encerrado.
+
+(O item 4 original, os comentários de catálogo desatualizados pela M0043,
+passou para a M0045, que reescreve os mesmos objetos.)
 
 ### Anotado na revisão de 09/12/2026 (sem data)
 
@@ -276,39 +341,6 @@ Levantadas no Gate 3A do Entregável 3, nenhuma bloqueia o MVP:
   simples (accent-sensitive): "joão" não casa "joao". Adicionar a
   extension `unaccent` + índice funcional quando o volume justificar.
   Comment `TODO` em `actions.ts` (`listMembers`).
-
-### Tooling: `gh` CLI ausente na máquina de dev
-
-`gh` não está instalado/autenticado localmente, então não dá pra
-confirmar status do CI (GitHub Actions) de forma programática após
-um push — o repo é privado e a API pública retorna 404 sem auth.
-Hoje a confirmação do CI é manual (Roberto olha a aba Actions).
-Resolver quando virar fricção real: `gh auth login` no terminal do
-Roberto (Claude nunca toca no token) ou um endpoint/badge de status.
-Não bloqueia roadmap.
-
-### M0013 — threading `user.name` pelo caminho de auth
-
-M0007 (`find_user_for_login`) retorna `(id, password_hash, role,
-company_id, user_is_active, company_is_active)` — **sem `name` e sem
-`email`**. `authorize`/`jwt`/`session` callbacks não threadam `name`.
-Resultado: `session.user.name === undefined`, então a top bar
-(UserMenu) exibe o e-mail.
-
-Migration própria (concern distinto da M0012):
-- `CREATE OR REPLACE find_user_for_login` incluindo `name` no
-  `RETURNS TABLE` + no `SELECT`
-- `authorize()` em `src/auth.ts` inclui `name` no return
-- Module augmentation em `context.ts` cobre `name` em `Session` e
-  `User`
-- JWT e session callbacks copiam `name`
-- `UserMenu` remove o comment `TODO(M0012)` em `Topbar.tsx`
-  (vira `TODO(M0013)` ou some) e passa `session.user.name`
-- `db:check` ganha asserção sobre `name`
-
-Os 3 testes do consume (T1-T3) NÃO estão mais aqui — entraram no
-db:check da M0012 (destravados pela própria `create_onboarding_token`
-como fixture).
 
 ### Drizzle não rastreia objetos não-tabela (functions, triggers, RLS)
 
@@ -483,21 +515,6 @@ Custo de adiar: zero hoje (V1 vai criar templates com 5-30 perguntas,
 admin reordena uma vez). Custo de adotar quando precisar: 1 migration
 ALTER COLUMN TYPE.
 
-### Login via `SECURITY DEFINER` function — implementar na Sprint 1
-
-Pré-autenticação não tem contexto pra setar `app.current_*`, então as
-policies de RLS bloqueiam tudo (fail-closed por design). Solução
-documentada em ANONYMITY.md §3.8.1: função `find_user_for_login(p_email)`
-`SECURITY DEFINER` que bypassa RLS e retorna apenas os campos
-necessários (`id`, `password_hash`, `role`, `company_id`, `is_active`,
-`company_is_active`).
-
-Implementar na Sprint 1 junto com o wiring do Auth.js credentials
-provider. Migration própria dedicada à função; código de aplicação
-importa via `dbPublic` apenas na rota `/api/auth/...` (NextAuth).
-Auditor que vir uma segunda `SECURITY DEFINER` no repo deve pedir
-justificativa explícita — essa é a única prevista.
-
 ### Refatorar `validateForActivation` (~174 linhas) — pós-smoke-E2E
 
 Apontado na auditoria de 2026-06-11: única função acima do teto de
@@ -660,58 +677,6 @@ Não é dívida prioritária — funciona como está. Anota só pra não
 esquecer que a escolha de runtime é consequência do shape do import
 chain, não preferência independente.
 
-### Sprint 1: toggle de tema persistente via cookie
-
-Login atual só detecta tema do SO via `@media (prefers-color-scheme:
-dark)` em `src/app/globals.css`. Não há toggle visual, não há
-persistência. Cliente que prefere light em SO dark (ou vice-versa)
-fica preso no que o SO diz.
-
-Quando construirmos a nav real do sistema na Sprint 1:
-
-- Adicionar toggle visual no top-right do nav. Referência:
-  `design-system/showcase.html` `.theme-toggle` (linhas 169-171),
-  com o `.pulse` em sonar-500 que dispara `tpulse` (animation 700ms,
-  `--ease-pulse`) no clique.
-- Persistir preferência via cookie `sonar-theme` (`light` / `dark`).
-  **Não usar localStorage** — gera flash de tema errado no SSR
-  porque só está disponível após hidratação. Server lê o cookie via
-  `cookies()` de `next/headers` e aplica `data-theme="light"` ou
-  `data-theme="dark"` no `<html>` antes do HTML sair, sem flash.
-- Primeira visita (sem cookie): `prefers-color-scheme` é o default.
-  Toggle escreve o cookie; visitas subsequentes usam o cookie.
-- O predicate `:root:not([data-theme="light"])` na @media existente
-  no globals.css garante que o cookie/data-theme sempre vence o
-  OS-level preference. Conferir que ainda funciona quando o cookie
-  for adicionado.
-
----
-
-## Pendências de deploy
-
-Itens que **devem** ser feitos antes do primeiro deploy produtivo
-no Vercel. Diferente das dívidas técnicas acima, estes são bloqueios
-de lançamento — não podem ser empurrados pra V1.1.
-
-### `AUTH_SECRET` no Vercel project environment variables
-
-Antes do primeiro deploy, configurar `AUTH_SECRET` nas environment
-variables do projeto `sonar` no Vercel. **Gerar fresh** com
-`openssl rand -hex 32` no console local — **nunca reutilizar** o
-valor de `.env.local` (esse vive na máquina do Roberto e tem
-audiência diferente).
-
-Razão da geração separada: o secret assina e verifica o cookie de
-sessão do Auth.js. Compartilhar entre dev e prod significa que
-sessões geradas em dev seriam válidas em prod (e vice-versa) — bom
-no laboratório, péssimo em qualquer modelo de ameaça realista.
-
-Quando rotacionar o secret em produção: invalida todas as sessões
-ativas instantaneamente — comportamento intencional pra resposta a
-incidentes (key compromise, employee offboarding em massa).
-
-Documentado também em `.env.example` (seção Auth.js v5).
-
 ---
 
 ## Como usar este arquivo
@@ -726,6 +691,23 @@ Quando um item for resolvido, remova-o ou mova-o pra uma seção
 ---
 
 ## Resolvidos
+
+### Limpeza de 14/12/2026 — entradas que já estavam feitas
+
+Estavam listadas como abertas e já tinham sido entregues:
+
+- **Threading de `user.name` pelo caminho de auth** (planejado como M0013):
+  feito na M0018. `find_user_for_login` devolve o nome, `src/auth.ts` o leva
+  ao token e à sessão, e a top bar mostra o nome.
+- **Login via função `SECURITY DEFINER`**: `find_user_for_login`, M0007.
+- **Toggle de tema persistente**: cookie `sonar_theme` (`src/lib/theme/`),
+  lido no servidor.
+- **`AUTH_SECRET` na Vercel** (era a única "pendência de deploy"): o deploy
+  de produção existe desde junho/2026. A regra de gerar um valor próprio
+  para produção, sem reutilizar o de desenvolvimento, continua no
+  `.env.example`.
+- **`gh` CLI ausente na máquina de dev**: instalado e autenticado. O
+  repositório é público desde 12/06/2026.
 
 ### Logging externo de auditoria (Bloco H) — resolvido (11/06/2026)
 
