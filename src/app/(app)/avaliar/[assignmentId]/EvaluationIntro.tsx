@@ -102,6 +102,8 @@ export function EvaluationIntro({
           {totalQuestions} {totalQuestions === 1 ? "pergunta" : "perguntas"}
         </strong>
         , para responder de uma só vez: não dá para salvar e continuar depois.
+        {assignment.sectionComments === "required" &&
+          " Cada seção termina com um comentário obrigatório sobre a seção."}{" "}
         Prazo: até{" "}
         <strong className="text-text-primary">
           {formatDateBRT(assignment.responseWindowEnd)}

@@ -16,6 +16,9 @@ import type {
 export interface EvaluationPayload {
   assignmentId: string;
   answers: { questionId: string; score: number; comment: string | null }[];
+  /** The comments written at the end of sections (M0046); empty when the
+   *  cycle has no such field or the person wrote none. */
+  sectionComments: { sectionId: string; comment: string }[];
 }
 
 const NO_READABLE_REPLY: SubmitEvaluationResult = {

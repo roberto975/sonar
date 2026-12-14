@@ -38,8 +38,8 @@ responsável pelo feedback, M0043).
 | 4 | M0045, worker de fechamento e os leitores do quórum | 1 | sim | mergeado (#102), M0045 aplicada |
 | 5 | Wizard, ativação, avisos, relatório, PDF e documentação | 1 | não | mergeado (#103) |
 | 6 | M0046 e worker: comentário de seção no pipeline | 3 | sim | aberto (#104); **M0046 a aplicar** (dev, depois produção) |
-| 7 | Relatório e PDF leem o comentário de seção | 3 | não | aberto |
-| 8 | Wizard, formulário e API gravam o comentário de seção; documentação | 3 | não | a fazer |
+| 7 | Relatório e PDF leem o comentário de seção | 3 | não | aberto (#105) |
+| 8 | Wizard, formulário e API gravam o comentário de seção; documentação | 3 | não | aberto |
 | 9 | Roteiro de teste da rodada e remoção do `docs/PLANO-DIRETORIA.md` | — | não | a fazer |
 
 As duas migrations são aditivas: nada que o código em produção usa deixa de
@@ -171,6 +171,27 @@ que fecha a rodada (PR 9).
   - a nota final e as médias são as mesmas com e sem esses comentários;
   - no PDF, o bloco vem no fim de cada seção; seção sem comentário não tem
     o bloco.
+- **Comentário por seção, escrita (PR 8):**
+  - na Tela 1 há dois controles: "Comentários obrigatórios por pergunta" e
+    "Comentário obrigatório por seção"; marcar qualquer um mostra o aviso
+    de risco de estilo de escrita; a Tela 6 e a página do ciclo mostram
+    "Comentário por seção: Obrigatório" ou "Opcional";
+  - com o controle desmarcado, cada seção da avaliação termina com
+    "Comentário sobre a seção", marcado "(opcional)", e dá para enviar sem
+    preencher;
+  - com o controle marcado, a introdução avisa "Cada seção termina com um
+    comentário obrigatório", a aba da seção só fica com ✓ depois do
+    comentário, e "Enviar avaliação" leva à primeira seção sem ele;
+  - o comentário de seção passa pelo mesmo filtro: menos de 20 caracteres,
+    "kkkkk" ou o mesmo texto de um comentário de pergunta ficam em vermelho
+    e bloqueiam o envio, sem apagar nada;
+  - na autoavaliação o campo também aparece, sem o "?" de orientação de
+    anonimato;
+  - um ciclo iniciado antes da M0046 não mostra o campo, na tela nem no
+    relatório;
+  - depois de encerrar, os comentários de seção aparecem no relatório e no
+    PDF (critérios do PR 7), e o PDF traz "Comentário por seção" nos
+    detalhes da pesquisa.
 
 ---
 

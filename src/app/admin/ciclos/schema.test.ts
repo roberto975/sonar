@@ -18,6 +18,7 @@ function baseInput(overrides: Record<string, unknown> = {}) {
     responseWindowStart: "2025-07-01",
     responseWindowEnd: "2025-07-31",
     commentsRequired: "false",
+    sectionCommentsRequired: "false",
     hasSelfAssessment: "true",
     scaleId: VALID_SCALE_ID,
     releaseGapDays: "14",
@@ -53,6 +54,24 @@ describe("Step1Schema purpose (required since 14/12/2026)", () => {
   it("accepts 500 characters and refuses 501", () => {
     expect(purposeIssue("a".repeat(500))).toBeUndefined();
     expect(purposeIssue("a".repeat(501))).toBe("Máximo 500 caracteres.");
+  });
+});
+
+describe("Step1Schema section comments (M0046)", () => {
+  function storedMode(sectionCommentsRequired: unknown): string | undefined {
+    const parsed = Step1Schema.safeParse(baseInput({ sectionCommentsRequired }));
+    return parsed.success ? parsed.data.sectionComments : undefined;
+  }
+
+  it("stores 'required' when the toggle is on", () => {
+    expect(storedMode("true")).toBe("required");
+    expect(storedMode("on")).toBe("required");
+  });
+
+  it("stores 'optional', never 'off', when the toggle is off or absent", () => {
+    expect(storedMode("false")).toBe("optional");
+    // An unchecked checkbox is simply not in the form data.
+    expect(storedMode(null)).toBe("optional");
   });
 });
 

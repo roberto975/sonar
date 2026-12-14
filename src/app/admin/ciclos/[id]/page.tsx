@@ -4,6 +4,10 @@ import { redirect } from "next/navigation";
 import { getCompanyContext } from "@/lib/auth/context";
 import { isAwaitingClose } from "@/lib/cycles/awaiting-close";
 import { formatDateBRT } from "@/lib/dates";
+import {
+  SECTION_COMMENT_LABELS,
+  toSectionCommentMode,
+} from "@/lib/evaluations/section-comments";
 import { isReportReleased } from "@/lib/reports/release";
 
 import {
@@ -121,8 +125,13 @@ export default async function CycleDetailsPage(props: {
           <Item label="Autoavaliação">
             {summary.cycle.hasSelfAssessment ? "Habilitada" : "Desabilitada"}
           </Item>
-          <Item label="Comentários obrigatórios">
+          <Item label="Comentários obrigatórios por pergunta">
             {summary.cycle.commentsRequired ? "Sim" : "Não"}
+          </Item>
+          <Item label="Comentário por seção">
+            {SECTION_COMMENT_LABELS[
+              toSectionCommentMode(summary.cycle.sectionComments)
+            ]}
           </Item>
           {summary.cycle.activatedAt && (
             <Item label="Iniciado em">

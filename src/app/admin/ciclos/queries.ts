@@ -44,6 +44,8 @@ export interface CycleRow {
   responseWindowEnd: Date;
   hasSelfAssessment: boolean;
   commentsRequired: boolean;
+  /** cycles.section_comments (M0046): 'off' | 'optional' | 'required'. */
+  sectionComments: string;
   createdAt: Date;
   activatedAt: Date | null;
   closedAt: Date | null;
@@ -98,6 +100,7 @@ export async function listCycles(
         responseWindowEnd: cycles.responseWindowEnd,
         hasSelfAssessment: cycles.hasSelfAssessment,
         commentsRequired: cycles.commentsRequired,
+        sectionComments: cycles.sectionComments,
         createdAt: cycles.createdAt,
         activatedAt: cycles.activatedAt,
         closedAt: cycles.closedAt,
@@ -256,6 +259,8 @@ export interface CycleDraftRow {
   responseWindowEnd: Date;
   hasSelfAssessment: boolean;
   commentsRequired: boolean;
+  /** cycles.section_comments (M0046): 'off' | 'optional' | 'required'. */
+  sectionComments: string;
   scaleId: string | null;
   /** Report release (M0041); null only for pre-M0041 cycles. */
   reportReleaseAt: Date | null;
@@ -287,6 +292,7 @@ export async function getCycle(
         responseWindowEnd: cycles.responseWindowEnd,
         hasSelfAssessment: cycles.hasSelfAssessment,
         commentsRequired: cycles.commentsRequired,
+        sectionComments: cycles.sectionComments,
         scaleId: cycles.scaleId,
         reportReleaseAt: cycles.reportReleaseAt,
         draftState: cycles.draftState,
@@ -329,6 +335,7 @@ export async function getCycleAnyCompany(
         responseWindowEnd: cycles.responseWindowEnd,
         hasSelfAssessment: cycles.hasSelfAssessment,
         commentsRequired: cycles.commentsRequired,
+        sectionComments: cycles.sectionComments,
         scaleId: cycles.scaleId,
         reportReleaseAt: cycles.reportReleaseAt,
         draftState: cycles.draftState,
@@ -506,6 +513,8 @@ export type CycleSummary = {
     responseWindowEnd: Date;
     hasSelfAssessment: boolean;
     commentsRequired: boolean;
+    /** cycles.section_comments (M0046). */
+    sectionComments: string;
     activatedAt: Date | null;
     closedAt: Date | null;
     /** Report release (M0041); null = released at close. */
@@ -561,6 +570,7 @@ export async function getCycleSummary(
         responseWindowEnd: cycles.responseWindowEnd,
         hasSelfAssessment: cycles.hasSelfAssessment,
         commentsRequired: cycles.commentsRequired,
+        sectionComments: cycles.sectionComments,
         activatedAt: cycles.activatedAt,
         closedAt: cycles.closedAt,
         reportReleaseAt: cycles.reportReleaseAt,

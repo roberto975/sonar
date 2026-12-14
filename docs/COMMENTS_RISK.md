@@ -57,6 +57,13 @@ Ao responder, o Sonar recusa comentários que não passam numa verificação de 
 
 ## Se você administra o ciclo
 
+O ciclo tem dois controles, independentes (Tela 1 do wizard):
+
+- **Comentários obrigatórios por pergunta**: toda pergunta com campo de comentário exige um texto.
+- **Comentário obrigatório por seção** (desde 14/12/2026): cada seção termina com um campo sobre a seção como um todo. Ele sempre existe nos ciclos novos; o controle decide se é obrigatório.
+
+Obrigar por seção pede menos texto que obrigar por pergunta (um por seção em vez de um por pergunta), então expõe menos o estilo de quem escreve; ainda assim é texto obrigatório, e o que segue vale para os dois.
+
 Tornar comentários obrigatórios é um trade-off legítimo:
 
 - **Ganho**: mais material qualitativo no relatório, sem "comentários vazios" porque era opcional.
@@ -70,6 +77,6 @@ Se ativar a obrigatoriedade, **comunique à equipe com antecedência** e **apont
 
 ## Última atualização
 
-09/12/2026: filtro de comentários afrouxado (siglas no plural, abreviações, números e links passam) e limite de 999 caracteres por comentário. 08/12/2026: guia "comportamento → impacto → sugestão", filtro de comentários e o trade-off com o estilo de escrita.
+14/12/2026: comentário no fim de cada seção, com obrigatoriedade própria. 09/12/2026: filtro de comentários afrouxado (siglas no plural, abreviações, números e links passam) e limite de 999 caracteres por comentário. 08/12/2026: guia "comportamento → impacto → sugestão", filtro de comentários e o trade-off com o estilo de escrita.
 
 02/06/2026.

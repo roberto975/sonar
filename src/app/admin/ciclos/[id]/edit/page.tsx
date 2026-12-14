@@ -86,6 +86,7 @@ export default async function CycleEditPage({
           responseWindowStart: cycle.responseWindowStart.toISOString(),
           responseWindowEnd: cycle.responseWindowEnd.toISOString(),
           commentsRequired: cycle.commentsRequired,
+          sectionCommentsRequired: cycle.sectionComments === "required",
           hasSelfAssessment: cycle.hasSelfAssessment,
           scaleId: cycle.scaleId,
           reportReleaseAt: cycle.reportReleaseAt?.toISOString() ?? null,

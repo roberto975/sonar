@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { CYCLE_PURPOSE_MAX_LENGTH } from "@/lib/cycles/purpose";
+import { sectionCommentModeFor } from "@/lib/evaluations/section-comments";
 import {
   parseEndDateBRT,
   parseStartDateBRT,
@@ -109,6 +110,9 @@ export const Step1Schema = z
     responseWindowStart: startDateField,
     responseWindowEnd: endDateField,
     commentsRequired: boolField,
+    // The comment at the end of each section (M0046): a cycle created here
+    // always has the field; this toggle makes it required.
+    sectionCommentsRequired: boolField,
     hasSelfAssessment: boolField,
     scaleId: z.uuid("Selecione uma escala válida."),
     // Report release (M0041): days after the window's last day (decision
@@ -172,6 +176,8 @@ export const Step1Schema = z
     reportReleaseAt: parseStartDateBRT(
       releaseYmd(toDateInputBRT(v.responseWindowEnd), v.releaseGapDays),
     ),
+    // What cycles.section_comments stores: 'required' or 'optional'.
+    sectionComments: sectionCommentModeFor(v.sectionCommentsRequired),
   }));
 
 /** Step 2 — quem será avaliado. */

@@ -28,6 +28,9 @@ export type WizardCycle = {
   responseWindowStart: string;
   responseWindowEnd: string;
   commentsRequired: boolean;
+  /** The comment at the end of each section is required (M0046). When
+   *  false the field is still there, optional. */
+  sectionCommentsRequired: boolean;
   hasSelfAssessment: boolean;
   scaleId: string | null;
   /** Report release (M0041); null when the draft has none yet. */
