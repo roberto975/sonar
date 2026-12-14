@@ -7,8 +7,17 @@ import { formatDateBRT, toDateInputBRT } from "@/lib/dates";
 import { releaseGapDays } from "@/lib/reports/release";
 
 import { activateCycle } from "../actions";
-import { feedbackOwnerProblem } from "../feedback-owner";
-import { missingDirectReports, SUBORDINATE_SLUG } from "../org-chart";
+import {
+  feedbackOwnerProblem,
+  ownerCategoryId,
+  understaffedEvaluatees,
+} from "../feedback-owner";
+import {
+  LEADER_SLUG,
+  missingDirectLeader,
+  missingDirectReports,
+  SUBORDINATE_SLUG,
+} from "../org-chart";
 import type {
   AvailableCategoryRow,
   AvailableScaleRow,
@@ -123,18 +132,18 @@ export function Step6Review({
     const noTemplate = evaluateeIds.filter((id) => !templatesByEvaluatee[id]);
     if (noTemplate.length > 0)
       w.push(`${noTemplate.length} avaliado(s) sem modelo.`);
-    const understaffed = evaluateeIds.filter(
-      (id) => (respondentsByEvaluatee[id] ?? []).length < 2,
-    );
-    if (understaffed.length > 0)
-      w.push(
-        `${understaffed.length} avaliado(s) com menos de dois avaliadores.`,
-      );
-    const ownerProblem = feedbackOwnerProblem(
+    // 2 evaluators, or 3 when the feedback owner is one of them: their own
+    // answer does not count toward the report's floor (feedback-owner.ts).
+    const understaffed = understaffedEvaluatees(
       evaluateeIds,
       respondentsByEvaluatee,
       feedbackOwners,
     );
+    if (understaffed.length > 0)
+      w.push(
+        `${understaffed.length} avaliado(s) com avaliadores de menos: são 2 no mínimo, ou 3 quando o responsável pelo feedback é um deles (Tela 5).`,
+      );
+    const ownerProblem = feedbackOwnerProblem(evaluateeIds, feedbackOwners);
     if (ownerProblem) w.push(`${ownerProblem} (Tela 5)`);
     return w;
   }, [
@@ -158,26 +167,40 @@ export function Step6Review({
     [evaluateeIds, userById],
   );
 
-  // Org chart (board item 7): direct reports left out of their leader's
-  // evaluation, and leaders whose reports could not be suggested because
-  // "Liderados" is not participating. Notices, never blockers.
+  // Org chart (board item 7): direct reports and the direct leader left
+  // out of an evaluation, when their category is participating (without
+  // it, Tela 5 already says nobody was suggested). Notices, never blockers.
+  // The leader matters since 14/12/2026: they evaluate only if listed.
   const orgChartGaps = useMemo(() => {
     const hasSubordinateCategory = participatingCategories.some(
       (c) => c.slug === SUBORDINATE_SLUG,
     );
+    const hasLeaderCategory = participatingCategories.some(
+      (c) => c.slug === LEADER_SLUG,
+    );
     const gaps: { evaluatee: string; missing: string[] }[] = [];
     for (const id of evaluateeIds) {
+      const evaluatorIds = (respondentsByEvaluatee[id] ?? []).map(
+        (e) => e.evaluatorId,
+      );
       const missing = missingDirectReports({
         evaluateeId: id,
         users: availableUsers,
-        evaluatorIds: (respondentsByEvaluatee[id] ?? []).map((e) => e.evaluatorId),
-        ownerId: feedbackOwners[id],
+        evaluatorIds,
       });
-      if (missing.length > 0) {
-        gaps.push({
-          evaluatee: userById.get(id)?.name ?? "—",
-          missing: missing.map((m) => userById.get(m)?.name ?? "—"),
-        });
+      const leader = hasLeaderCategory
+        ? missingDirectLeader({
+            evaluateeId: id,
+            users: availableUsers,
+            evaluatorIds,
+          })
+        : null;
+      const names = [
+        ...missing.map((m) => userById.get(m)?.name ?? "—"),
+        ...(leader ? [`${userById.get(leader)?.name ?? "—"} (líder direto)`] : []),
+      ];
+      if (names.length > 0) {
+        gaps.push({ evaluatee: userById.get(id)?.name ?? "—", missing: names });
       }
     }
     return { hasSubordinateCategory, gaps };
@@ -186,7 +209,6 @@ export function Step6Review({
     evaluateeIds,
     availableUsers,
     respondentsByEvaluatee,
-    feedbackOwners,
     userById,
   ]);
 
@@ -464,10 +486,14 @@ function EvaluateeReviewRow({
   for (const e of entries) {
     counts[e.categoryId] = (counts[e.categoryId] ?? 0) + 1;
   }
+  // Same grouping the closing worker runs: with the owner among the
+  // evaluators, their own answer does not count toward the floors.
+  const ownerCategory = ownerCategoryId(entries, owner?.id);
   const grouping = simulateGrouping({
     countsByCategoryId: counts,
     categories: participatingCategories,
     hasSelfAssessment,
+    ownerAnonymousCategoryId: ownerCategory,
   });
 
   const evaluatorsByCategory = new Map<string, AvailableUserRow[]>();
@@ -495,7 +521,7 @@ function EvaluateeReviewRow({
             </span>
             <span className="truncate text-xs text-text-secondary">
               Responsável pelo feedback: {owner?.name ?? "—"}
-              {owner && " (também avalia, identificado)"}
+              {ownerCategory !== null && " (também avalia)"}
             </span>
           </div>
           <div className="flex shrink-0 items-center gap-2">
@@ -575,8 +601,9 @@ function EvaluateeReviewRow({
                 className="mt-1 text-xs"
                 style={{ color: "var(--color-warning)" }}
               >
-                Mínimo de 2 avaliadores não atingido — relatório não será
-                gerado.
+                {ownerCategory !== null
+                  ? "Mínimo não atingido: são necessários 2 avaliadores além do responsável pelo feedback. O relatório não será gerado."
+                  : "Mínimo de 2 avaliadores não atingido — relatório não será gerado."}
               </p>
             )}
           </div>
@@ -630,8 +657,10 @@ function EvaluateeReviewRow({
   );
 }
 
-/** Direct reports left out of their leader's evaluation (board item 7).
- *  A notice, not a blocker: the admin may have reasons. */
+/** Direct reports and the direct leader left out of someone's evaluation
+ *  (board item 7; the leader since 14/12/2026, when they stopped getting
+ *  an evaluation of their own at activation). A notice, not a blocker: the
+ *  admin may have reasons. */
 function OrgChartNotice({
   gaps,
   hasSubordinateCategory,
@@ -651,7 +680,8 @@ function OrgChartNotice({
       }}
     >
       <p className="mb-1 font-medium">
-        Liderados diretos fora da avaliação do líder (não impede iniciar):
+        Liderados diretos ou líder direto fora da avaliação da pessoa (não
+        impede iniciar):
       </p>
       <ul className="list-disc pl-5 text-xs text-text-secondary">
         {gaps.map((gap) => (

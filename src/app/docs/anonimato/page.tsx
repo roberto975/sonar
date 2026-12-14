@@ -105,6 +105,19 @@ export default function AnonimatoPage() {
             respondentes são agrupadas no relatório).
           </p>
           <p>
+            <strong className="text-text-primary">Quem lê o relatório:</strong>{" "}
+            a pessoa avaliada, o responsável pelo feedback dela e a
+            administração da empresa. O responsável pelo feedback pode ser
+            também um dos avaliadores, anônimo como os demais. Como ele conhece
+            as próprias respostas, poderia descontá-las do que lê; por isso o
+            relatório só existe com pelo menos 2 respostas além da dele, e o
+            grupo em que ele está só aparece separado com 3 pessoas além dele.
+            Um administrador que avaliou alguém não lê o relatório dessa
+            pessoa. (Em ciclos iniciados antes de 14/12/2026, a avaliação do
+            responsável era identificada, e ele foi avisado disso ao
+            responder.)
+          </p>
+          <p>
             Um limite que você deve conhecer:{" "}
             <strong className="text-text-primary">
               enquanto o ciclo está aberto

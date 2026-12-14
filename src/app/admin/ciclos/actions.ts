@@ -16,10 +16,7 @@ import {
   users,
 } from "@/db/schema";
 import { runClosingShuffle } from "@/lib/anonymity/shuffle";
-import {
-  FEEDBACK_OWNER_SLUG,
-  STRUCTURAL_ROLE_SLUGS,
-} from "@/lib/anonymity/structural-roles";
+import { STRUCTURAL_ROLE_SLUGS } from "@/lib/anonymity/structural-roles";
 import {
   readAdminCompanyCookie,
   resolveAdminCompany,
@@ -49,7 +46,7 @@ import {
   listCompanies,
   type ActionResult,
 } from "./queries";
-import { feedbackOwnerProblem } from "./feedback-owner";
+import { feedbackOwnerProblem, staffingProblem } from "./feedback-owner";
 import { pruneRespondents } from "./respondents";
 import {
   DraftStateSchema,
@@ -807,22 +804,18 @@ export async function updateCycleStep5(
       }
     }
   }
-  for (const evaluateeId of evaluateeIds) {
-    const entries = parsed.data.respondentsByEvaluatee[evaluateeId];
-    if (!entries || entries.length < 2) {
-      return {
-        ok: false,
-        error: "Cada avaliado precisa de pelo menos dois avaliadores.",
-      };
-    }
+  // One owner per evaluatee, and enough evaluators for a report to be
+  // possible: 2, or 3 when the owner is one of them (feedback-owner.ts).
+  const ownerOrStaffingProblem =
+    feedbackOwnerProblem([...evaluateeIds], owners.data) ??
+    staffingProblem(
+      [...evaluateeIds],
+      parsed.data.respondentsByEvaluatee,
+      owners.data,
+    );
+  if (ownerOrStaffingProblem) {
+    return { ok: false, error: ownerOrStaffingProblem };
   }
-
-  const ownerProblem = feedbackOwnerProblem(
-    [...evaluateeIds],
-    parsed.data.respondentsByEvaluatee,
-    owners.data,
-  );
-  if (ownerProblem) return { ok: false, error: ownerProblem };
 
   // All evaluator and owner ids must be eligible users of the company.
   const evaluatorIds = new Set<string>(Object.values(owners.data));
@@ -880,11 +873,10 @@ interface ActivationPlan {
   evaluateeIds: string[];
   templatesByEvaluatee: Record<string, string>;
   respondentsByEvaluatee: Record<string, RespondentEntry[]>;
-  /** M0042: one per evaluatee; never one of their anonymous evaluators. */
+  /** M0042: one per evaluatee. May be one of their evaluators, anonymous
+   *  like the rest (14/12/2026); the activation no longer creates an
+   *  identified evaluation for the owner. */
   feedbackOwnersByEvaluatee: Record<string, string>;
-  /** The company's `feedback_owner` category (M0043): the owner's own,
-   *  identified evaluation of each person. */
-  feedbackOwnerCategoryId: string;
 }
 
 /**
@@ -991,24 +983,17 @@ async function validateForActivation(
       ok: false,
       error: "Atribua pelo menos dois avaliadores a cada avaliado (Tela 5).",
     };
-  for (const id of evaluateeIds) {
-    const entries = respondentsByEvaluatee[id];
-    if (!entries || entries.length < 2) {
-      return {
-        ok: false,
-        error:
-          "Há avaliados com menos de dois avaliadores. Volte à Tela 5.",
-      };
-    }
-  }
-
   const feedbackOwnersByEvaluatee = draft.feedbackOwnersByEvaluatee ?? {};
-  const ownerProblem = feedbackOwnerProblem(
-    evaluateeIds,
-    respondentsByEvaluatee,
-    feedbackOwnersByEvaluatee,
-  );
-  if (ownerProblem) return { ok: false, error: `${ownerProblem} (Tela 5)` };
+  const ownerOrStaffingProblem =
+    feedbackOwnerProblem(evaluateeIds, feedbackOwnersByEvaluatee) ??
+    staffingProblem(
+      evaluateeIds,
+      respondentsByEvaluatee,
+      feedbackOwnersByEvaluatee,
+    );
+  if (ownerOrStaffingProblem) {
+    return { ok: false, error: `${ownerOrStaffingProblem} (Tela 5)` };
+  }
 
   // Active-state checks against the DB. A category/template/member
   // could have been deactivated between Tela N and "Iniciar ciclo".
@@ -1063,27 +1048,6 @@ async function validateForActivation(
     };
   }
 
-  // M0043: the structural category the owner evaluates under (seeded for
-  // every company).
-  const [ownerCategory] = await withTenant(ctx, (tx) =>
-    tx
-      .select({ id: evaluatorRoleCategories.id })
-      .from(evaluatorRoleCategories)
-      .where(
-        and(
-          eq(evaluatorRoleCategories.companyId, row.companyId),
-          eq(evaluatorRoleCategories.slug, FEEDBACK_OWNER_SLUG),
-        ),
-      )
-      .limit(1),
-  );
-  if (!ownerCategory) {
-    return {
-      ok: false,
-      error: "Categoria “Responsável pelo feedback” não encontrada. Contate o suporte.",
-    };
-  }
-
   const templateIds = Array.from(new Set(Object.values(templatesByEvaluatee)));
   const okTpls = await withTenant(ctx, (tx) =>
     tx
@@ -1134,7 +1098,6 @@ async function validateForActivation(
       templatesByEvaluatee,
       respondentsByEvaluatee,
       feedbackOwnersByEvaluatee,
-      feedbackOwnerCategoryId: ownerCategory.id,
     },
   };
 }
@@ -1190,22 +1153,18 @@ export async function activateCycle(
         templateId,
       });
     }
-    // M0043: the feedback owner evaluates the person too, identified.
-    assignmentRows.push({
-      cycleId,
-      evaluatorId: plan.feedbackOwnersByEvaluatee[evaluateeId]!,
-      evaluateeId,
-      evaluatorRoleCategoryId: plan.feedbackOwnerCategoryId,
-      templateId,
-    });
+    // No assignment is created for the feedback owner here (14/12/2026):
+    // every evaluator is anonymous, so the owner evaluates only when the
+    // admin listed them among the evaluators above. Until then the
+    // activation added an identified evaluation under `feedback_owner`
+    // (M0043).
   }
 
   try {
     await withTenant(ctx, async (tx) => {
       // M0040 + M0042: one row per evaluatee with the title of today and
-      // the feedback owner. FIRST, because the assignment trigger (M0043)
-      // checks the owner's feedback_owner assignment against these rows.
-      // The freeze trigger later finds them and only fills in gaps.
+      // the feedback owner, before the assignments. The freeze trigger
+      // later finds them and only fills in gaps.
       const evaluateeTitles = await tx
         .select({ id: users.id, jobTitle: users.jobTitle })
         .from(users)
