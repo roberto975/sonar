@@ -42,6 +42,19 @@
  *     answers pool into "Geral" (renders because the absolute floor is ≥2).
  *   - The absolute floor to render ANY report is ≥2 non-self respondents
  *     total (`minimumMet`); below that nothing is emitted.
+ *   - THE READER WHO ALSO ANSWERED (decision 14/12/2026, docs/ANONYMITY.md
+ *     §3.13). The feedback owner reads the report. When they answered
+ *     among the anonymous evaluators (`ownerAnonymousCategoryId`), they
+ *     know their own answers and can subtract them from every number of
+ *     the group those answers fell in. So their answer does not count
+ *     toward the floors of THAT group, and only that one:
+ *       - the report needs ≥2 anonymous respondents besides the owner;
+ *       - the run holding the owner's category needs ≥3 respondents
+ *         besides the owner to stand as a bucket;
+ *       - every other run keeps the ≥3 above.
+ *     What the owner is left with after subtracting is then what any other
+ *     reader sees: a pair at the floor, three or more in a named group.
+ *     Buckets still show the real counts, the owner included.
  *
  * Why ≥3 (not ≥2), and why the combined label lists every pooled category:
  * see `docs/ANONYMITY.md §3.5`. The combined label ("Líderes + Gestores")
@@ -71,6 +84,16 @@ export type GroupingInput = {
   /** When true, a `self` bucket is shown regardless of grouping decisions.
    *  The bucket has count = 1 (auto-assignment). */
   hasSelfAssessment: boolean;
+  /**
+   * The ANONYMOUS category under which the evaluatee's feedback owner
+   * answered, when they did. The owner reads the report, so their own
+   * answer does not count toward the floors of the group it falls in (see
+   * the module header). Leave it out when the owner did not answer, is not
+   * one of the evaluators, or evaluates under the identified
+   * `feedback_owner` category (cycles started before the 14/12/2026
+   * decision): a structural category here is ignored.
+   */
+  ownerAnonymousCategoryId?: string | null;
 };
 
 export type GroupingBucket =
@@ -102,13 +125,21 @@ export type GroupingBucket =
 
 export type GroupingResult = {
   buckets: GroupingBucket[];
-  /** ANONYMOUS respondents: everyone but self and the feedback owner. */
+  /** ANONYMOUS respondents: everyone but self and the identified
+   *  `feedback_owner` evaluation. An owner who answered anonymously is one
+   *  of them. */
   totalNonSelf: number;
-  /** ≥2 non-self respondents total is the floor to release a report at
-   *  all (§3.5). Below that the report is suppressed regardless of how the
-   *  grouping arranges things. */
+  /** The floor to release a report at all (§3.5): ≥2 anonymous
+   *  respondents, not counting the owner's own anonymous answer. Below
+   *  that the report is suppressed regardless of how the grouping arranges
+   *  things. */
   minimumMet: boolean;
 };
+
+/** The floor to release a report at all, and the floor for a run to stand
+ *  as a bucket. Both are counted without the owner's own answer. */
+const REPORT_FLOOR = 2;
+const BUCKET_FLOOR = 3;
 
 /** A non-self category that has at least one respondent, with its ORIGINAL
  *  respondent count. The unit the partition rule works with. */
@@ -131,6 +162,15 @@ export function simulateGrouping(input: GroupingInput): GroupingResult {
 
   const totalNonSelf = active.reduce((sum, c) => sum + c.count, 0);
 
+  // The owner's own anonymous answer, when there is one: the id of the
+  // active category it sits in. Null otherwise (not passed, a structural
+  // category, or a category nobody answered in).
+  const ownerCategoryId =
+    active.find((c) => c.meta.id === input.ownerAnonymousCategoryId)?.meta
+      .id ?? null;
+  // What is left once the owner subtracts their own answer.
+  const totalBesidesOwner = totalNonSelf - (ownerCategoryId === null ? 0 : 1);
+
   const buckets: GroupingBucket[] = [];
 
   // Self is structurally separate. Count is 1 (the populate trigger emits
@@ -146,19 +186,24 @@ export function simulateGrouping(input: GroupingInput): GroupingResult {
     buckets.push({ kind: "owner", label: owner.displayName, count: 1 });
   }
 
-  if (totalNonSelf >= 3) {
-    // A ≥3-per-run partition always exists (the whole line totals ≥3), so
+  if (totalBesidesOwner >= BUCKET_FLOOR) {
+    // A valid partition always exists (the whole line clears the floor), so
     // every answer lands in a category bucket — Geral never triggers here.
-    for (const run of mostCoherentPartition(active)) {
+    for (const run of mostCoherentPartition(active, ownerCategoryId)) {
       buckets.push(categoryBucket(run));
     }
-  } else if (totalNonSelf === 2) {
-    // Two respondents clears the absolute floor but no run can reach ≥3, so
-    // the answers pool into Geral rather than name a category.
+  } else if (totalBesidesOwner === REPORT_FLOOR) {
+    // Two respondents (besides the owner) clear the absolute floor but no
+    // run can reach the bucket floor, so the answers pool into Geral rather
+    // than name a category. With the owner among them, Geral holds three.
     buckets.push(generalBucket(active));
   }
 
-  return { buckets, totalNonSelf, minimumMet: totalNonSelf >= 2 };
+  return {
+    buckets,
+    totalNonSelf,
+    minimumMet: totalBesidesOwner >= REPORT_FLOOR,
+  };
 }
 
 /**
@@ -170,17 +215,29 @@ export function simulateGrouping(input: GroupingInput): GroupingResult {
  * `active` is small — it is the distinct evaluator-role categories with ≥1
  * respondent for ONE evaluatee (a company's catalog), so brute-forcing the
  * 2^(n-1) cut positions is cheap and keeps the rule auditable by reading.
- * Caller guarantees the total is ≥3, so at least the single whole-line run
- * is feasible and `best` is always set.
+ * Caller guarantees the total (besides the owner) clears the bucket floor,
+ * so at least the single whole-line run is feasible and `best` is always
+ * set.
+ *
+ * `ownerCategoryId` is the category holding the feedback owner's own
+ * anonymous answer, or null. The run that contains it is counted without
+ * that answer (`respondentsBesidesOwner`); every other run is counted in
+ * full.
  */
-function mostCoherentPartition(active: ActiveCategory[]): ActiveCategory[][] {
+function mostCoherentPartition(
+  active: ActiveCategory[],
+  ownerCategoryId: string | null,
+): ActiveCategory[][] {
   const gaps = active.length - 1;
   let best: { runs: ActiveCategory[][]; maxSpan: number; totalSpan: number } | null =
     null;
 
   for (let cuts = 0; cuts < 1 << gaps; cuts++) {
     const runs = runsForCuts(active, cuts);
-    if (!runs.every((run) => runTotal(run) >= 3)) continue;
+    const everyRunClearsTheFloor = runs.every(
+      (run) => respondentsBesidesOwner(run, ownerCategoryId) >= BUCKET_FLOOR,
+    );
+    if (!everyRunClearsTheFloor) continue;
 
     const spans = runs.map(runSpan);
     const maxSpan = Math.max(...spans);
@@ -225,6 +282,17 @@ function runsForCuts(
 
 function runTotal(run: ActiveCategory[]): number {
   return run.reduce((sum, c) => sum + c.count, 0);
+}
+
+/** How many respondents the run holds once the feedback owner subtracts
+ *  their own answer: one fewer in the run with the owner's category, the
+ *  full total everywhere else. This is the number the floor applies to. */
+function respondentsBesidesOwner(
+  run: ActiveCategory[],
+  ownerCategoryId: string | null,
+): number {
+  const holdsOwner = run.some((c) => c.meta.id === ownerCategoryId);
+  return runTotal(run) - (holdsOwner ? 1 : 0);
 }
 
 /** Hierarchy span pooled inside a run: distance between its lowest and
