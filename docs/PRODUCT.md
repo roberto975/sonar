@@ -411,7 +411,6 @@ Estes itens foram considerados e adiados pra V1.1 ou V2:
 
 - **Rascunho de avaliação** (salvar parcial e voltar depois). V1 exige submissão única.
 - **Self-nomination** (avaliado escolhe quem o avalia). V1 atribuição é 100% admin.
-- **Recuperação de senha por e-mail**. V1 não tem — admin redefine manualmente em caso de problema.
 - **UI de super_admin pra cadastrar empresas**. V1 a Serraggio cadastra direto no banco. UI vem na V1.1.
 - **Processamento de pagamento**. V1 faturamento é externo, manual.
 - **Substituição de respondente mid-ciclo**. V1 não permite — a estrutura do ciclo (assignments + snapshot) é write-locked na ativação (INVARIANT 4, M0016).
