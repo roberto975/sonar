@@ -217,6 +217,7 @@ export async function getEvaluateeReport(
     const storedRows = await tx
       .select({
         snapshotQuestionId: responses.snapshotQuestionId,
+        snapshotSectionId: responses.snapshotSectionId,
         evaluatorRole: responses.evaluatorRole,
         score: responses.score,
         comment: responses.comment,
@@ -231,7 +232,19 @@ export async function getEvaluateeReport(
 
     // A stored row is a question answer or a section comment (M0046,
     // responses.ts). The numbers of the report come from the question
-    // answers only.
+    // answers only; the section comments are text shown at the end of
+    // their section, under the same rules as a question's comments.
+    const sectionComments = storedRows.flatMap((row) =>
+      row.snapshotSectionId !== null && row.comment !== null
+        ? [
+            {
+              snapshotSectionId: row.snapshotSectionId,
+              evaluatorRole: row.evaluatorRole,
+              comment: row.comment,
+            },
+          ]
+        : [],
+    );
     const responseRows = storedRows.flatMap((row) =>
       row.snapshotQuestionId !== null && row.score !== null
         ? [
@@ -293,6 +306,7 @@ export async function getEvaluateeReport(
         position: q.displayOrder,
       })),
       responses: responseRows,
+      sectionComments,
       // Display meta for the per-bucket series + comment labels — straight
       // from the persisted composition (array order = display order).
       buckets: buckets.map((b, index) => ({

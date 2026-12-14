@@ -23,11 +23,13 @@ function question(
   };
 }
 
+const NO_SECTION_COMMENTS = { selfComment: null, ownerComment: null, comments: [] };
+
 function report(questions: QuestionReport[]): ReportData {
   return {
     sections: [
-      { sectionId: "s1", name: "Comportamental", overall: null, self: null, buckets: [] },
-      { sectionId: "s2", name: "Técnica", overall: null, self: null, buckets: [] },
+      { sectionId: "s1", name: "Comportamental", overall: null, self: null, buckets: [], ...NO_SECTION_COMMENTS },
+      { sectionId: "s2", name: "Técnica", overall: null, self: null, buckets: [], ...NO_SECTION_COMMENTS },
     ],
     questions,
     radar: [],

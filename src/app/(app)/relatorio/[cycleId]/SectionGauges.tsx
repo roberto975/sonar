@@ -139,17 +139,24 @@ function ScoreRow({
 }
 
 /**
- * Anonymous, shuffled comments for a question. Order is already randomized at
+ * Anonymous, shuffled comments for a question, or for a section as a whole
+ * (M0046; `title` says which). Order is already randomized at
  * write time (the closing shuffle global Fisher-Yates), and NO attribution is
  * shown — only the comment text crosses to the reader (docs/ANONYMITY.md §3.4;
  * the respondent owns stylometric risk, see docs/COMMENTS_RISK.md). Per-category
  * attribution is a later slice (it needs the §3.5 label reconstruction).
  */
-function CommentList({ comments }: { comments: QuestionComment[] }) {
+function CommentList({
+  comments,
+  title = "Comentários dos avaliadores",
+}: {
+  comments: QuestionComment[];
+  title?: string;
+}) {
   return (
     <div className="flex flex-col gap-1.5">
       <span className="text-xs font-medium text-text-tertiary">
-        Comentários dos avaliadores ({comments.length})
+        {title} ({comments.length})
       </span>
       <ul className="flex flex-col gap-1.5">
         {comments.map((comment, i) => (
@@ -178,6 +185,46 @@ function IdentifiedComment({ label, text }: { label: string; text: string }) {
       <p className="border-l-2 border-text-primary pl-3 text-sm text-text-secondary">
         {text}
       </p>
+    </div>
+  );
+}
+
+/**
+ * What the respondents wrote at the end of the section, about the section
+ * as a whole (M0046). Same rules as a question's comments: the
+ * self-assessment's and an identified feedback owner's are labeled and
+ * apart, the rest are anonymous. Nothing is drawn when there are none
+ * (cycles without the field, or a filter that leaves no comment).
+ */
+function SectionComments({ section }: { section: SectionReport }) {
+  const hasAny =
+    section.selfComment !== null ||
+    section.ownerComment !== null ||
+    section.comments.length > 0;
+  if (!hasAny) return null;
+  return (
+    <div className="mt-3 flex flex-col gap-2 border-t border-border-subtle pl-5 pt-3">
+      <span className="text-sm font-medium text-text-primary">
+        Comentários sobre a seção
+      </span>
+      {section.selfComment !== null && (
+        <IdentifiedComment
+          label="Comentário da autoavaliação"
+          text={section.selfComment}
+        />
+      )}
+      {section.ownerComment && (
+        <IdentifiedComment
+          label={section.ownerComment.label}
+          text={section.ownerComment.text}
+        />
+      )}
+      {section.comments.length > 0 && (
+        <CommentList
+          comments={section.comments}
+          title="Comentários dos avaliadores sobre a seção"
+        />
+      )}
     </div>
   );
 }
@@ -254,6 +301,8 @@ export function SectionGauges({
                 ))}
               </div>
             )}
+
+            <SectionComments section={section} />
           </details>
         );
       })}

@@ -50,6 +50,7 @@ function baseInput(overrides: Partial<AggregationInput> = {}): AggregationInput 
     buckets: [PEER, LEADER],
     nonSelfRespondentCount: 3,
     includeSelfComments: true,
+    sectionComments: [],
     responses: [
       r("q1", "peer", 4, "good"),
       r("q1", "peer", 2),
@@ -252,5 +253,83 @@ describe("aggregateReport — empty / self-only inputs", () => {
     const a = result.sections.find((s) => s.sectionId === "sa")!;
     expect(a.overall).toBeNull();
     expect(a.self).toBeCloseTo(4.5);
+  });
+});
+
+describe("aggregateReport — section comments (M0046)", () => {
+  const sectionComments = [
+    { snapshotSectionId: "sa", evaluatorRole: "peer", comment: "Par sobre a seção A" },
+    { snapshotSectionId: "sa", evaluatorRole: "leader", comment: "Líder sobre a seção A" },
+    { snapshotSectionId: "sa", evaluatorRole: "self", comment: "Eu sobre a seção A" },
+    { snapshotSectionId: "sb", evaluatorRole: "peer", comment: "Par sobre a seção B" },
+  ];
+
+  it("puts each comment in its section, labeled by group, with self apart", () => {
+    const { sections } = aggregateReport(baseInput({ sectionComments }));
+    const a = sections.find((s) => s.sectionId === "sa")!;
+    const b = sections.find((s) => s.sectionId === "sb")!;
+    expect(a.comments).toEqual([
+      { bucketSlug: "peer", bucketLabel: "Pares", text: "Par sobre a seção A" },
+      { bucketSlug: "leader", bucketLabel: "Líderes", text: "Líder sobre a seção A" },
+    ]);
+    expect(a.selfComment).toBe("Eu sobre a seção A");
+    expect(b.comments.map((c) => c.text)).toEqual(["Par sobre a seção B"]);
+    expect(b.selfComment).toBeNull();
+  });
+
+  it("holds the self comment back from a reader who may not see it", () => {
+    const { sections } = aggregateReport(
+      baseInput({ sectionComments, includeSelfComments: false }),
+    );
+    const a = sections.find((s) => s.sectionId === "sa")!;
+    expect(a.selfComment).toBeNull();
+    // And it never falls into the anonymous list instead.
+    expect(a.comments.map((c) => c.text)).not.toContain("Eu sobre a seção A");
+  });
+
+  it("keeps an identified feedback owner's section comment apart, labeled", () => {
+    const { sections } = aggregateReport(
+      baseInput({
+        buckets: [
+          PEER,
+          LEADER,
+          { slug: "feedback_owner", label: "Responsável pelo feedback: Ana", position: 0 },
+        ],
+        sectionComments: [
+          { snapshotSectionId: "sa", evaluatorRole: "feedback_owner", comment: "Do responsável" },
+          { snapshotSectionId: "sa", evaluatorRole: "peer", comment: "De um par" },
+        ],
+      }),
+    );
+    const a = sections.find((s) => s.sectionId === "sa")!;
+    expect(a.ownerComment).toEqual({
+      label: "Responsável pelo feedback: Ana",
+      text: "Do responsável",
+    });
+    expect(a.comments.map((c) => c.text)).toEqual(["De um par"]);
+  });
+
+  it("changes no number of the report", () => {
+    const numbers = (input: AggregationInput) => {
+      const result = aggregateReport(input);
+      return {
+        sections: result.sections.map((s) => [s.overall, s.self, s.buckets]),
+        questions: result.questions.map((q) => [q.overall, q.self, q.buckets]),
+        radar: result.radar,
+        raterCount: result.raterCount,
+        lowReliability: result.lowReliability,
+        hasAnyNonSelf: result.hasAnyNonSelf,
+      };
+    };
+    expect(numbers(baseInput({ sectionComments }))).toEqual(numbers(baseInput()));
+  });
+
+  it("gives every section empty comment fields when there are none", () => {
+    const { sections } = aggregateReport(baseInput());
+    for (const section of sections) {
+      expect(section.comments).toEqual([]);
+      expect(section.selfComment).toBeNull();
+      expect(section.ownerComment).toBeNull();
+    }
   });
 });

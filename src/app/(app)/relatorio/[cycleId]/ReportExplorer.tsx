@@ -66,6 +66,8 @@ function deriveView(data: ReportData, selected: string | null): DerivedView {
     return {
       ...section,
       overall: bucket ? { mean: bucket.mean, count: bucket.count } : null,
+      // Section comments (M0046) follow the filter like a question's.
+      comments: section.comments.filter((c) => c.bucketSlug === selected),
     };
   });
 
