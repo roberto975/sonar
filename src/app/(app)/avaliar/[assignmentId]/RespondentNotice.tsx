@@ -5,11 +5,16 @@ import Link from "next/link";
  * the questions. PRIVACY-RELEVANT (docs/ANONYMITY.md §3.14, M0038).
  *
  * Evaluating someone else: the anonymity notice, plus the writing-style risk
- * banner when comments are required.
+ * banner when comments are required. The notice names who reads the report
+ * and says that the feedback owner may be one of the evaluators, in which
+ * case the report needs 2 answers besides theirs (decision 14/12/2026,
+ * §3.13). Since then the owner, when they evaluate, gets this same notice:
+ * they are one more anonymous evaluator.
  *
- * Feedback owner (M0043, §3.16): identified too. The owner answers under
- * their own name; the notice says who reads it and that it counts in the
- * final score, and that the other evaluators stay anonymous.
+ * Identified feedback-owner evaluation (M0043, §3.16; only in cycles
+ * started before 14/12/2026): the owner answers under their own name; the
+ * notice says who reads it and that it counts in the final score, and that
+ * the other evaluators stay anonymous.
  *
  * Self-assessment: identified by nature (only the evaluatee can have written
  * it), so it gets its own notice instead of the anonymity one, and no
@@ -151,6 +156,14 @@ function AnonymityNotice({ totalQuestions }: { totalQuestions: number }) {
           sem o seu nome e sem a sua conta
         </strong>
         ; o relatório mostra só resultados agrupados.
+      </p>
+      <p className="mt-2">
+        Quem lê o relatório: a pessoa avaliada, o responsável pelo feedback
+        dela e a administração da empresa. O responsável pode ser também um
+        dos avaliadores; como ele conhece as próprias respostas, o relatório
+        só existe com pelo menos{" "}
+        <strong className="text-text-primary">2 respostas além da dele</strong>
+        .
       </p>
       <p className="mt-2">
         É por isso que não dá para salvar e continuar depois — não associamos

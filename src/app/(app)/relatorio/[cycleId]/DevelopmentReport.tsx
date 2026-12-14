@@ -8,7 +8,11 @@ import {
   type HighlightItem,
 } from "@/lib/reports/highlights";
 import { type ReportFinalScore } from "@/lib/reports/query";
-import { READING_GUIDE, READING_GUIDE_TITLE } from "@/lib/reports/reading-guide";
+import {
+  hasIdentifiedOwner,
+  READING_GUIDE_TITLE,
+  readingGuide,
+} from "@/lib/reports/reading-guide";
 
 import { ReportExplorer } from "./ReportExplorer";
 import { HeadlineCards, Notice } from "./ReportHeadline";
@@ -42,7 +46,7 @@ export function DevelopmentReport({
 }) {
   return (
     <div className="flex flex-col gap-8">
-      <ReadingGuide />
+      <ReadingGuide identifiedOwner={hasIdentifiedOwner(buckets)} />
 
       {data.lowReliability && (
         <Notice tone="warning" title="Resultado baseado em poucos respondentes">
@@ -88,7 +92,7 @@ export function DevelopmentReport({
 
 /** Native <details open>: open on every visit (no state kept), one click on
  *  the summary closes it; works without JavaScript. */
-function ReadingGuide() {
+function ReadingGuide({ identifiedOwner }: { identifiedOwner: boolean }) {
   return (
     <details
       open
@@ -108,7 +112,7 @@ function ReadingGuide() {
         </span>
       </summary>
       <dl className="mt-3 flex flex-col gap-3 border-t border-border-subtle pt-3">
-        {READING_GUIDE.map((item) => (
+        {readingGuide({ identifiedOwner }).map((item) => (
           <div key={item.title} className="flex flex-col gap-0.5">
             <dt className="text-sm font-medium text-text-primary">{item.title}</dt>
             <dd className="text-sm text-text-secondary">{item.text}</dd>

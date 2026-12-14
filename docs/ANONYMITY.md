@@ -80,13 +80,13 @@ O Sonar suporta comentário **por pergunta** (modelo C1 — `PRODUCT.md §3.5`; 
 
 ### 3.5 Mínimo de respondentes e regra de agrupamento de classes
 
-**Mínimo absoluto pra liberar relatório**: 2 respondentes não-self totais (somando todas as categorias `subordinate`/`peer`/`leader`/`manager` + customizadas). Abaixo disso, o relatório **não é gerado** — o avaliado vê uma mensagem clara explicando que o ciclo não teve respondentes suficientes pra preservar anonimato.
+**Mínimo absoluto pra liberar relatório**: 2 respondentes não-self totais (somando todas as categorias `subordinate`/`peer`/`leader`/`manager` + customizadas), **contados sem a resposta do responsável pelo feedback quando ele é um dos avaliadores** (§3.13): com ele entre os respondentes, são necessários 3. Abaixo disso, o relatório **não é gerado** — o avaliado vê uma mensagem clara explicando que o ciclo não teve respondentes suficientes pra preservar anonimato.
 
 **Onde a decisão fica (M0045, 14/12/2026).** "Este avaliado tem relatório" é o veredito do agrupamento no fechamento, gravado pelo worker em `cycle_report_meta.quorum_met`. Todo leitor decide por essa coluna (o relatório, o dashboard, a home e a planilha do admin, o e-mail de resultados); nenhum compara uma contagem com 2 por conta própria. Até a M0045 cada um fazia essa comparação, e a home do admin a fazia sobre as avaliações concluídas, que incluem a autoavaliação.
 
-**Esse piso é de anonimato, não de confiabilidade estatística (decisão 2026-06-09).** Liberar o relatório com 2 respondentes garante *anonimato*, não que a nota seja estatisticamente confiável — confiabilidade de score individual exige bem mais avaliadores (~8 pares pra *r* ≥ 0,70; Greguras & Robie 1998), e relatar com 2-3 é o que Bracken & Rose (2011) chamam de *microsample*, "potencialmente inadequado". Por isso um relatório com **<4 respondentes não-self** carrega uma **ressalva explícita de baixa confiabilidade** (renderiza e exporta normal, só avisa o leitor a tratar os números como indicativos). O limiar vive em `src/lib/reports/status.ts` (`isLowReliability`, `RELIABILITY_THRESHOLD = 4`). Os dois pisos são ortogonais: **2** libera (gate de anonimato), **4** desliga a ressalva (gate de qualidade, não bloqueia nada). As bases também são diferentes (correção de 09/12/2026): o piso de anonimato conta só respondentes **anônimos**; a ressalva conta todo avaliador cuja nota entra nas médias, o que inclui a avaliação identificada do responsável pelo feedback (§3.16). Com 3 anônimos e o responsável são 4 avaliadores, sem ressalva. Ver `docs/LIMITS.md` §2.
+**Esse piso é de anonimato, não de confiabilidade estatística (decisão 2026-06-09).** Liberar o relatório com 2 respondentes garante *anonimato*, não que a nota seja estatisticamente confiável — confiabilidade de score individual exige bem mais avaliadores (~8 pares pra *r* ≥ 0,70; Greguras & Robie 1998), e relatar com 2-3 é o que Bracken & Rose (2011) chamam de *microsample*, "potencialmente inadequado". Por isso um relatório com **<4 respondentes não-self** carrega uma **ressalva explícita de baixa confiabilidade** (renderiza e exporta normal, só avisa o leitor a tratar os números como indicativos). O limiar vive em `src/lib/reports/status.ts` (`isLowReliability`, `RELIABILITY_THRESHOLD = 4`). Os dois pisos são ortogonais: **2** libera (gate de anonimato), **4** desliga a ressalva (gate de qualidade, não bloqueia nada). As bases também são diferentes (correção de 09/12/2026): o piso de anonimato conta só respondentes **anônimos**; a ressalva conta todo avaliador cuja nota entra nas médias, o que inclui a avaliação identificada do responsável pelo feedback (§3.16). Com 3 anônimos e o responsável são 4 avaliadores, sem ressalva. Isso vale para os ciclos iniciados antes de 14/12/2026; nos novos, o responsável é um dos anônimos e as duas contagens coincidem. Ver `docs/LIMITS.md` §2.
 
-**Pra mostrar uma categoria separada no relatório**: **≥3 respondentes nela**. Categorias com <3 são **agrupadas com vizinhas na hierarquia** de `evaluator_role_categories` (ver `PRODUCT.md` §1 "Hierarquia de papéis") até o bloco somar ≥3, preservando a resposta sem revelar a cardinalidade do outlier.
+**Pra mostrar uma categoria separada no relatório**: **≥3 respondentes nela**. Categorias com <3 são **agrupadas com vizinhas na hierarquia** de `evaluator_role_categories` (ver `PRODUCT.md` §1 "Hierarquia de papéis") até o bloco somar ≥3, preservando a resposta sem revelar a cardinalidade do outlier. O bloco em que está a resposta do responsável pelo feedback precisa de **3 respondentes além dele** (§3.13); os outros blocos não mudam.
 
 A regra é aplicada **pelo worker no fechamento do ciclo** (§3.10), uma única vez sobre o conjunto final de respondentes, gravando `evaluator_role` pós-agrupamento direto em `responses.evaluator_role`. Não há campo "effective" congelado em `cycle_assignments` — single source of truth é o conteúdo de `responses`.
 
@@ -112,11 +112,18 @@ Para cada avaliado, ao processar pending_submissions:
            ordenadas por hierarchy_level ascendente (linha de adjacência)
   total  = soma dos ativos
 
-  Se total >= 3:
+  # O responsável pelo feedback lê o relatório. Se ele respondeu numa
+  # categoria anônima, a resposta dele não conta para os pisos do trecho
+  # em que cai, e só desse trecho (§3.13).
+  resp           = categoria em que o responsável respondeu (ou nenhuma)
+  total_valido   = total - (1 se resp existe, senão 0)
+  conta(trecho)  = soma do trecho - (1 se o trecho contém resp, senão 0)
+
+  Se total_valido >= 3:
     # Buckets são trechos CONTÍGUOS da linha ordenada (só vizinhos
     # adjacentes podem se agrupar). Enumera os 2^(n-1) jeitos de cortar
     # entre categorias adjacentes; mantém as partições onde TODO trecho
-    # soma >= 3; escolhe:
+    # tem conta(trecho) >= 3; escolhe:
     #   1) menor span máximo por trecho   (coerência — bucket mais apertado)
     #   2) mais trechos                    (resolução)
     #   3) menor span total
@@ -128,10 +135,15 @@ Para cada avaliado, ao processar pending_submissions:
       receptor = membro com mais respondentes ORIGINAIS
                  (empate → menor hierarchy_level) — seu slug é gravado
                  em responses.evaluator_role pra todas as respostas do pool
-  Senão se total == 2:
-    bucket['general'] = total       # acima do piso (>=2), abaixo de >=3
-  Senão (total < 2):
+  Senão se total_valido == 2:
+    bucket['general'] = total       # acima do piso (>=2), abaixo de >=3;
+                                    # com o responsável dentro, o Geral tem 3
+  Senão (total_valido < 2):
     nada é emitido (relatório suprimido)
+
+  # As contagens exibidas são as reais (o responsável incluído). O veredito
+  # "há relatório" (total_valido >= 2) é gravado em
+  # cycle_report_meta.quorum_met.
 
   # Nome do bucket combinado: todas as categorias do trecho, unidas por
   # " + ", ordenadas por hierarchy_level ascendente.
@@ -152,17 +164,29 @@ Para cada avaliado, ao processar pending_submissions:
 | **ε** | 1 liderado + 1 par + 1 líder + 1 gestor + self | Dados ralos: nenhum trecho contíguo soma ≥3 exceto a linha inteira. → **Self / Liderados + Pares + Líderes + Gestores (4)** |
 | **ζ** | 1 par + self apenas | Total não-self = 1, abaixo do mínimo. → **Relatório não gerado**, badge "Aguardando avaliações adicionais". |
 
+**Com o responsável pelo feedback entre os avaliadores** (como líder do avaliado; espelham `src/lib/anonymity/owner-aware-grouping.test.ts`):
+
+| Cenário | Composição | Resultado no relatório |
+|---|---|---|
+| **η** | o responsável + 1 par | Sem a resposta dele sobra 1 pessoa. → **Relatório não gerado**. |
+| **θ** | o responsável + 2 pares | Sobram 2: piso do relatório, sem bucket nomeado. → **Geral (Pares + Líderes) (3)** |
+| **ι** | o responsável + 3 pares | Sobram 3 no grupo dele. → **Pares + Líderes (4)** |
+| **κ** | 3 liderados + 2 pares + o responsável | Sem ele, "Pares + Líderes" teria só os 2 pares. → **Liderados + Pares + Líderes (6)** (sem a regra seria Liderados (3) / Pares + Líderes (3)) |
+| **λ** | 3 pares + 3 líderes, um deles o responsável | "Líderes" teria 2 além dele. → **Pares + Líderes (6)** |
+| **μ** | 3 liderados + 3 pares + 4 líderes (um deles o responsável) + 3 gestores | 3 líderes além dele; os outros grupos seguem o piso de 3. → **Liderados (3) / Pares (3) / Líderes (4) / Gestores (3)** |
+
 **Edge cases adicionais:**
 
 - **Empate em `hierarchy_level`** (ex.: empresa cadastrou "Líder técnico" e "Líder de pessoas" ambos level=30): categorias de mesmo nível ficam adjacentes na linha ordenada (span 0 entre elas), então a partição contígua as trata naturalmente — juntas formam um trecho de span 0; separadas quando cada uma já tem ≥3.
 - **Nome do bucket combinado: transparência de composição.** O bucket exibido lista **todas** as categorias que compõem o pool (receptora + agrupadas), unidas por " + " e ordenadas por `hierarchy_level` ascendente. Exemplo: 5 líderes + 1 gestor → "Líderes + Gestores (6)". A composição é **persistida no fechamento** em `cycle_report_meta.buckets` (M0031), pela mesma execução de `simulateGrouping` que carimba `responses.evaluator_role` — o relatório exibe ("Você foi avaliado por: …") sem recomputar a regra em read-time. Para o bucket Geral, mesma regra: "Geral (Pares + Líderes)". Racional: o agrupamento agrega respostas em um único score que **não** pode ser desempacotado em "o que cada categoria disse" — o respondente único continua impossível de identificar nas respostas pooled. O que o rótulo combinado revela é a *composição do pool* (metadado), não as *respostas* (dado). Esconder a composição enganaria o avaliado sobre a origem do feedback ("80% por Pares" sugere que só pares avaliaram quando na verdade um líder também avaliou) — honestidade sobre a fonte do feedback > esconder cardinalidade quando a resposta individual já está protegida pela agregação. A cardinalidade do outlier pode ser inferida em alguns casos (ex.: receptor strong tinha ≥3, bucket final tem 4 → 1 absorvido), mas isso não viabiliza desanônimização. **Emenda em 2026-05-28**: a versão anterior desta regra ocultava categorias absorvidas; foi revertida porque o ganho marginal em privacidade de cardinalidade não compensava o custo em transparência semântica pro avaliado.
 - **`self` é exempt nas duas pontas.** Nunca é agrupado (1 respondente, estruturalmente único e sabido) e **nunca é destino** de agrupamento (uma categoria fraca não vira "Autoavaliação"). No algoritmo, `self` é removido dos ativos antes da partição.
-- **`feedback_owner` também (M0043, §3.16).** A avaliação do responsável pelo feedback é identificada: bucket próprio, rotulado com o nome dele, nunca agrupado, nunca destino. E **não conta para o piso de 2**: o piso conta só respondentes anônimos. Com "responsável + 1 anônimo", a resposta anônima ficaria sozinha ao lado de uma identificada, então ela é descartada e o relatório é suprimido, como sempre abaixo de 2 anônimos. As notas do responsável entram nas médias dos avaliadores e na nota final (decisão 2026-12-07); o comentário dele aparece rotulado, separado dos anônimos. As duas exceções estruturais vivem em `src/lib/anonymity/structural-roles.ts`.
+- **`feedback_owner`, só nos ciclos iniciados antes de 14/12/2026 (M0043, §3.16).** Neles a avaliação do responsável pelo feedback é identificada: bucket próprio, rotulado com o nome dele, nunca agrupado, nunca destino. E **não conta para o piso de 2**: o piso conta só respondentes anônimos. Com "responsável + 1 anônimo", a resposta anônima ficaria sozinha ao lado de uma identificada, então ela é descartada e o relatório é suprimido, como sempre abaixo de 2 anônimos. As notas do responsável entram nas médias dos avaliadores e na nota final (decisão 2026-12-07); o comentário dele aparece rotulado, separado dos anônimos. As duas exceções estruturais vivem em `src/lib/anonymity/structural-roles.ts`. Nos ciclos novos o responsável é um avaliador anônimo como os demais, e o que muda por causa dele são os pisos (acima e §3.13).
 - **"Geral" como bucket sintético.** Valor literal `'general'` em `responses.evaluator_role`, sem row correspondente em `evaluator_role_categories`. UI hardcoda o `display_name` "Geral" pra esse slug.
 
 **Histórico do modelo de agrupamento:**
 - Até 2026-06-05: **cascata gulosa** — cada categoria fraca absorvida no vizinho adjacente mais populoso.
 - Desde 2026-06-05: **partição contígua coerência-primeiro** (esta seção). Motivo da troca: a cascata gulosa dissolvia categorias fortes autossuficientes (ver "Por que partição coerente"). A troca foi validada modelo-a-modelo (0 violações de anonimato, 0 regressões de resolução/coerência, ~31% de melhora nas 512 configurações) antes de tocar `src/lib/anonymity/grouping.ts`.
+- Desde 2026-12-14: a mesma partição, com os pisos contados **sem a resposta do responsável pelo feedback** no trecho em que ela cai (§3.13). Os critérios de coerência e desempate não mudaram; sem responsável entre os avaliadores, o resultado é idêntico ao anterior.
 
 Esta regra é **codificada e fixa** — não é configurável pelo administrador.
 
@@ -522,7 +546,7 @@ Quando um ciclo vira `active`, o sistema **copia** as rows relevantes do pool pr
 
 **Decisão arquitetural: tabelas separadas vs flag.** Considerada a alternativa de manter `sections`/`questions`/`templates` com uma flag `is_snapshot` e `cycle_id` opcional, mas rejeitada: (a) torna toda query do CRUD do pool ter que filtrar `is_snapshot = false`, fácil esquecer e vazar snapshot pra UI de edição; (b) torna toda query de pesquisa filtrar por `cycle_id` e `is_snapshot = true`, idem; (c) READ ONLY via trigger fica mais complicado (precisa diferenciar UPDATE em snapshot vs pool). Tabelas separadas mantêm os dois contextos (pool/CRUD vs pesquisa/snapshot) com queries naturalmente disjuntas e schema mais legível.
 
-### 3.13 Quem avaliou não lê o relatório de quem avaliou (ataque de subtração)
+### 3.13 Quem avaliou e lê o relatório (ataque de subtração)
 
 **O problema.** O admin participa de ciclos como avaliador (M0030) e lê os relatórios da empresa (M0033). Quem avaliou uma pessoa conhece as próprias respostas, então, ao ler o relatório dela, consegue **subtraí-las** dos agregados:
 - com exatamente **2 avaliadores não-self** (bucket "Geral"), o que sobra **são** as respostas do outro avaliador, notas e comentários. O admin ainda sabe quem é essa pessoa, porque lê `cycle_assignments`;
@@ -541,6 +565,32 @@ A nota final tem a mesma propriedade, porque é linear nas notas: com 2 avaliado
 **Limites honestos.**
 - **A regra vale por pessoa.** Outro admin que não avaliou a pessoa baixa o relatório normalmente e pode repassá-lo a quem avaliou. O sistema não impede essa troca fora dele; isso fica com o contrato (§2) e com a trilha de exports (§3.11), que registra quem baixou cada PDF e planilha.
 - **Com 3 ou mais avaliadores, quem avaliou ainda deduz a média dos outros pela nota final.** É o nível de agregação que o produto já aceita para todo leitor.
+
+**O responsável pelo feedback: lê, com os pisos contados sem a resposta dele (decisão 14/12/2026, M0045).** A diretoria pediu que todos os avaliadores fossem anônimos, inclusive o responsável pelo feedback, que até então avaliava de forma identificada (§3.16). Ele continua lendo o relatório, porque conduz a devolutiva. É o mesmo ataque de subtração, agora num leitor que o processo exige. Fechar o relatório para ele, como para o admin, tiraria de quem dá a devolutiva o material da devolutiva; essa alternativa foi descartada.
+
+A saída é tornar a subtração inofensiva: **a resposta do responsável não conta para os pisos do grupo em que cai**, e só desse grupo (§3.5).
+- O relatório só existe com **2 respondentes anônimos além dele**.
+- O grupo em que ele está só aparece separado com **3 respondentes além dele**.
+- Os grupos em que ele não está continuam com o piso de 3.
+
+Depois de descontar as próprias respostas, o que sobra para ele é o que qualquer outro leitor vê: um par, no piso do relatório, ou três ou mais num grupo nomeado.
+
+*O que a regra evita, medido.* Em 200 composições (0–4 liderados, 0–4 pares, 1–2 líderes com o responsável entre eles, 0–3 gestores), sobre a função real de agrupamento:
+
+| | Só a regra do §3.5 | Com os pisos sem a resposta dele |
+|---|---|---|
+| O responsável leria as respostas de exatamente uma pessoa | 4 | 0 |
+| Sobrariam só 2 pessoas no grupo dele | 62 | 9, todas como "Geral" |
+
+O custo: 4 composições deixam de ter relatório e 62 ficam com grupos mais largos. Os números são reproduzidos por `npm test` (`src/lib/anonymity/owner-aware-grouping.test.ts`).
+
+*Onde é aplicada.* Na função única de agrupamento (`src/lib/anonymity/grouping.ts`), que o worker de fechamento e a prévia do wizard usam. O worker lê em `cycle_assignments` em qual categoria o responsável concluiu a avaliação (lado da identidade; o buffer não é tocado) e grava o veredito em `cycle_report_meta.quorum_met`. O wizard exige 3 avaliadores quando o responsável é um deles. A exceção ao bloqueio do admin acima está nas duas policies (M0045) e em `rater-access.ts`: o admin que é o responsável pelo feedback de uma pessoa lê o relatório dela mesmo tendo avaliado.
+
+*Limites honestos da regra.*
+- **O responsável sempre conhece o agregado exato dos outros do grupo dele**: a soma das notas de pelo menos 2 pessoas (3, quando o grupo aparece separado). Quando todos deram a mesma nota, o agregado é a nota de cada um. Isso vale para qualquer leitor de qualquer grupo; no grupo do responsável, ele chega lá descontando a própria resposta.
+- **A regra desconta uma pessoa só**: o responsável escolhido na ativação, que não muda depois. Qualquer outro avaliador que leia o relatório por outro caminho continua sujeito ao bloqueio acima.
+- **A visão do líder deixa de aparecer separada.** Com um único líder, a resposta dele entra num grupo com os vizinhos ("Pares + Líderes"). É o preço de torná-lo anônimo.
+- **Comentários.** Os comentários do grupo do responsável, sem os dele, são de pelo menos 2 pessoas. O estilo de escrita continua sendo o limite do §5.1.
 
 ### 3.14 A autoavaliação é identificada
 
@@ -574,18 +624,17 @@ Ciclos criados antes da M0041 têm a data `NULL` e liberam no encerramento, como
 
 ### 3.16 Responsável pelo feedback
 
-**O que é (M0042, decisão 2026-12-07).** Cada avaliado de um ciclo novo tem um responsável pelo feedback (`cycle_evaluatees.feedback_owner_id`), escolhido na Tela 5 do wizard (sugestão: o líder direto). O responsável lê o relatório do avaliado a partir do encerramento, antes da data de liberação (§3.15), na área "Devolutivas", e conduz a conversa.
+**O que é (M0042, decisão 2026-12-07).** Cada avaliado de um ciclo novo tem um responsável pelo feedback (`cycle_evaluatees.feedback_owner_id`), escolhido na Tela 5 do wizard (sugestão: o líder direto) e fixo depois da ativação. O responsável lê o relatório do avaliado a partir do encerramento, antes da data de liberação (§3.15), na área "Devolutivas", e conduz a conversa. Nunca é o próprio avaliado (CHECK `cycle_evaluatees_owner_not_evaluatee`).
 
-**O responsável avalia a pessoa, identificado (M0043, opção A).** A ativação cria para ele uma avaliação da pessoa na categoria de sistema `feedback_owner`. Na tela de resposta ele é avisado de que a avaliação é identificada. No relatório, ela aparece com o nome dele, fora dos buckets anônimos e fora do piso de 2 (§3.5), e entra na nota final.
+**O responsável é um avaliador anônimo como os demais (decisão 14/12/2026, M0045).** Ele avalia a pessoa quando o admin o coloca entre os avaliadores, numa categoria comum (em geral "Líderes"; o líder direto vem sugerido). Na tela de resposta ele vê o mesmo aviso de anonimato de todo mundo, e no relatório a resposta dele entra nos grupos, sem nome. Como ele lê o relatório, os pisos são contados sem a resposta dele (§3.5, §3.13).
+- **Aplicação:** a Tela 5 deixa o responsável entre os avaliadores, exige 3 avaliadores quando ele é um deles e mostra a prévia do agrupamento já com a regra (`src/app/admin/ciclos/feedback-owner.ts`). A ativação não cria mais nenhuma avaliação para ele.
+- **Banco:** nada impede o responsável entre os avaliadores (M0045). A categoria `feedback_owner` continua reservada ao responsável da pessoa, e uma pessoa tem uma única atribuição por avaliado no ciclo, então ninguém responde das duas formas. Limite honesto: o banco ainda aceitaria uma atribuição nova em `feedback_owner`; a aplicação não cria mais nenhuma, e o gatilho que a recusa está na migration de travas (`TODO.md`).
 
-**O responsável nunca é um avaliador anônimo da pessoa.** Quem lê um relatório que contém as próprias respostas anônimas consegue subtraí-las e expor as dos outros (§3.13). As respostas identificadas do responsável aparecem separadas e com o nome, então não há o que subtrair delas. Por isso a regra é: o responsável avalia a pessoa **só** na categoria `feedback_owner`, e só o responsável dela usa essa categoria; ele também nunca é o próprio avaliado.
-- **Banco:** CHECK `cycle_evaluatees_owner_not_evaluatee` (o responsável nunca é o avaliado) e uma trigger em `cycle_assignments` que reserva a categoria `feedback_owner` ao responsável da pessoa. **Desde a M0045 (14/12/2026) o banco não recusa mais o responsável entre os avaliadores anônimos**: as duas triggers da M0042/M0043 foram afrouxadas para a mudança decidida pela diretoria (todos os avaliadores anônimos, com o quórum contado sem a resposta do próprio responsável). Enquanto o wizard não muda, quem mantém o responsável fora dos anônimos é só a aplicação. Testes no `db:check` (M0042, M0043, M0045).
-- **Aplicação:** a Tela 5 não oferece o responsável entre os avaliadores anônimos nem um avaliador anônimo como responsável, e a Tela 5 e a ativação recusam a combinação (`src/app/admin/ciclos/feedback-owner.ts`).
-- **§3.13 não se aplica a essa avaliação:** um admin responsável que respondeu continua lendo o relatório da pessoa (policies M0043 e `src/lib/reports/rater-access.ts`).
+**Ciclos iniciados antes de 14/12/2026: a avaliação identificada (M0043).** Neles a ativação criou para o responsável uma avaliação na categoria de sistema `feedback_owner`, respondida sob o aviso de que era identificada. Ela aparece no relatório com o nome dele, fora dos buckets anônimos e fora do piso de 2 (§3.5), e entra na nota final. Esses relatórios continuam assim: `responses` é imutável e as respostas foram dadas sob aquele aviso. Nesses ciclos o responsável nunca esteve entre os anônimos (as triggers da época recusavam), então não há o que subtrair.
 
-**Quem lê o quê.** Policies novas em `responses` e `cycle_report_meta` deixam o member responsável ler as linhas dos avaliados pelos quais responde, e só essas; o admin responsável já lia a empresa (M0033). As páginas `/devolutivas/...` conferem que quem lê é o responsável daquele avaliado (`src/lib/reports/feedback-duty.ts`) e cada PDF baixado gera uma linha na trilha (§3.11) com o papel `feedback_owner`. É o mesmo relatório pós-agrupamento que o avaliado lê: nada por respondente.
+**Quem lê o quê.** Policies em `responses` e `cycle_report_meta` deixam o member responsável ler as linhas dos avaliados pelos quais responde, e só essas; o admin responsável lê a empresa (M0033), inclusive o relatório de quem ele avaliou como responsável (M0045, §3.13). As páginas `/devolutivas/...` conferem que quem lê é o responsável daquele avaliado (`src/lib/reports/feedback-duty.ts`) e cada PDF baixado gera uma linha na trilha (§3.11) com o papel `feedback_owner`. É o mesmo relatório pós-agrupamento que o avaliado lê: nada por respondente.
 
-**Limite honesto.** O responsável é mais um leitor do relatório, escolhido pela empresa. O sistema garante que ele não está entre os avaliadores anônimos da pessoa; o uso que ele faz do relatório fica com o contrato (§2) e com a trilha de exports. Com exatamente 2 avaliadores anônimos, quem conhece as notas do responsável (todo leitor) deduz da nota final a média dos 2 anônimos — o mesmo nível de agregação que o bucket "Geral" já mostra.
+**Limite honesto.** O responsável é mais um leitor do relatório, escolhido pela empresa. O sistema garante que a resposta dele não conta para os pisos do grupo em que cai; o uso que ele faz do relatório fica com o contrato (§2) e com a trilha de exports. Os limites da regra estão no §3.13.
 
 ---
 
@@ -645,7 +694,9 @@ Se você encontrar uma falha que vaze anonimato, abra uma issue no GitHub — ou
 
 Cada mudança neste documento é registrada em commit no repositório público. Não há versão "interna" deste documento — o que está aqui é o que está no produto.
 
-**Última atualização** (2026-12-14): §3.5 e §3.16, M0045. O veredito "há relatório" passa a ser gravado no fechamento (`cycle_report_meta.quorum_met`) e lido por todos; a contagem de notas por pergunta, que ia ao navegador sem ser exibida, saiu dos dados do relatório; as triggers que mantinham o responsável pelo feedback fora dos avaliadores anônimos foram afrouxadas no banco, e a aplicação continua recusando até o wizard mudar.
+**Última atualização** (2026-12-14, segunda revisão): §3.5, §3.13 e §3.16. Todos os avaliadores passam a ser anônimos, inclusive o responsável pelo feedback, que continua lendo o relatório; os pisos do agrupamento são contados sem a resposta dele no grupo em que ela cai (relatório com 2 respondentes além dele; o grupo dele separado só com 3 além dele). Ciclos iniciados antes disso mantêm a avaliação identificada do responsável.
+
+**2026-12-14**: §3.5 e §3.16, M0045. O veredito "há relatório" passa a ser gravado no fechamento (`cycle_report_meta.quorum_met`) e lido por todos; a contagem de notas por pergunta, que ia ao navegador sem ser exibida, saiu dos dados do relatório; as triggers que mantinham o responsável pelo feedback fora dos avaliadores anônimos foram afrouxadas no banco, e a aplicação continua recusando até o wizard mudar.
 
 **2026-12-08, sétima revisão**: §3.5 e §3.16 — o responsável pelo feedback avalia a pessoa de forma identificada (categoria `feedback_owner`, M0043): bucket próprio com o nome, fora do piso de 2 anônimos, dentro da nota final; nunca entre os avaliadores anônimos da mesma pessoa.
 

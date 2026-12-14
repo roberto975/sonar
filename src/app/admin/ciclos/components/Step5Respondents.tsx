@@ -5,11 +5,20 @@ import { useMemo, useState, useTransition } from "react";
 import { simulateGrouping } from "@/lib/anonymity/grouping";
 
 import { updateCycleStep5 } from "../actions";
-import { defaultFeedbackOwner, feedbackOwnerProblem } from "../feedback-owner";
 import {
+  defaultFeedbackOwner,
+  feedbackOwnerProblem,
+  ownerCategoryId,
+  staffingProblem,
+} from "../feedback-owner";
+import {
+  directLeader,
   directReports,
+  LEADER_SLUG,
+  missingDirectLeader,
   missingDirectReports,
   SUBORDINATE_SLUG,
+  suggestedLeaderEntries,
   suggestedSubordinateEntries,
 } from "../org-chart";
 import type {
@@ -40,18 +49,19 @@ import type { RespondentEntry } from "../schema";
  *
  * Each card also takes the evaluatee's FEEDBACK OWNER (M0042): who reads
  * the report from the close on and gives the feedback conversation.
- * Suggested: the direct leader (M0040), when they are not already an
- * evaluator. The owner evaluates the person only in their own, identified
- * evaluation, which activation creates (M0043); they are never one of the
- * ANONYMOUS evaluators listed here (the evaluator picker leaves them out,
- * the owner picker leaves the evaluators out, and the database enforces
- * it — docs/ANONYMITY.md §3.16).
+ * Suggested: the direct leader (M0040). Since 14/12/2026 the owner may be
+ * one of the evaluators listed here, anonymous like the rest (until then
+ * they had an identified evaluation of their own, M0043). Because the owner
+ * reads the report and can subtract their own answer, that answer does not
+ * count toward the floors: the card asks for 3 evaluators instead of 2, and
+ * the grouping preview is computed with the owner's category
+ * (docs/ANONYMITY.md §3.13, §3.16).
  *
  * Org chart (board item 7, M0040): the first time an evaluatee shows up
  * here (nothing saved for them yet), their direct reports come pre-filled
- * as "Liderados". Leaving a direct report out, or not having "Liderados"
- * among the participating categories, shows a warning that does not block
- * (org-chart.ts).
+ * as "Liderados" and their direct leader as "Líderes". Leaving one of them
+ * out, or not having those categories among the participating ones, shows
+ * a warning that does not block (org-chart.ts).
  *
  * Why the preview is critical: a category with 1–2 avaliadores
  * cascades into a neighbor (or "Geral"), and the admin should see
@@ -108,20 +118,26 @@ export function Step5Respondents({
 
   const subordinateCategoryId =
     participatingCategories.find((c) => c.slug === SUBORDINATE_SLUG)?.id ?? null;
+  const leaderCategoryId =
+    participatingCategories.find((c) => c.slug === LEADER_SLUG)?.id ?? null;
 
-  // Saved evaluators, else the direct reports as "Liderados" (never the
-  // saved owner nor the leader, who is the suggested owner).
+  // Saved evaluators, else the org chart's suggestion: the direct reports
+  // as "Liderados" and the direct leader as "Líderes".
   const [byEvaluatee, setByEvaluatee] = useState<RespondentsMap>(() => {
     const m: RespondentsMap = {};
     for (const id of evaluateeIds) {
-      m[id] =
-        initial[id] ??
-        suggestedSubordinateEntries({
+      m[id] = initial[id] ?? [
+        ...suggestedSubordinateEntries({
           evaluateeId: id,
           users: availableUsers,
           subordinateCategoryId,
-          excludedIds: [initialOwners[id], userById.get(id)?.directLeaderId],
-        });
+        }),
+        ...suggestedLeaderEntries({
+          evaluateeId: id,
+          users: availableUsers,
+          leaderCategoryId,
+        }),
+      ];
     }
     return m;
   });
@@ -138,6 +154,16 @@ export function Step5Respondents({
     [subordinateCategoryId, evaluateeIds, availableUsers],
   );
 
+  // Evaluatees with a direct leader while "Líderes" is not participating:
+  // the leader was not pre-filled as an evaluator.
+  const unsuggestedLeaderEvaluators = useMemo(
+    () =>
+      leaderCategoryId
+        ? []
+        : evaluateeIds.filter((id) => directLeader(id, availableUsers) !== null),
+    [leaderCategoryId, evaluateeIds, availableUsers],
+  );
+
   // Saved owner, else the direct leader when they can be one.
   const [owners, setOwners] = useState<Record<string, string>>(() => {
     const eligibleUserIds = new Set(availableUsers.map((u) => u.id));
@@ -147,7 +173,6 @@ export function Step5Respondents({
         evaluateeId: id,
         directLeaderId: userById.get(id)?.directLeaderId ?? null,
         eligibleUserIds,
-        evaluatorIds: new Set((byEvaluatee[id] ?? []).map((e) => e.evaluatorId)),
       });
       const owner = initialOwners[id] ?? suggested;
       if (owner) m[id] = owner;
@@ -188,16 +213,11 @@ export function Step5Respondents({
   }
 
   function onSave() {
-    const understaffed = evaluateeIds.filter(
-      (id) => (byEvaluatee[id] ?? []).length < 2,
-    );
-    if (understaffed.length > 0) {
-      setError("Cada avaliado precisa de pelo menos dois avaliadores.");
-      return;
-    }
-    const ownerProblem = feedbackOwnerProblem(evaluateeIds, byEvaluatee, owners);
-    if (ownerProblem) {
-      setError(ownerProblem);
+    const problem =
+      feedbackOwnerProblem(evaluateeIds, owners) ??
+      staffingProblem(evaluateeIds, byEvaluatee, owners);
+    if (problem) {
+      setError(problem);
       return;
     }
     setError(null);
@@ -245,6 +265,23 @@ export function Step5Respondents({
         </p>
       )}
 
+      {unsuggestedLeaderEvaluators.length > 0 && (
+        <p
+          role="status"
+          className="rounded-[var(--radius-md)] border px-4 py-3 text-xs text-text-secondary"
+          style={{
+            background: "color-mix(in oklab, var(--color-warning) 8%, transparent)",
+            borderColor:
+              "color-mix(in oklab, var(--color-warning) 30%, transparent)",
+          }}
+        >
+          A categoria “Líderes” não está marcada na Tela 3, então o líder
+          direto de {unsuggestedLeaderEvaluators.length} avaliado(s) não foi
+          sugerido como avaliador. O líder só avalia se estiver entre os
+          avaliadores. Para incluí-lo, volte à Tela 3. Não impede seguir.
+        </p>
+      )}
+
       {participatingCategories.length === 0 ? (
         <p className="rounded-[var(--radius-md)] border border-border-subtle px-4 py-3 text-sm text-text-secondary">
           Nenhuma categoria participante. Volte à Tela 3.
@@ -275,9 +312,19 @@ export function Step5Respondents({
                         evaluateeId: eid,
                         users: availableUsers,
                         evaluatorIds: entries.map((e) => e.evaluatorId),
-                        ownerId: owners[eid],
                       }).map((id) => userById.get(id)?.name ?? "—")
                     : []
+                }
+                missingLeader={
+                  leaderCategoryId
+                    ? (userById.get(
+                        missingDirectLeader({
+                          evaluateeId: eid,
+                          users: availableUsers,
+                          evaluatorIds: entries.map((e) => e.evaluatorId),
+                        }) ?? "",
+                      )?.name ?? null)
+                    : null
                 }
                 onAdd={(entry) => addEntry(eid, entry)}
                 onRemove={(idx) => removeEntry(eid, idx)}
@@ -329,6 +376,7 @@ function EvaluateeCard({
   ownerId,
   onOwnerChange,
   missingReports,
+  missingLeader,
   onAdd,
   onRemove,
 }: {
@@ -343,6 +391,8 @@ function EvaluateeCard({
   onOwnerChange: (ownerId: string) => void;
   /** Names of direct reports left out of this evaluation (org chart). */
   missingReports: string[];
+  /** Name of the direct leader, when left out of this evaluation. */
+  missingLeader: string | null;
   onAdd: (entry: RespondentEntry) => void;
   onRemove: (index: number) => void;
 }) {
@@ -355,14 +405,18 @@ function EvaluateeCard({
     return m;
   }, [entries]);
 
+  // The owner's own answer does not count toward the floors of the group
+  // it falls in: the preview is the grouping the closing worker will run.
+  const ownerCategory = ownerCategoryId(entries, ownerId);
   const grouping = useMemo(
     () =>
       simulateGrouping({
         countsByCategoryId,
         categories: participatingCategories,
         hasSelfAssessment,
+        ownerAnonymousCategoryId: ownerCategory,
       }),
-    [countsByCategoryId, participatingCategories, hasSelfAssessment],
+    [countsByCategoryId, participatingCategories, hasSelfAssessment, ownerCategory],
   );
 
   const entriesByCategory = useMemo(() => {
@@ -381,22 +435,19 @@ function EvaluateeCard({
   const availableEvaluators = useMemo(() => {
     // Each evaluator can act under a single category per evaluatee
     // (DB enforces via cycle_assignments_cycle_evaluator_evaluatee_unique).
-    // Once added in any category, exclude from the pool.
-    // The feedback owner never evaluates the person (M0042).
+    // Once added in any category, exclude from the pool. The feedback
+    // owner may be one of the evaluators (14/12/2026).
     const used = new Set(entries.map((e) => e.evaluatorId));
-    return availableUsers.filter((u) => {
-      if (u.id === evaluatee?.id || u.id === ownerId) return false;
-      return !used.has(u.id);
-    });
-  }, [availableUsers, entries, evaluatee, ownerId]);
-
-  // Owner choices: anyone active except the person and their evaluators.
-  const ownerCandidates = useMemo(() => {
-    const evaluatorIds = new Set(entries.map((e) => e.evaluatorId));
     return availableUsers.filter(
-      (u) => u.id !== evaluatee?.id && !evaluatorIds.has(u.id),
+      (u) => u.id !== evaluatee?.id && !used.has(u.id),
     );
   }, [availableUsers, entries, evaluatee]);
+
+  // Owner choices: anyone active except the person themself.
+  const ownerCandidates = useMemo(
+    () => availableUsers.filter((u) => u.id !== evaluatee?.id),
+    [availableUsers, evaluatee],
+  );
 
   function tryAdd() {
     if (!pickEvaluator || !pickCategory) return;
@@ -457,9 +508,11 @@ function EvaluateeCard({
         </select>
         <span>
           Lê o relatório no encerramento, antes do avaliado, e conduz a
-          devolutiva. Também avalia a pessoa, de forma identificada: com o
-          nome no relatório e fora do mínimo de 2 avaliadores anônimos. Por
-          isso não pode estar entre os avaliadores anônimos abaixo.
+          devolutiva. Pode ser um dos avaliadores abaixo, anônimo como os
+          demais. Como ele lê o relatório e conhece as próprias respostas, a
+          resposta dele não conta para os mínimos: se ele avalia, o avaliado
+          precisa de 3 avaliadores, e o grupo em que ele está só aparece
+          separado com 3 pessoas além dele.
         </span>
       </label>
 
@@ -467,6 +520,13 @@ function EvaluateeCard({
         <p className="text-xs" style={{ color: "var(--color-warning)" }}>
           Liderados diretos fora desta avaliação: {missingReports.join(", ")}.
           Não impede seguir.
+        </p>
+      )}
+
+      {missingLeader && (
+        <p className="text-xs" style={{ color: "var(--color-warning)" }}>
+          Líder direto fora desta avaliação: {missingLeader}. Ele só avalia se
+          estiver entre os avaliadores. Não impede seguir.
         </p>
       )}
 
@@ -562,6 +622,12 @@ function EvaluateeCard({
                                 (pendente)
                               </span>
                             )}
+                            {entry.evaluatorId === ownerId && (
+                              <span className="text-text-secondary">
+                                {" "}
+                                (responsável pelo feedback)
+                              </span>
+                            )}
                           </span>
                           <button
                             type="button"
@@ -594,6 +660,7 @@ function EvaluateeCard({
         buckets={grouping.buckets}
         totalNonSelf={grouping.totalNonSelf}
         minimumMet={grouping.minimumMet}
+        ownerEvaluates={ownerCategory !== null}
       />
     </li>
   );
@@ -605,13 +672,26 @@ function GroupingPreview({
   buckets,
   totalNonSelf,
   minimumMet,
+  ownerEvaluates,
 }: {
   countsByCategoryId: Record<string, number>;
   participatingCategories: AvailableCategoryRow[];
   buckets: ReturnType<typeof simulateGrouping>["buckets"];
   totalNonSelf: number;
   minimumMet: boolean;
+  /** The feedback owner is one of the evaluators: their own answer does
+   *  not count toward the floors (grouping.ts). */
+  ownerEvaluates: boolean;
 }) {
+  // A category stands alone when the grouping gave it a bucket of its own.
+  // Read from the result, so the dots never restate the floors.
+  const standsAlone = new Set(
+    buckets.flatMap((bucket) =>
+      bucket.kind === "category" && bucket.absorbedCategoryIds.length === 0
+        ? [bucket.receivingCategoryId]
+        : [],
+    ),
+  );
   return (
     <div className="rounded-[var(--radius-md)] border border-border-subtle bg-surface-card px-3 py-2 text-xs">
       <p className="mb-1 font-medium text-text-secondary">
@@ -623,8 +703,9 @@ function GroupingPreview({
           className="mb-1"
           style={{ color: "var(--color-warning)" }}
         >
-          Mínimo de 2 avaliadores não-self ainda não atingido — relatório não
-          será liberado.
+          {ownerEvaluates
+            ? "Mínimo ainda não atingido: são necessários 2 avaliadores além do responsável pelo feedback. Sem isso, o relatório não será liberado."
+            : "Mínimo de 2 avaliadores não-self ainda não atingido — relatório não será liberado."}
         </p>
       )}
 
@@ -632,7 +713,7 @@ function GroupingPreview({
         {participatingCategories.map((c) => {
           const count = countsByCategoryId[c.id] ?? 0;
           const status =
-            count >= 3 ? "ok" : count >= 1 ? "cascade" : "empty";
+            count === 0 ? "empty" : standsAlone.has(c.id) ? "ok" : "cascade";
           const dotColor =
             status === "ok"
               ? "var(--color-success)"

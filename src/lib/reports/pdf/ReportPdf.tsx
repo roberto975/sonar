@@ -37,7 +37,11 @@ import {
   type ReportCycleMeta,
   type ReportFinalScore,
 } from "@/lib/reports/query";
-import { READING_GUIDE, READING_GUIDE_TITLE } from "@/lib/reports/reading-guide";
+import {
+  hasIdentifiedOwner,
+  READING_GUIDE_TITLE,
+  readingGuide,
+} from "@/lib/reports/reading-guide";
 
 /**
  * Sonar — the 360 report as a born-PDF document (decision 2026-06-10 v2:
@@ -135,7 +139,10 @@ export function ReportPdf(input: ReportPdfInput) {
       <CoverPage input={input} />
       <Page size="A4" style={styles.page} wrap>
         <PageChrome input={input} />
-        <Preface cycle={input.cycle} />
+        <Preface
+          cycle={input.cycle}
+          identifiedOwner={hasIdentifiedOwner(input.buckets)}
+        />
       </Page>
       {hasHighlightsPage ? (
         <Page size="A4" style={styles.page} wrap>
@@ -386,11 +393,12 @@ function DetailsSection({
       <View style={{ marginTop: 28 }}>
         <Text style={{ fontSize: 9, color: C.text3, lineHeight: 1.6 }}>
           Sobre o anonimato: as respostas são agregadas por grupos de
-          avaliadores e nenhum resultado é exibido para grupos com menos de 3
-          respondentes — grupos pequenos são combinados com vizinhos na
-          hierarquia. Este documento mostra a composição dos grupos (categorias
-          e quantidades), nunca quem respondeu. Saiba mais em
-          docs/ANONYMITY.md no repositório público do Sonar.
+          avaliadores. Um grupo só aparece separado com 3 respondentes ou
+          mais; grupos menores são combinados com vizinhos na hierarquia, e
+          com poucas respostas todas aparecem juntas como “Geral”. Este
+          documento mostra a composição dos grupos (categorias e
+          quantidades), nunca quem respondeu. Saiba mais em docs/ANONYMITY.md
+          no repositório público do Sonar.
         </Text>
       </View>
     </View>
@@ -423,7 +431,14 @@ function DetailRow({ label, value }: { label: string; value: string }) {
  * report. Nothing here comes from the answers. A cycle started before the
  * purpose became required may have none; the block is then left out.
  */
-function Preface({ cycle }: { cycle: ReportCycleMeta }) {
+function Preface({
+  cycle,
+  identifiedOwner,
+}: {
+  cycle: ReportCycleMeta;
+  /** The report has the identified feedback-owner bucket (older cycles). */
+  identifiedOwner: boolean;
+}) {
   const purpose = cycle.description?.trim() || null;
   return (
     <View>
@@ -451,7 +466,7 @@ function Preface({ cycle }: { cycle: ReportCycleMeta }) {
       <View style={{ marginTop: 30 }}>
         <Text style={styles.h2}>{READING_GUIDE_TITLE}</Text>
         <View style={styles.accentBar} />
-        {READING_GUIDE.map((item) => (
+        {readingGuide({ identifiedOwner }).map((item) => (
           <Text
             key={item.title}
             style={{ fontSize: 9.5, color: C.text2, lineHeight: 1.55, marginBottom: 7 }}

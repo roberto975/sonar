@@ -35,8 +35,8 @@ responsável pelo feedback, M0043).
 | 1 | Introdução com declaração, cabeçalho, propósito obrigatório na Tela 1 | 2, 4 | não | aberto (#99) |
 | 2 | Prefácio do PDF | 5 | não | aberto (#100) |
 | 3 | Agrupamento ciente do responsável: função pura e testes, sem mudar comportamento | 1 | não | aberto (#101) |
-| 4 | M0045, worker de fechamento e os leitores do quórum | 1 | sim | aberto; **M0045 a aplicar** (dev, depois produção) |
-| 5 | Wizard, ativação, avisos, e-mail, relatório, PDF e documentação | 1 | não | a fazer |
+| 4 | M0045, worker de fechamento e os leitores do quórum | 1 | sim | aberto (#102); **M0045 a aplicar** (dev, depois produção) |
+| 5 | Wizard, ativação, avisos, relatório, PDF e documentação | 1 | não | aberto |
 | 6 | M0046 e worker: comentário de seção no pipeline | 3 | sim | a fazer |
 | 7 | Relatório e PDF leem o comentário de seção | 3 | não | a fazer |
 | 8 | Wizard, formulário e API gravam o comentário de seção; documentação | 3 | não | a fazer |
@@ -118,6 +118,40 @@ que fecha a rodada (PR 9).
     mostra "Você avaliou"; a linha do próprio admin, antes da data de
     liberação, mostra a data;
   - na planilha de notas, a coluna "Situação" segue o mesmo veredito.
+- **Todos os avaliadores anônimos (PR 5):**
+  - na Tela 5 de um ciclo novo, com "Líderes" marcada na Tela 3, o líder
+    direto de cada avaliado já vem como avaliador em "Líderes" e como
+    responsável pelo feedback; na lista, o nome dele aparece com
+    "(responsável pelo feedback)";
+  - o responsável pode ser escolhido entre os avaliadores e um avaliador
+    pode ser escolhido como responsável (antes, um tirava o outro da
+    lista);
+  - com o responsável entre 2 avaliadores, a Tela 5 não salva ("precisa de
+    pelo menos três avaliadores") e a prévia diz que são necessários 2
+    além dele; com 3, salva;
+  - a prévia do agrupamento segue a regra: responsável (líder) + 2 pares
+    mostra "Geral (Pares + Líderes) (3)"; responsável + 3 pares mostra
+    "Pares + Líderes (4)"; 3 liderados + 2 pares + responsável mostra um
+    grupo só de 6;
+  - tirar o líder direto dos avaliadores mostra "Líder direto fora desta
+    avaliação" no card e na Tela 6, sem impedir de seguir; sem "Líderes" na
+    Tela 3, a Tela 5 avisa que o líder não foi sugerido;
+  - ao iniciar o ciclo, o responsável recebe **uma** avaliação da pessoa,
+    na categoria em que foi listado, com o aviso de anonimato comum (não o
+    de "avaliação identificada"); se não foi listado, não recebe nenhuma;
+  - o aviso de anonimato de qualquer avaliação diz quem lê o relatório e
+    que o responsável pode ser um dos avaliadores;
+  - no relatório e no PDF de um ciclo novo não há "Responsável pelo
+    feedback: Nome" em lugar nenhum, e o "Como ler" diz que todos os
+    avaliadores são anônimos;
+  - com o responsável e mais 1 respondente, o ciclo encerra sem relatório
+    ("Quórum insuficiente"); com o responsável e mais 2, o relatório sai
+    com um único grupo "Geral";
+  - o responsável lê o relatório em Devolutivas mesmo tendo avaliado; um
+    admin que é o responsável também baixa o PDF; um admin que avaliou sem
+    ser o responsável continua vendo "Você avaliou";
+  - um ciclo iniciado antes desta mudança continua com a avaliação
+    identificada do responsável no relatório e com o "Como ler" antigo.
 
 ---
 
