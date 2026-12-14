@@ -345,6 +345,7 @@ describe("planning the answers when the owner answered anonymously", () => {
   function answers(slug: string, respondents: number): PendingAnswer[] {
     return Array.from({ length: respondents }, (_, index) => ({
       snapshotQuestionId: "q1",
+      snapshotSectionId: null,
       evaluatorRoleSlug: slug,
       score: 3 + (index % 3),
       comment: null,

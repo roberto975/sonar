@@ -44,6 +44,7 @@ const PANEL = [PEER, LEADER, MANAGER];
 function answers(slug: string, n: number): PendingAnswer[] {
   return Array.from({ length: n }, (_, i) => ({
     snapshotQuestionId: `${slug}-${i}`,
+    snapshotSectionId: null,
     evaluatorRoleSlug: slug,
     score: 3,
     comment: null,

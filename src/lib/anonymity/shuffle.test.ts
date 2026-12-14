@@ -17,6 +17,7 @@ const CATEGORIES: CategoryMeta[] = [
 function answer(slug: string, score = 3) {
   return {
     snapshotQuestionId: `q-${slug}`,
+    snapshotSectionId: null,
     evaluatorRoleSlug: slug,
     score,
     comment: null as string | null,
@@ -62,7 +63,8 @@ describe("planEvaluateeResponses — grouping relabeling", () => {
     });
     expect(rows).toHaveLength(1);
     expect(rows[0]!.evaluatorRole).toBe("peer");
-    // The row carries NO field that identifies the evaluator.
+    // The row carries NO field that identifies the evaluator. (M0046 added
+    // snapshotSectionId: which section a section comment is about.)
     expect(Object.keys(rows[0]!).sort()).toEqual([
       "comment",
       "cycleId",
@@ -70,6 +72,7 @@ describe("planEvaluateeResponses — grouping relabeling", () => {
       "evaluatorRole",
       "score",
       "snapshotQuestionId",
+      "snapshotSectionId",
     ]);
   });
 

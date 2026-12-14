@@ -23,20 +23,39 @@
 import { simulateGrouping, type CategoryMeta } from "./grouping";
 import { FEEDBACK_OWNER_SLUG, SELF_SLUG } from "./structural-roles";
 
+/**
+ * One buffered row. Two shapes (M0046; pending_submissions.ts):
+ *   - a question answer: `snapshotQuestionId` + `score` (+ optional comment);
+ *   - a section comment: `snapshotSectionId` + `comment`, no score.
+ * Planning treats both alike: the post-grouping role depends only on the
+ * role slug, so a respondent's section comments land in the same bucket as
+ * their scores, and are dropped with them when that bucket does not exist.
+ */
 export interface PendingAnswer {
-  snapshotQuestionId: string;
+  snapshotQuestionId: string | null;
+  snapshotSectionId: string | null;
   evaluatorRoleSlug: string;
-  score: number;
+  score: number | null;
   comment: string | null;
 }
 
 export interface PlannedResponse {
   cycleId: string;
   evaluateeId: string;
-  snapshotQuestionId: string;
+  snapshotQuestionId: string | null;
+  snapshotSectionId: string | null;
   evaluatorRole: string;
-  score: number;
+  score: number | null;
   comment: string | null;
+}
+
+/** A planned row that is a question answer: it has a question and a score.
+ *  The other shape, a section comment, has neither and never enters a mean
+ *  or the final score. */
+export function isQuestionAnswer(
+  row: PlannedResponse,
+): row is PlannedResponse & { snapshotQuestionId: string; score: number } {
+  return row.snapshotQuestionId !== null && row.score !== null;
 }
 
 /**
@@ -142,6 +161,7 @@ export function planEvaluateeResponses(input: {
       cycleId: input.cycleId,
       evaluateeId: input.evaluateeId,
       snapshotQuestionId: answer.snapshotQuestionId,
+      snapshotSectionId: answer.snapshotSectionId,
       evaluatorRole,
       score: answer.score,
       comment: answer.comment,

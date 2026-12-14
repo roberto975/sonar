@@ -21,7 +21,9 @@
  *
  * Per (closed) evaluatee it (1) applies the §3.5 grouping (via
  * `planEvaluateeResponses` → the single source of truth `simulateGrouping`)
- * and batch-inserts shuffled `responses` (NO evaluator_id, DATE only), and
+ * and batch-inserts shuffled `responses` (NO evaluator_id, DATE only) — the
+ * question answers and, since M0046, the section comments, which go through
+ * the very same plan, shuffle and insert — and
  * (2) writes a `cycle_report_meta` row: the non-self respondent count, the
  * grouping's verdict on whether there is a report at all (quorum_met,
  * M0045) and the weighted final score (computeFinalScores). Step 2 exists
@@ -66,6 +68,7 @@ import { computeFinalScores } from "@/lib/reports/final-score";
 import { holdShuffleLock } from "./closing-lock";
 import { type CategoryMeta } from "./grouping";
 import {
+  isQuestionAnswer,
   planEvaluateeResponses,
   type PlannedResponse,
   type ReportBucketMeta,
@@ -177,6 +180,7 @@ export async function runClosingShuffle(tx: Tx): Promise<ShuffleResult> {
       companyId: cycles.companyId,
       evaluateeId: pendingSubmissions.evaluateeId,
       snapshotQuestionId: pendingSubmissions.snapshotQuestionId,
+      snapshotSectionId: pendingSubmissions.snapshotSectionId,
       evaluatorRoleSlug: pendingSubmissions.evaluatorRoleSlug,
       score: pendingSubmissions.score,
       comment: pendingSubmissions.comment,
@@ -262,6 +266,7 @@ export async function runClosingShuffle(tx: Tx): Promise<ShuffleResult> {
       evaluateeId,
       pendingAnswers: group.map((r) => ({
         snapshotQuestionId: r.snapshotQuestionId,
+        snapshotSectionId: r.snapshotSectionId,
         evaluatorRoleSlug: r.evaluatorRoleSlug,
         score: r.score,
         comment: r.comment,
@@ -338,9 +343,10 @@ export async function runClosingShuffle(tx: Tx): Promise<ShuffleResult> {
     }
 
     // Compute over the PLANNED rows (post-grouping, post-drop) so the headline
-    // score matches the per-section/question means the report renders.
+    // score matches the per-section/question means the report renders. Only
+    // question answers carry a score; section comments (M0046) are text.
     const finalScores = computeFinalScores({
-      rows,
+      rows: rows.filter(isQuestionAnswer),
       sectionByQuestionId: questionToSection,
       weightBySectionId,
     });

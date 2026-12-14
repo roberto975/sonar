@@ -2281,6 +2281,213 @@ try {
     }
   }
 
+  // 3r. M0046 — a comment at the end of each section. cycles carries the
+  //     setting (new cycles: 'optional'); pending_submissions and responses
+  //     admit exactly two shapes of row — a question answer (question +
+  //     score) or a section comment (section + text, no score) — and a
+  //     respondent's INSERT policy covers the new shape as it is.
+  {
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      try {
+        await client.query(
+          "SELECT set_config('app.current_user_role', 'super_admin', true)",
+        );
+        const columns = await client.query(
+          `SELECT table_name, column_name, data_type, is_nullable, column_default
+             FROM information_schema.columns
+            WHERE table_schema = 'public'
+              AND (table_name, column_name) IN (
+                ('cycles', 'section_comments'),
+                ('pending_submissions', 'snapshot_question_id'),
+                ('pending_submissions', 'snapshot_section_id'),
+                ('pending_submissions', 'score'),
+                ('responses', 'snapshot_question_id'),
+                ('responses', 'snapshot_section_id'),
+                ('responses', 'score'))`,
+        );
+        const columnOf = (table, name) =>
+          columns.rows.find(
+            (c) => c.table_name === table && c.column_name === name,
+          );
+        const setting = columnOf("cycles", "section_comments");
+        if (
+          !setting ||
+          setting.data_type !== "text" ||
+          setting.is_nullable !== "NO" ||
+          !String(setting.column_default).startsWith("'optional'")
+        ) {
+          throw new Error(
+            `M0046: cycles.section_comments must be text NOT NULL DEFAULT 'optional', got ${JSON.stringify(setting)}`,
+          );
+        }
+        for (const table of ["pending_submissions", "responses"]) {
+          for (const name of ["snapshot_question_id", "snapshot_section_id", "score"]) {
+            const column = columnOf(table, name);
+            if (!column || column.is_nullable !== "YES") {
+              throw new Error(
+                `M0046: ${table}.${name} must exist and be nullable, got ${JSON.stringify(column)}`,
+              );
+            }
+          }
+        }
+        const constraints = await client.query(
+          `SELECT conname FROM pg_constraint
+            WHERE conname IN ('cycles_section_comments_valid',
+                              'pending_submissions_question_or_section',
+                              'responses_question_or_section')`,
+        );
+        if (constraints.rows.length !== 3) {
+          throw new Error(
+            `M0046: expected the 3 CHECK constraints, found ${JSON.stringify(constraints.rows.map((r) => r.conname))}`,
+          );
+        }
+
+        const fixture = await client.query(
+          `SELECT c.id AS company_id, s.id AS scale_id,
+                  (SELECT id FROM evaluator_role_categories
+                    WHERE company_id = c.id AND slug = 'peer') AS peer_id,
+                  (SELECT array_agg(u.id ORDER BY u.created_at)
+                     FROM users u WHERE u.company_id = c.id) AS user_ids
+             FROM companies c
+             JOIN scales s ON s.company_id = c.id AND s.is_system = true
+            WHERE (SELECT count(*) FROM users u WHERE u.company_id = c.id) >= 4
+              AND EXISTS (SELECT 1 FROM questions q
+                            JOIN sections sec ON sec.id = q.section_id
+                           WHERE sec.company_id = c.id AND q.is_active AND sec.is_active)
+            LIMIT 1`,
+        );
+        if (fixture.rows.length === 0) {
+          console.log(
+            "M0046 structural OK; behavior skipped: no company with 4 users and an active question",
+          );
+        } else {
+          const { company_id, scale_id, peer_id, user_ids } = fixture.rows[0];
+          const [rater, evaluatee, rater2] = user_ids;
+          const template = await client.query(
+            `INSERT INTO templates (company_id, name, description)
+             VALUES ($1, 'M0046 template', '') RETURNING id`,
+            [company_id],
+          );
+          const cycle = await client.query(
+            `INSERT INTO cycles (company_id, name, status,
+                evaluation_period_start, evaluation_period_end,
+                response_window_start, response_window_end, scale_id)
+             VALUES ($1, 'M0046 section comments', 'draft',
+                now() - interval '20 days', now() - interval '10 days',
+                now() - interval '5 days',  now() + interval '5 days', $2)
+             RETURNING id, section_comments`,
+            [company_id, scale_id],
+          );
+          const cycleId = cycle.rows[0].id;
+          if (cycle.rows[0].section_comments !== "optional") {
+            throw new Error(
+              `M0046: a new cycle must default to 'optional', got ${cycle.rows[0].section_comments}`,
+            );
+          }
+          const expectRejected = async (label, run) => {
+            await client.query("SAVEPOINT m46_reject");
+            let rejected = false;
+            try {
+              await run();
+            } catch {
+              rejected = true;
+              await client.query("ROLLBACK TO SAVEPOINT m46_reject");
+            }
+            if (!rejected) throw new Error(`M0046: ${label} was NOT rejected`);
+          };
+          await expectRejected("an unknown section_comments value", () =>
+            client.query(
+              `UPDATE cycles SET section_comments = 'sometimes' WHERE id = $1`,
+              [cycleId],
+            ),
+          );
+          for (const who of [rater, rater2]) {
+            await client.query(
+              `INSERT INTO cycle_assignments (cycle_id, evaluator_id, evaluatee_id,
+                  evaluator_role_category_id, template_id)
+               VALUES ($1, $2, $3, $4, $5)`,
+              [cycleId, who, evaluatee, peer_id, template.rows[0].id],
+            );
+          }
+          await client.query(`UPDATE cycles SET status='active' WHERE id=$1`, [cycleId]);
+          const question = await client.query(
+            `SELECT id, snapshot_section_id FROM cycle_snapshot_questions
+              WHERE cycle_id=$1 LIMIT 1`,
+            [cycleId],
+          );
+          const questionId = question.rows[0].id;
+          const sectionId = question.rows[0].snapshot_section_id;
+
+          // [question, section, score, comment]
+          const insertPending = ([q, sec, score, comment]) =>
+            client.query(
+              `INSERT INTO pending_submissions (cycle_id, evaluatee_id,
+                  snapshot_question_id, snapshot_section_id,
+                  evaluator_role_slug, hierarchy_level, score, comment)
+               VALUES ($1, $2, $3, $4, 'peer', 20, $5, $6)`,
+              [cycleId, evaluatee, q, sec, score, comment],
+            );
+          const insertResponse = ([q, sec, score, comment]) =>
+            client.query(
+              `INSERT INTO responses (cycle_id, evaluatee_id,
+                  snapshot_question_id, snapshot_section_id,
+                  evaluator_role, score, comment)
+               VALUES ($1, $2, $3, $4, 'general', $5, $6)`,
+              [cycleId, evaluatee, q, sec, score, comment],
+            );
+          const TEXT = "Comentário sobre a seção inteira.";
+          const refused = [
+            ["a row with a question and a section", [questionId, sectionId, 4, TEXT]],
+            ["a row with neither question nor section", [null, null, 4, TEXT]],
+            ["a section comment with a score", [null, sectionId, 4, TEXT]],
+            ["a section comment without text", [null, sectionId, null, null]],
+            ["a section comment with blank text", [null, sectionId, null, "   "]],
+            ["a question answer without a score", [questionId, null, null, TEXT]],
+          ];
+
+          await insertPending([questionId, null, 4, null]);
+          await insertPending([null, sectionId, null, TEXT]);
+          for (const [label, row] of refused) {
+            await expectRejected(`pending_submissions: ${label}`, () =>
+              insertPending(row),
+            );
+          }
+
+          // A respondent's INSERT policy covers a section comment: it checks
+          // the assignment, not the shape of the row.
+          await client.query(
+            `SELECT set_config('app.current_user_role', 'member', true),
+                    set_config('app.current_user_id', $1, true),
+                    set_config('app.current_company_id', $2, true)`,
+            [rater, company_id],
+          );
+          await insertPending([null, sectionId, null, TEXT]);
+          await client.query(
+            `SELECT set_config('app.current_user_role', 'super_admin', true),
+                    set_config('app.current_user_id', '', true),
+                    set_config('app.current_company_id', '', true)`,
+          );
+
+          await client.query(`UPDATE cycles SET status='closed' WHERE id=$1`, [cycleId]);
+          await insertResponse([questionId, null, 4, null]);
+          await insertResponse([null, sectionId, null, TEXT]);
+          for (const [label, row] of refused) {
+            await expectRejected(`responses: ${label}`, () => insertResponse(row));
+          }
+          console.log(
+            "M0046 OK: cycles.section_comments defaults to 'optional' and refuses unknown values; pending_submissions and responses accept a question answer or a section comment and refuse the six mixed or empty shapes; a respondent's INSERT policy admits a section comment",
+          );
+        }
+      } finally {
+        await client.query("ROLLBACK");
+      }
+    } finally {
+      client.release();
+    }
+  }
+
   // 4. RLS isolation — seed + walkthrough across roles, ROLLBACK at end.
   //
   // The raw `client.query(...)` calls here are equivalent to what

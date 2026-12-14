@@ -214,7 +214,7 @@ export async function getEvaluateeReport(
       self: toScore(meta?.finalScoreSelf ?? null),
     };
 
-    const responseRows = await tx
+    const storedRows = await tx
       .select({
         snapshotQuestionId: responses.snapshotQuestionId,
         evaluatorRole: responses.evaluatorRole,
@@ -228,6 +228,22 @@ export async function getEvaluateeReport(
           eq(responses.evaluateeId, evaluateeId),
         ),
       );
+
+    // A stored row is a question answer or a section comment (M0046,
+    // responses.ts). The numbers of the report come from the question
+    // answers only.
+    const responseRows = storedRows.flatMap((row) =>
+      row.snapshotQuestionId !== null && row.score !== null
+        ? [
+            {
+              snapshotQuestionId: row.snapshotQuestionId,
+              evaluatorRole: row.evaluatorRole,
+              score: row.score,
+              comment: row.comment,
+            },
+          ]
+        : [],
+    );
 
     // Sections/questions scoped to what this evaluatee was actually asked,
     // derived from the answered snapshot questions (their template). Guards the
