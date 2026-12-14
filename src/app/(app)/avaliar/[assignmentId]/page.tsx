@@ -3,14 +3,15 @@ import { notFound, redirect } from "next/navigation";
 import { getCompanyContext } from "@/lib/auth/context";
 
 import { loadAssignmentForResponse } from "../queries";
-import EvaluationForm from "./EvaluationForm";
+import EvaluationSession from "./EvaluationSession";
 
 /**
  * Sonar — evaluation response screen.
  *
  * Loads the member's OWN assignment (RLS-scoped) + the frozen
- * questionnaire, guards the answerable state, and hands a controlled form
- * to the client. The form sends the answers to POST /api/avaliacoes
+ * questionnaire, guards the answerable state, and hands it to the client:
+ * first the introduction with the declaration, then the controlled form
+ * (EvaluationSession). The form sends the answers to POST /api/avaliacoes
  * (src/lib/evaluations/submit.ts); this page only loads and guards.
  *
  * Guards: an assignment the member doesn't own (or that doesn't exist)
@@ -34,5 +35,5 @@ export default async function AvaliarPage(props: {
     redirect("/dashboard");
   }
 
-  return <EvaluationForm assignment={result.data} />;
+  return <EvaluationSession assignment={result.data} />;
 }

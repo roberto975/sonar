@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import Link from "next/link";
 
 import { Likert } from "@/components/ui/Likert";
+import { CYCLE_PURPOSE_MAX_LENGTH } from "@/lib/cycles/purpose";
 import {
   formatDateBRT,
   parseStartDateBRT,
@@ -157,14 +158,16 @@ export function Step1Basics({
       </Field>
 
       <Field
-        label="Propósito do ciclo (opcional)"
+        label="Propósito do ciclo"
         error={fieldErrors.description}
-        hint="Para que serve este ciclo, em uma ou duas frases. Vai no convite e aparece na tela de avaliação. Ex.: “Apoiar o plano de desenvolvimento individual de 2027.”"
+        hint={`Obrigatório, até ${CYCLE_PURPOSE_MAX_LENGTH} caracteres. Vai no convite, abre cada avaliação e aparece no relatório. Ex.: “Apoiar o plano de desenvolvimento individual de 2027.”`}
       >
         <textarea
           name="description"
-          maxLength={500}
-          rows={3}
+          required
+          maxLength={CYCLE_PURPOSE_MAX_LENGTH}
+          rows={4}
+          placeholder="Explique aqui o motivo da avaliação 360 com detalhes. Esse campo aparecerá no início de todas as avaliações e todos os avaliadores precisarão declarar consentimento de leitura para iniciar uma nova avaliação."
           defaultValue={cycle.description ?? ""}
           className="w-full rounded-[var(--radius-md)] border border-border-default bg-surface-card text-sm text-text-primary"
           style={{ padding: "var(--input-py) var(--input-px)" }}

@@ -114,6 +114,9 @@ export function Step6Review({
 
   const warnings = useMemo(() => {
     const w: string[] = [];
+    // Required since 14/12/2026; a draft saved before the rule may lack it.
+    if (!cycle.description?.trim())
+      w.push("Explique o propósito do ciclo (Tela 1).");
     if (evaluateeIds.length === 0) w.push("Nenhum avaliado definido.");
     if (participatingCategoryIds.length === 0)
       w.push("Nenhuma categoria participante.");
@@ -135,6 +138,7 @@ export function Step6Review({
     if (ownerProblem) w.push(`${ownerProblem} (Tela 5)`);
     return w;
   }, [
+    cycle.description,
     evaluateeIds,
     participatingCategoryIds,
     templatesByEvaluatee,

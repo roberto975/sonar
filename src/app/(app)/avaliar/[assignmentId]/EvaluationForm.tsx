@@ -42,11 +42,14 @@ import { RespondentNotice } from "./RespondentNotice";
  * connection, server error) is shown under the button and the form stays
  * as it is, so the person fixes the cause and clicks Enviar again.
  *
- * The evaluatee (name + email) is pinned at the top so the respondent
- * always sees who they are evaluating, with the evaluated period next to
- * the cycle name (answers reflect on that period, not on today). Links to
- * the anonymity/comment-risk pages open in a NEW TAB on purpose —
- * navigating away mid-session would lose the in-progress answers.
+ * The evaluatee's name, job title and the evaluated period are pinned at
+ * the top with the same weight (EvaluationSubject; board request
+ * 14/12/2026), so the respondent always sees who they are evaluating and
+ * over which period (answers reflect on that period, not on today). The
+ * form opens after the introduction with the declaration
+ * (EvaluationSession). Links to the anonymity/comment-risk pages open in a
+ * NEW TAB on purpose — navigating away mid-session would lose the
+ * in-progress answers.
  */
 
 /** Breathing room between the pinned card and the section title after a
@@ -250,39 +253,16 @@ export default function EvaluationForm({
         ref={pinnedCardRef}
         className="sticky top-[67px] z-30 flex flex-col gap-3 rounded-[var(--radius-lg)] border border-border-default bg-surface-card px-5 py-4"
       >
-        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
-          <div className="flex min-w-0 flex-col">
-            <span className="text-xs uppercase tracking-wide text-text-tertiary">
-              {assignment.cycleName} · Período avaliado:{" "}
-              {formatDateBRT(assignment.evaluationPeriodStart)}–
-              {formatDateBRT(assignment.evaluationPeriodEnd)} ·{" "}
-              {assignment.roleName}
-            </span>
-            {assignment.isSelf ? (
-              <span className="text-base font-bold text-text-primary">
-                Autoavaliação
-              </span>
-            ) : (
-              <>
-                <span className="truncate text-base font-bold text-text-primary">
-                  Avaliando: {assignment.evaluateeName}
-                  {assignment.evaluateeJobTitle && (
-                    <span className="font-normal text-text-secondary">
-                      {" "}
-                      · {assignment.evaluateeJobTitle}
-                    </span>
-                  )}
-                </span>
-                <span className="truncate text-sm text-text-secondary">
-                  {assignment.evaluateeEmail}
-                </span>
-              </>
-            )}
-          </div>
+        <div className="flex items-start justify-between gap-x-4">
+          <EvaluationSubject assignment={assignment} />
           <span className="whitespace-nowrap pt-0.5 text-xs text-text-tertiary">
             {answeredCount} / {totalQuestions} respondidas
           </span>
         </div>
+        <span className="truncate text-xs text-text-tertiary">
+          {assignment.cycleName} · {assignment.roleName}
+          {!assignment.isSelf && ` · ${assignment.evaluateeEmail}`}
+        </span>
 
         <ol className="flex flex-wrap items-center gap-2">
           {sections.map((section, index) => {
@@ -314,19 +294,22 @@ export default function EvaluationForm({
         </ol>
       </div>
 
-      {/* Pre-cycle communication (item 8b): purpose, period, deadline. */}
+      {/* The purpose stays at hand while answering; the introduction showed
+          it in full (EvaluationIntro) and the period is pinned above. */}
       <section className="flex flex-col gap-1 rounded-[var(--radius-md)] border border-border-subtle bg-surface-card px-4 py-3 text-sm text-text-secondary">
-        <h2 className="text-sm font-semibold text-text-primary">
-          Sobre este ciclo
-        </h2>
         {assignment.cyclePurpose && (
-          <p className="whitespace-pre-line">{assignment.cyclePurpose}</p>
+          <>
+            <h2 className="text-sm font-semibold text-text-primary">
+              Propósito desta avaliação
+            </h2>
+            <p className="whitespace-pre-line break-words">
+              {assignment.cyclePurpose}
+            </p>
+          </>
         )}
         <p>
-          Responda pensando no período de{" "}
-          {formatDateBRT(assignment.evaluationPeriodStart)} a{" "}
-          {formatDateBRT(assignment.evaluationPeriodEnd)}. Prazo para
-          responder: até {formatDateBRT(assignment.responseWindowEnd)}.
+          Prazo para responder: até{" "}
+          {formatDateBRT(assignment.responseWindowEnd)}.
         </p>
       </section>
 
@@ -484,6 +467,46 @@ export default function EvaluationForm({
             </button>
           )}
         </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Who is being evaluated, their job title and the evaluated period, with
+ * the same weight (board request 14/12/2026): the answers are about this
+ * person, in this role, over this period, and the pinned card keeps the
+ * three in sight on every question. The title is the one frozen in the
+ * cycle (cycle_evaluatees, M0040).
+ */
+function EvaluationSubject({
+  assignment,
+}: {
+  assignment: AssignmentForResponse;
+}) {
+  return (
+    <div className="flex min-w-0 flex-wrap items-start gap-x-8 gap-y-2">
+      <div className="flex min-w-0 flex-col">
+        <span className="text-xs uppercase tracking-wide text-text-tertiary">
+          {assignment.isSelf ? "Autoavaliação" : "Avaliando"}
+        </span>
+        <span className="truncate text-lg font-bold leading-tight text-text-primary">
+          {assignment.evaluateeName}
+        </span>
+        {assignment.evaluateeJobTitle && (
+          <span className="truncate text-sm font-semibold text-text-primary">
+            {assignment.evaluateeJobTitle}
+          </span>
+        )}
+      </div>
+      <div className="flex flex-col">
+        <span className="text-xs uppercase tracking-wide text-text-tertiary">
+          Período avaliado
+        </span>
+        <span className="whitespace-nowrap text-lg font-bold leading-tight text-text-primary">
+          {formatDateBRT(assignment.evaluationPeriodStart)} a{" "}
+          {formatDateBRT(assignment.evaluationPeriodEnd)}
+        </span>
       </div>
     </div>
   );

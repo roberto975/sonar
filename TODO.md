@@ -31,8 +31,8 @@ responsável pelo feedback, M0043).
 
 | PR | Conteúdo | Pedido | Migration | Estado |
 |---|---|---|---|---|
-| 0 | Este arquivo, `CLAUDE.md` §5 e §6 | — | não | aberto |
-| 1 | Introdução com declaração, cabeçalho, propósito obrigatório na Tela 1 | 2, 4 | não | a fazer |
+| 0 | Este arquivo, `CLAUDE.md` §5 e §6 | — | não | aberto (#98) |
+| 1 | Introdução com declaração, cabeçalho, propósito obrigatório na Tela 1 | 2, 4 | não | aberto |
 | 2 | Prefácio do PDF | 5 | não | a fazer |
 | 3 | Agrupamento ciente do responsável: função pura e testes, sem mudar comportamento | 1 | não | a fazer |
 | 4 | M0045, worker de fechamento e os leitores do quórum | 1 | sim | a fazer |
@@ -62,6 +62,28 @@ db:check:dev`), depois para produção, e só então o PR é mergeado.
 
 Preenchidos à medida que cada PR entra; viram o roteiro do ciclo de teste
 que fecha a rodada (PR 9).
+
+- **Propósito obrigatório (PR 1):**
+  - na Tela 1, "Propósito do ciclo" mostra o texto de exemplo e não deixa
+    avançar vazio ou só com espaços;
+  - um rascunho salvo antes da regra, sem propósito, mostra "Explique o
+    propósito do ciclo (Tela 1)" na Tela 6 e não inicia.
+- **Introdução com declaração (PR 1):**
+  - "Responder" abre a tela "Antes de começar", com o nome, o cargo, o
+    período avaliado e o propósito em letras grandes, o número de perguntas
+    e o prazo;
+  - "Iniciar avaliação" só habilita com a caixa "Declaro que li e entendi o
+    período avaliado e o propósito desta avaliação" marcada;
+  - recarregar a página volta à introdução; "Voltar" leva ao início sem
+    pedir confirmação (nada foi respondido ainda);
+  - na autoavaliação aparece "Esta é a sua autoavaliação", com o nome e o
+    cargo da própria pessoa;
+  - num ciclo iniciado antes desta mudança e sem propósito, o bloco do
+    propósito não aparece e a declaração cita só o período.
+- **Cabeçalho da avaliação (PR 1):** no formulário, nome, cargo e período
+  avaliado aparecem com o mesmo destaque e continuam visíveis ao rolar e
+  ao trocar de seção, inclusive no celular; trocar de seção ainda leva ao
+  título da seção, logo abaixo do cabeçalho.
 
 ---
 

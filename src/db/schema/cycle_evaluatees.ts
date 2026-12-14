@@ -4,8 +4,8 @@
  * One row per person evaluated in a cycle, created at activation. It holds
  * what the cycle freezes about that person:
  *   - `job_title`: users.job_title at activation (board item 3). The
- *     evaluation header ("Avaliando: Nome · Cargo"), the report and the PDF
- *     read it from here, so a later promotion never rewrites an old cycle.
+ *     evaluation's introduction and header, the report and the PDF read it
+ *     from here, so a later promotion never rewrites an old cycle.
  *     NULL when the person had no title.
  *   - `feedback_owner_id` (M0042, board item 1b): who gives this person the
  *     feedback conversation. Chosen per evaluatee in Tela 5 (default: the

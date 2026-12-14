@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { CYCLE_PURPOSE_MAX_LENGTH } from "@/lib/cycles/purpose";
 import {
   parseEndDateBRT,
   parseStartDateBRT,
@@ -31,7 +32,8 @@ const RELEASE_GAP_MESSAGE = `Informe de ${MIN_RELEASE_GAP_DAYS} a ${MAX_RELEASE_
  * Field rules mirror the DB constraints
  * (src/db/schema/cycles.ts):
  *   - name: 1-100, not-empty (cycles_name_not_empty).
- *   - description: optional, 0-500 (nullable text).
+ *   - description (the cycle's purpose): required, 1-500. The column is
+ *     nullable text; the requirement is this schema's (decision 14/12/2026).
  *   - evaluationPeriodStart < evaluationPeriodEnd
  *     (cycles_evaluation_period_ordered).
  *   - responseWindowStart < responseWindowEnd
@@ -47,13 +49,22 @@ const nameField = z
   .min(1, "Nome é obrigatório.")
   .max(100, "Máximo 100 caracteres.");
 
-const descriptionField = z.preprocess(
-  (v) => {
-    if (typeof v !== "string") return undefined;
-    const trimmed = v.trim();
-    return trimmed === "" ? undefined : trimmed;
-  },
-  z.string().max(500, "Máximo 500 caracteres.").nullable().optional(),
+const PURPOSE_REQUIRED_MESSAGE = "Explique o propósito do ciclo.";
+
+/**
+ * The cycle's purpose (`cycles.description`), required since 14/12/2026
+ * (src/lib/cycles/purpose.ts). The column stays nullable for cycles
+ * started before that.
+ */
+const purposeField = z.preprocess(
+  (v) => (typeof v === "string" ? v.trim() : ""),
+  z
+    .string()
+    .min(1, PURPOSE_REQUIRED_MESSAGE)
+    .max(
+      CYCLE_PURPOSE_MAX_LENGTH,
+      `Máximo ${CYCLE_PURPOSE_MAX_LENGTH} caracteres.`,
+    ),
 );
 
 // The form submits calendar dates as YYYY-MM-DD. Parse them in Brasília time,
@@ -92,7 +103,7 @@ const boolField = z.preprocess((v) => {
 export const Step1Schema = z
   .object({
     name: nameField,
-    description: descriptionField,
+    description: purposeField,
     evaluationPeriodStart: startDateField,
     evaluationPeriodEnd: endDateField,
     responseWindowStart: startDateField,
