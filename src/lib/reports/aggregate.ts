@@ -108,10 +108,22 @@ export interface BucketMeta {
   position: number;
 }
 
+/** One stored section comment (M0046): the text a respondent wrote at the
+ *  end of a section, about the section as a whole. No score. */
+export interface AggregationSectionComment {
+  snapshotSectionId: string;
+  /** POST-grouping slug, like a response's. */
+  evaluatorRole: string;
+  comment: string;
+}
+
 export interface AggregationInput {
   sections: ReportSection[];
   questions: ReportQuestion[];
   responses: AggregationResponse[];
+  /** Section comments (M0046). Text only: they never enter a mean, a count
+   *  or the reliability flag. */
+  sectionComments: AggregationSectionComment[];
   /** Non-self buckets only. `self` is handled structurally. */
   buckets: BucketMeta[];
   /** Distinct completed ANONYMOUS respondents (from assignments): neither
@@ -138,6 +150,7 @@ export interface BucketScore {
   count: number;
 }
 
+/** An anonymous comment, on a question or on a section (M0046). */
 export interface QuestionComment {
   /** Post-grouping slug of the bucket the comment came from; never "self".
    *  Lets the client-side bucket filter match without label comparison. */
@@ -181,6 +194,16 @@ export interface SectionReport {
   self: number | null;
   /** Per non-self bucket across the section (only non-empty), ordered. */
   buckets: BucketScore[];
+  /** The self-assessment's comment on the section as a whole (M0046), under
+   *  the same rule as a question's selfComment. */
+  selfComment: string | null;
+  /** The identified feedback owner's comment on the section. Only reports
+   *  of cycles started before 14/12/2026 can have the owner identified. */
+  ownerComment: { label: string; text: string } | null;
+  /** Anonymous comments on the section as a whole (M0046), in stored order
+   *  (already shuffled by the worker): never self, never an identified
+   *  feedback owner. */
+  comments: QuestionComment[];
 }
 
 export interface RadarAxis {
@@ -273,10 +296,14 @@ function selfScores(responses: AggregationResponse[]): number[] {
   return responses.filter((r) => isSelf(r.evaluatorRole)).map((r) => r.score);
 }
 
-/** The owner is one respondent: at most one comment per question, labeled
- *  with the bucket label persisted at close (it carries the name). */
+/** What the comment helpers read: a question answer or a section comment. */
+type CommentSource = { evaluatorRole: string; comment: string | null };
+
+/** The owner is one respondent: at most one comment per question (or per
+ *  section), labeled with the bucket label persisted at close (it carries
+ *  the name). */
 function ownerComment(
-  responses: AggregationResponse[],
+  responses: CommentSource[],
   buckets: BucketMeta[],
 ): { label: string; text: string } | null {
   const answer = responses.find(
@@ -289,12 +316,50 @@ function ownerComment(
   return { label, text: answer.comment };
 }
 
-/** Self is one respondent, so a question has at most one self comment. */
-function selfComment(responses: AggregationResponse[]): string | null {
+/** Self is one respondent, so a question (or a section) has at most one
+ *  self comment. */
+function selfComment(responses: CommentSource[]): string | null {
   return (
     responses.find((r) => isSelf(r.evaluatorRole) && r.comment !== null)
       ?.comment ?? null
   );
+}
+
+/** The anonymous comments among the given rows, labeled by bucket: never
+ *  self, never the identified feedback owner. Stored order is kept. */
+function anonymousComments(
+  responses: CommentSource[],
+  buckets: BucketMeta[],
+): QuestionComment[] {
+  return responses
+    .filter(
+      (r) =>
+        !isSelf(r.evaluatorRole) &&
+        r.evaluatorRole !== FEEDBACK_OWNER_SLUG &&
+        r.comment !== null,
+    )
+    .map((r) => ({
+      bucketSlug: r.evaluatorRole,
+      bucketLabel:
+        buckets.find((b) => b.slug === r.evaluatorRole)?.label ??
+        r.evaluatorRole,
+      text: r.comment as string,
+    }));
+}
+
+/** The comment fields of a section (M0046), under the same rules as a
+ *  question's: self apart and only for readers allowed to see it, the
+ *  identified owner apart, the rest anonymous. */
+function sectionCommentFields(
+  comments: AggregationSectionComment[],
+  buckets: BucketMeta[],
+  includeSelfComments: boolean,
+): Pick<SectionReport, "selfComment" | "ownerComment" | "comments"> {
+  return {
+    selfComment: includeSelfComments ? selfComment(comments) : null,
+    ownerComment: ownerComment(comments, buckets),
+    comments: anonymousComments(comments, buckets),
+  };
 }
 
 /**
@@ -335,22 +400,16 @@ export function aggregateReport(input: AggregationInput): ReportData {
       self,
       selfComment: input.includeSelfComments ? selfComment(rs) : null,
       ownerComment: ownerComment(rs, input.buckets),
-      comments: rs
-        .filter(
-          (r) =>
-            !isSelf(r.evaluatorRole) &&
-            r.evaluatorRole !== FEEDBACK_OWNER_SLUG &&
-            r.comment !== null,
-        )
-        .map((r) => ({
-          bucketSlug: r.evaluatorRole,
-          bucketLabel:
-            input.buckets.find((b) => b.slug === r.evaluatorRole)?.label ??
-            r.evaluatorRole,
-          text: r.comment as string,
-        })),
+      comments: anonymousComments(rs, input.buckets),
     };
   });
+
+  const commentsBySection = new Map<string, AggregationSectionComment[]>();
+  for (const comment of input.sectionComments) {
+    const list = commentsBySection.get(comment.snapshotSectionId) ?? [];
+    list.push(comment);
+    commentsBySection.set(comment.snapshotSectionId, list);
+  }
 
   const sectionReports: SectionReport[] = sections.map((section) => {
     const sectionResponses = (questionsBySection.get(section.id) ?? []).flatMap(
@@ -362,6 +421,11 @@ export function aggregateReport(input: AggregationInput): ReportData {
       overall: stats(nonSelfScores(sectionResponses)),
       self: mean(selfScores(sectionResponses)),
       buckets: bucketScores(sectionResponses, input.buckets),
+      ...sectionCommentFields(
+        commentsBySection.get(section.id) ?? [],
+        input.buckets,
+        input.includeSelfComments,
+      ),
     };
   });
 

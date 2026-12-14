@@ -120,6 +120,7 @@ describe("final score and report with a feedback owner", () => {
         { snapshotQuestionId: "q1", evaluatorRole: "general", score: 3, comment: "Anônimo A" },
         { snapshotQuestionId: "q1", evaluatorRole: "general", score: 1, comment: null },
       ],
+      sectionComments: [],
       buckets: [
         { slug: "feedback_owner", label: "Responsável pelo feedback: Ana Souza", position: 0 },
         { slug: "general", label: "Geral (Pares)", position: 1 },

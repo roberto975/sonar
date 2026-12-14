@@ -1044,6 +1044,8 @@ function SectionBlock({
       {questions.map((question) => (
         <QuestionBlock key={question.questionId} question={question} />
       ))}
+
+      <SectionCommentsBlock section={section} />
     </View>
   );
 }
@@ -1097,63 +1099,102 @@ function QuestionBlock({ question }: { question: QuestionReport }) {
         />
       </View>
 
-      {question.selfComment !== null ? (
-        // Identified (the evaluatee wrote it), so labeled and kept apart from
-        // the anonymous quotes below. Only for readers allowed to see it
-        // (M0038, src/lib/reports/self-comment-access.ts).
-        <View
-          style={{
-            marginTop: 6,
-            marginLeft: 2,
-            paddingLeft: 8,
-            borderLeftWidth: 2,
-            borderLeftColor: C.text,
-          }}
-        >
-          <Text style={{ fontSize: 8, color: C.text3 }}>Autoavaliação</Text>
-          <Text style={{ fontSize: 9, color: C.text2, lineHeight: 1.5 }}>
-            “{question.selfComment}”
-          </Text>
-        </View>
-      ) : null}
+      <CommentQuotes
+        selfComment={question.selfComment}
+        ownerComment={question.ownerComment}
+        comments={question.comments}
+      />
+    </View>
+  );
+}
 
-      {question.ownerComment ? (
-        // The feedback owner's comment (M0043): identified, labeled with the
-        // name, apart from the anonymous quotes below.
-        <View
-          style={{
-            marginTop: 6,
-            marginLeft: 2,
-            paddingLeft: 8,
-            borderLeftWidth: 2,
-            borderLeftColor: C.sonar500,
-          }}
-        >
-          <Text style={{ fontSize: 8, color: C.text3 }}>
-            {question.ownerComment.label}
-          </Text>
-          <Text style={{ fontSize: 9, color: C.text2, lineHeight: 1.5 }}>
-            “{question.ownerComment.text}”
-          </Text>
-        </View>
-      ) : null}
+/**
+ * What the respondents wrote at the end of the section, about the section
+ * as a whole (M0046), after its questions. Nothing is drawn when there are
+ * none (cycles without the field).
+ */
+function SectionCommentsBlock({ section }: { section: SectionReport }) {
+  const hasAny =
+    section.selfComment !== null ||
+    section.ownerComment !== null ||
+    section.comments.length > 0;
+  if (!hasAny) return null;
+  return (
+    <View style={{ marginTop: 16 }}>
+      <Text style={{ fontSize: 10, fontWeight: 600, color: C.text }}>
+        Comentários sobre a seção
+      </Text>
+      <CommentQuotes
+        selfComment={section.selfComment}
+        ownerComment={section.ownerComment}
+        comments={section.comments}
+      />
+    </View>
+  );
+}
 
-      {question.comments.map((comment, index) => (
-        <View
-          key={index}
-          style={{
-            marginTop: 6,
-            marginLeft: 2,
-            paddingLeft: 8,
-            borderLeftWidth: 2,
-            borderLeftColor: C.border,
-          }}
-        >
-          <Text style={{ fontSize: 9, color: C.text2, lineHeight: 1.5 }}>
-            “{comment.text}”
-          </Text>
-        </View>
+/**
+ * The comments of a question or of a section, in one order and one style:
+ * the self-assessment's (identified: the evaluatee wrote it; only for
+ * readers allowed to see it, M0038), the identified feedback owner's (M0043,
+ * cycles started before 14/12/2026), then the anonymous ones, without
+ * attribution.
+ */
+function CommentQuotes({
+  selfComment,
+  ownerComment,
+  comments,
+}: {
+  selfComment: string | null;
+  ownerComment: { label: string; text: string } | null;
+  comments: { text: string }[];
+}) {
+  return (
+    <>
+      {selfComment !== null ? (
+        <Quote label="Autoavaliação" text={selfComment} ruleColor={C.text} />
+      ) : null}
+      {ownerComment ? (
+        <Quote
+          label={ownerComment.label}
+          text={ownerComment.text}
+          ruleColor={C.sonar500}
+        />
+      ) : null}
+      {comments.map((comment, index) => (
+        <Quote key={index} text={comment.text} ruleColor={C.border} />
       ))}
+    </>
+  );
+}
+
+/** One quoted comment. An identified one carries its label and a darker
+ *  rule; an anonymous one has neither. */
+function Quote({
+  text,
+  label,
+  ruleColor,
+}: {
+  text: string;
+  label?: string;
+  ruleColor: string;
+}) {
+  return (
+    <View
+      style={{
+        marginTop: 6,
+        marginLeft: 2,
+        paddingLeft: 8,
+        borderLeftWidth: 2,
+        borderLeftColor: ruleColor,
+      }}
+    >
+      {label ? (
+        <Text style={{ fontSize: 8, color: C.text3 }}>{label}</Text>
+      ) : null}
+      <Text style={{ fontSize: 9, color: C.text2, lineHeight: 1.5 }}>
+        “{text}”
+      </Text>
     </View>
   );
 }

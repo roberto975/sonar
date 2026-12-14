@@ -37,8 +37,8 @@ responsável pelo feedback, M0043).
 | 3 | Agrupamento ciente do responsável: função pura e testes, sem mudar comportamento | 1 | não | mergeado (#101) |
 | 4 | M0045, worker de fechamento e os leitores do quórum | 1 | sim | mergeado (#102), M0045 aplicada |
 | 5 | Wizard, ativação, avisos, relatório, PDF e documentação | 1 | não | mergeado (#103) |
-| 6 | M0046 e worker: comentário de seção no pipeline | 3 | sim | aberto; **M0046 a aplicar** (dev, depois produção) |
-| 7 | Relatório e PDF leem o comentário de seção | 3 | não | a fazer |
+| 6 | M0046 e worker: comentário de seção no pipeline | 3 | sim | aberto (#104); **M0046 a aplicar** (dev, depois produção) |
+| 7 | Relatório e PDF leem o comentário de seção | 3 | não | aberto |
 | 8 | Wizard, formulário e API gravam o comentário de seção; documentação | 3 | não | a fazer |
 | 9 | Roteiro de teste da rodada e remoção do `docs/PLANO-DIRETORIA.md` | — | não | a fazer |
 
@@ -161,6 +161,16 @@ que fecha a rodada (PR 9).
     funcionam como antes;
   - no banco, os ciclos ativos e encerrados ficam com
     `section_comments = 'off'` e os rascunhos com `'optional'`.
+- **Comentário de seção no relatório (PR 7):**
+  - relatórios de ciclos já encerrados abrem iguais, na tela e no PDF
+    (nenhum tem comentário de seção);
+  - depois do PR 8, num ciclo novo encerrado: cada seção que recebeu
+    comentários mostra, depois das perguntas, "Comentários sobre a seção",
+    com os dos avaliadores sem nome e o da autoavaliação rotulado;
+  - o filtro por grupo deixa só os comentários de seção daquele grupo;
+  - a nota final e as médias são as mesmas com e sem esses comentários;
+  - no PDF, o bloco vem no fim de cada seção; seção sem comentário não tem
+    o bloco.
 
 ---
 
