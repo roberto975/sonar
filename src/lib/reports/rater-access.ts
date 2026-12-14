@@ -18,14 +18,27 @@
  * else as evaluatee: the self-assessment never blocks, and an unanswered
  * assignment put nothing into the data.
  *
+ * One reader who answered anonymously does read the report: the evaluatee's
+ * FEEDBACK OWNER (M0045, decision 14/12/2026). The rule above exists
+ * because of what subtraction leaves; for the owner, the closing grouping
+ * already counted the floors without their own answer
+ * (src/lib/anonymity/grouping.ts), so what is left after subtracting is a
+ * pair at the floor, or three in a named group, as for any other reader.
+ * So an admin is not "rated" for an evaluatee they are the feedback owner
+ * of. Nobody else gets this: the grouping discounts one person only.
+ *
  * The app applies the rule first, so the admin gets a clear message instead
  * of an empty report; RLS (M0037) holds even if a code path forgets.
  */
 
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, isNull, ne, or } from "drizzle-orm";
 
 import type { Tx } from "@/db";
-import { cycleAssignments, evaluatorRoleCategories } from "@/db/schema";
+import {
+  cycleAssignments,
+  cycleEvaluatees,
+  evaluatorRoleCategories,
+} from "@/db/schema";
 import { FEEDBACK_OWNER_SLUG } from "@/lib/anonymity/structural-roles";
 
 /** The rater count at which subtracting one's own score leaves exactly one
@@ -48,23 +61,34 @@ export function finalScoreExposesCoRater(input: {
 
 /**
  * The evaluatees `userId` rated in `cycleId` (completed, non-self
- * assignments). Runs under the caller's tenant context: an admin reads their
- * own assignments like any other company row.
+ * assignments), minus those `userId` is the feedback owner of. Runs under
+ * the caller's tenant context: an admin reads their own assignments like
+ * any other company row.
  */
 export async function getEvaluateesRatedBy(
   tx: Tx,
   cycleId: string,
   userId: string,
 ): Promise<Set<string>> {
-  // The feedback owner's identified evaluation (M0043) is not "rated":
-  // those answers are shown, named, in the report; nothing hidden to
-  // subtract them from. Same rule as the M0043 policies.
+  // Two evaluations are not "rated", the same two the M0045 policies skip:
+  //   - the identified one under `feedback_owner` (cycles started before
+  //     M0045): those answers are shown, named, in the report; nothing
+  //     hidden to subtract them from;
+  //   - any evaluation by the evaluatee's feedback owner: the closing
+  //     grouping left that answer out of the floors.
   const rows = await tx
     .select({ evaluateeId: cycleAssignments.evaluateeId })
     .from(cycleAssignments)
     .innerJoin(
       evaluatorRoleCategories,
       eq(evaluatorRoleCategories.id, cycleAssignments.evaluatorRoleCategoryId),
+    )
+    .leftJoin(
+      cycleEvaluatees,
+      and(
+        eq(cycleEvaluatees.cycleId, cycleAssignments.cycleId),
+        eq(cycleEvaluatees.evaluateeId, cycleAssignments.evaluateeId),
+      ),
     )
     .where(
       and(
@@ -73,6 +97,10 @@ export async function getEvaluateesRatedBy(
         ne(cycleAssignments.evaluateeId, userId),
         eq(cycleAssignments.isCompleted, true),
         ne(evaluatorRoleCategories.slug, FEEDBACK_OWNER_SLUG),
+        or(
+          isNull(cycleEvaluatees.feedbackOwnerId),
+          ne(cycleEvaluatees.feedbackOwnerId, userId),
+        ),
       ),
     );
   return new Set(rows.map((row) => row.evaluateeId));

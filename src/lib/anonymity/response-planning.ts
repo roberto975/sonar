@@ -67,7 +67,15 @@ export function planEvaluateeResponses(input: {
    *  the floors. The owner's rows are planned like everyone else's and
    *  carry the same slug as the rest of their group. */
   ownerAnonymousCategoryId?: string | null;
-}): { rows: PlannedResponse[]; omitted: number; buckets: ReportBucketMeta[] } {
+}): {
+  rows: PlannedResponse[];
+  omitted: number;
+  buckets: ReportBucketMeta[];
+  /** The grouping's verdict: this evaluatee has a report (§3.5 floor,
+   *  counted without the owner's own anonymous answer). The worker persists
+   *  it to cycle_report_meta.quorum_met (M0045); readers never recompute it. */
+  quorumMet: boolean;
+} {
   const result = simulateGrouping({
     countsByCategoryId: input.completedCountsByCategoryId,
     categories: input.categories,
@@ -139,5 +147,5 @@ export function planEvaluateeResponses(input: {
       comment: answer.comment,
     });
   }
-  return { rows, omitted, buckets };
+  return { rows, omitted, buckets, quorumMet: result.minimumMet };
 }

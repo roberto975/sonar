@@ -22,9 +22,11 @@
  * Per (closed) evaluatee it (1) applies the §3.5 grouping (via
  * `planEvaluateeResponses` → the single source of truth `simulateGrouping`)
  * and batch-inserts shuffled `responses` (NO evaluator_id, DATE only), and
- * (2) writes a `cycle_report_meta` row: the non-self respondent count and the
- * weighted final score (computeFinalScores). Step 2 exists because a member
- * CANNOT read those at report time — member RLS on `cycle_assignments` is
+ * (2) writes a `cycle_report_meta` row: the non-self respondent count, the
+ * grouping's verdict on whether there is a report at all (quorum_met,
+ * M0045) and the weighted final score (computeFinalScores). Step 2 exists
+ * because a member CANNOT read those at report time — member RLS on
+ * `cycle_assignments` is
  * evaluator-scoped, and the section weights live on the assignment-side
  * snapshot template. The privileged worker computes them once, here, and
  * persists ONLY the aggregates (no per-evaluator data, nothing about who
@@ -96,6 +98,7 @@ type MetaRow = {
   cycleId: string;
   evaluateeId: string;
   nonSelfRespondentCount: number;
+  quorumMet: boolean;
   finalScore: string | null;
   finalScoreSelf: string | null;
   buckets: ReportBucketMeta[];
@@ -104,6 +107,50 @@ type MetaRow = {
 /** numeric → 2-decimal string for the DB, or null. */
 function toNumericString(value: number | null): string | null {
   return value === null ? null : value.toFixed(2);
+}
+
+/**
+ * The evaluatee's feedback owner, as the grouping needs them: the name (the
+ * label of the identified bucket, in cycles started before M0045) and the
+ * category of their COMPLETED evaluation of this person, when there is one
+ * (M0045: their own anonymous answer does not count toward the floors of
+ * its group; grouping.ts).
+ *
+ * Read from cycle_evaluatees and cycle_assignments, the identity side. The
+ * buffer is not touched: no answer is tied to the owner here. The grouping
+ * only learns which category holds one answer that the report's reader
+ * already knows. One person has at most one assignment per evaluatee in a
+ * cycle (unique constraint), so the join yields at most one row.
+ */
+async function loadFeedbackOwner(
+  tx: Tx,
+  cycleId: string,
+  evaluateeId: string,
+): Promise<{ name: string; answeredInCategoryId: string | null } | null> {
+  const [owner] = await tx
+    .select({
+      name: users.name,
+      answeredInCategoryId: cycleAssignments.evaluatorRoleCategoryId,
+    })
+    .from(cycleEvaluatees)
+    .innerJoin(users, eq(users.id, cycleEvaluatees.feedbackOwnerId))
+    .leftJoin(
+      cycleAssignments,
+      and(
+        eq(cycleAssignments.cycleId, cycleEvaluatees.cycleId),
+        eq(cycleAssignments.evaluateeId, cycleEvaluatees.evaluateeId),
+        eq(cycleAssignments.evaluatorId, cycleEvaluatees.feedbackOwnerId),
+        eq(cycleAssignments.isCompleted, true),
+      ),
+    )
+    .where(
+      and(
+        eq(cycleEvaluatees.cycleId, cycleId),
+        eq(cycleEvaluatees.evaluateeId, evaluateeId),
+      ),
+    )
+    .limit(1);
+  return owner ?? null;
 }
 
 /**
@@ -208,20 +255,9 @@ export async function runClosingShuffle(tx: Tx): Promise<ShuffleResult> {
       ? (completedCountsByCategoryId[selfCategory.id] ?? 0) > 0
       : false;
 
-    // The feedback owner's name labels their identified bucket (M0043).
-    const [ownerRow] = await tx
-      .select({ name: users.name })
-      .from(cycleEvaluatees)
-      .innerJoin(users, eq(users.id, cycleEvaluatees.feedbackOwnerId))
-      .where(
-        and(
-          eq(cycleEvaluatees.cycleId, cycleId),
-          eq(cycleEvaluatees.evaluateeId, evaluateeId),
-        ),
-      )
-      .limit(1);
+    const owner = await loadFeedbackOwner(tx, cycleId, evaluateeId);
 
-    const { rows, omitted, buckets } = planEvaluateeResponses({
+    const { rows, omitted, buckets, quorumMet } = planEvaluateeResponses({
       cycleId,
       evaluateeId,
       pendingAnswers: group.map((r) => ({
@@ -233,17 +269,20 @@ export async function runClosingShuffle(tx: Tx): Promise<ShuffleResult> {
       completedCountsByCategoryId,
       categories,
       hasSelfAssessment,
-      feedbackOwnerName: ownerRow?.name ?? null,
+      feedbackOwnerName: owner?.name ?? null,
+      ownerAnonymousCategoryId: owner?.answeredInCategoryId ?? null,
     });
     allRows.push(...rows);
     totalOmitted += omitted;
 
     // --- cycle_report_meta: the aggregates the member can't derive (RLS) ---
 
-    // §3.5 quorum basis: ANONYMOUS respondents. Neither self nor the
-    // feedback owner's identified evaluation counts (M0043). The
-    // low-reliability caveat adds the owner back at read time, because
-    // their scores feed the means (src/lib/reports/aggregate.ts).
+    // ANONYMOUS respondents: neither self nor the identified
+    // `feedback_owner` evaluation of older cycles (M0043); an owner who
+    // answered anonymously is one of them. The low-reliability caveat adds
+    // the identified evaluation back at read time, because its scores feed
+    // the means (src/lib/reports/aggregate.ts). This count is NOT the
+    // quorum: that is `quorumMet`, the grouping's verdict above (M0045).
     const nonSelfRespondentCount = categories
       .filter((c) => !isStructuralRole(c.slug))
       .reduce((sum, c) => sum + (completedCountsByCategoryId[c.id] ?? 0), 0);
@@ -310,6 +349,7 @@ export async function runClosingShuffle(tx: Tx): Promise<ShuffleResult> {
       cycleId,
       evaluateeId,
       nonSelfRespondentCount,
+      quorumMet,
       finalScore: toNumericString(finalScores.evaluators),
       finalScoreSelf: toNumericString(finalScores.self),
       // Composition the report displays ("Pares + Líderes + Gestores (5)") —
@@ -335,6 +375,7 @@ export async function runClosingShuffle(tx: Tx): Promise<ShuffleResult> {
         target: [cycleReportMeta.cycleId, cycleReportMeta.evaluateeId],
         set: {
           nonSelfRespondentCount: sql`excluded.non_self_respondent_count`,
+          quorumMet: sql`excluded.quorum_met`,
           finalScore: sql`excluded.final_score`,
           finalScoreSelf: sql`excluded.final_score_self`,
           buckets: sql`excluded.buckets`,

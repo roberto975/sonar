@@ -78,6 +78,7 @@ export async function GET(
         name: users.name,
         email: users.email,
         nonSelfRespondentCount: cycleReportMeta.nonSelfRespondentCount,
+        quorumMet: cycleReportMeta.quorumMet,
         finalScore: cycleReportMeta.finalScore,
         finalScoreSelf: cycleReportMeta.finalScoreSelf,
       })
@@ -221,6 +222,7 @@ function toSheetRow(
     name: string;
     email: string;
     nonSelfRespondentCount: number;
+    quorumMet: boolean;
     finalScore: string | null;
     finalScoreSelf: string | null;
   },
@@ -236,7 +238,8 @@ function toSheetRow(
   ) {
     return hiddenSheetRow(row, HIDDEN_SITUATION);
   }
-  const hasQuorum = row.nonSelfRespondentCount >= 2;
+  // The closing grouping's verdict (M0045), never a count compared here.
+  const hasQuorum = row.quorumMet;
   return {
     name: row.name,
     email: row.email,

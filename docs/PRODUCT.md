@@ -157,7 +157,7 @@ Aparece apenas quando o ciclo terminou e há respondentes suficientes (ver `ANON
   - Nota média geral (somente respondentes não-self — `self` nunca entra no cálculo)
   - Notas por categoria (liderado/par/líder/gestor + customizadas) **conforme regra de agrupamento** (§3.6 + `ANONYMITY.md` §3.5). Categorias com <3 respondentes são agrupadas com vizinhas na hierarquia; o bucket exibe a **composição completa** do pool (ex.: "Líderes + Gestores"), ordenada por `hierarchy_level`.
   - Autoavaliação (`self`) sempre destacada separadamente, mesmo com 1 respondente (exceção estrutural — o avaliado já sabe o que respondeu).
-- **Por pergunta**: detalhamento por pergunta individual com nota média e distribuição.
+- **Por pergunta**: detalhamento por pergunta individual com a nota média. (A contagem de respostas por nota nunca foi exibida; até 14/12/2026 ela acompanhava os dados do relatório até o navegador, e foi retirada.)
 - **Comentários por pergunta** (nas perguntas com `supports_comment`, modelo C1): comentários textuais embaralhados (ver `ANONYMITY.md` §3.4), exibidos dentro do bloco da pergunta correspondente, rotulados pelo bucket de origem (mesma regra de agrupamento das notas). Não existe comentário final.
 - **Interpretação da pergunta** (M0039): quando a pergunta tem, aparece recolhida abaixo dela no relatório; no PDF, em texto menor logo depois da pergunta.
 - **Comentário da autoavaliação** (M0038): aparece no bloco da pergunta, rotulado "Comentário da autoavaliação" e separado dos comentários anônimos, no relatório e no PDF. Nos ciclos criados antes da M0038, só o próprio avaliado o vê (`ANONYMITY.md` §3.14).

@@ -1,7 +1,12 @@
-import { and, asc, count, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, ne, sql } from "drizzle-orm";
 
 import { withTenant } from "@/db";
-import { cycleAssignments, cycles, users } from "@/db/schema";
+import {
+  cycleAssignments,
+  cycleReportMeta,
+  cycles,
+  users,
+} from "@/db/schema";
 import { type CompanyContext } from "@/lib/auth/context";
 import { isAwaitingClose } from "@/lib/cycles/awaiting-close";
 import { getReportStatus, type ReportStatus } from "@/lib/reports/status";
@@ -17,7 +22,10 @@ import { getReportStatus, type ReportStatus } from "@/lib/reports/status";
  * `listCompanyCyclesOverview` produces the global layer. It returns
  * cycles with their evaluatees and, for each evaluatee, the count of
  * respondents who have completed plus the qualitative report status
- * derived via `getReportStatus()`. Both counts AND the enum are
+ * derived via `getReportStatus()` from the quorum verdict the closing
+ * worker persisted (cycle_report_meta.quorum_met, M0045). The completed
+ * count is progress only: it includes the self-assessment and says
+ * nothing about the anonymity floor. Both counts AND the enum are
  * surfaced — admins legitimately need progress visibility ("3 of 5
  * have responded for Lucia") to manage the cycle. This is information
  * admin already has implicitly via the assignment graph they
@@ -37,6 +45,12 @@ export interface CycleEvaluateeProgress {
   completedCount: number;
   totalCount: number;
   status: ReportStatus;
+  /** For "scheduled": when the reader, as the evaluatee, starts reading
+   *  their own report (M0041). */
+  releaseAt: Date | null;
+  /** The reader rated this person and the result is withheld from them
+   *  (M0037, docs/ANONYMITY.md §3.13): the status above says nothing. */
+  withheldFromReader: boolean;
   /** Evaluator roster for this evaluatee (the assignment graph the admin
    *  authored). Names only — never a per-evaluator completion flag, so
    *  the "x de y concluíram" aggregate can't be resolved to who answered. */
@@ -66,6 +80,7 @@ export async function listCompanyCyclesOverview(
         name: cycles.name,
         status: cycles.status,
         responseWindowEnd: cycles.responseWindowEnd,
+        reportReleaseAt: cycles.reportReleaseAt,
         activatedAt: cycles.activatedAt,
         createdAt: cycles.createdAt,
       })
@@ -141,29 +156,80 @@ export async function listCompanyCyclesOverview(
       rosterByCycleEvaluatee.set(r.cycleId, byEvaluatee);
     }
 
+    // "Is there a report" is the closing grouping's verdict, read from the
+    // meta rows this reader may see. An evaluatee without a visible row has
+    // no report for this reader (nobody answered, or RLS withheld the row).
+    const metaRows = await tx
+      .select({
+        cycleId: cycleReportMeta.cycleId,
+        evaluateeId: cycleReportMeta.evaluateeId,
+        quorumMet: cycleReportMeta.quorumMet,
+      })
+      .from(cycleReportMeta)
+      .where(inArray(cycleReportMeta.cycleId, cycleIds));
+    const quorumByKey = new Map(
+      metaRows.map((r) => [`${r.cycleId} ${r.evaluateeId}`, r.quorumMet]),
+    );
+
+    // The reader's own completed evaluations of other people. Whoever the
+    // reader rated has a meta row once the cycle closes, so a missing one
+    // was withheld by M0037. super_admin never takes part in a cycle.
+    const ratedRows =
+      ctx.role === "admin"
+        ? await tx
+            .select({
+              cycleId: cycleAssignments.cycleId,
+              evaluateeId: cycleAssignments.evaluateeId,
+            })
+            .from(cycleAssignments)
+            .where(
+              and(
+                inArray(cycleAssignments.cycleId, cycleIds),
+                eq(cycleAssignments.evaluatorId, ctx.userId),
+                ne(cycleAssignments.evaluateeId, ctx.userId),
+                eq(cycleAssignments.isCompleted, true),
+              ),
+            )
+        : [];
+    const ratedKeys = new Set(
+      ratedRows.map((r) => `${r.cycleId} ${r.evaluateeId}`),
+    );
+
+    const now = new Date();
     const byCycle = new Map<string, CycleEvaluateeProgress[]>();
     for (const row of progressRows) {
       const cycle = cycleRows.find((c) => c.id === row.cycleId);
       if (!cycle) continue;
       const completed = Number(row.completedCount);
       const total = Number(row.totalCount);
+      const key = `${row.cycleId} ${row.evaluateeId}`;
+      const quorumMet = quorumByKey.get(key);
+      const readerIsEvaluatee = row.evaluateeId === ctx.userId;
       const list = byCycle.get(row.cycleId) ?? [];
       list.push({
         evaluateeId: row.evaluateeId,
         evaluateeName: row.evaluateeName,
         completedCount: completed,
         totalCount: total,
+        // The release date gates only the reader's own report (M0041).
         status: getReportStatus(
           cycle.status as "draft" | "active" | "closed",
-          completed,
+          quorumMet ?? false,
+          readerIsEvaluatee
+            ? { releaseAt: cycle.reportReleaseAt, now }
+            : undefined,
         ),
+        releaseAt: cycle.reportReleaseAt,
+        withheldFromReader:
+          cycle.status === "closed" &&
+          quorumMet === undefined &&
+          ratedKeys.has(key),
         evaluators:
           rosterByCycleEvaluatee.get(row.cycleId)?.get(row.evaluateeId) ?? [],
       });
       byCycle.set(row.cycleId, list);
     }
 
-    const now = new Date();
     return cycleRows.map((c) => ({
       cycleId: c.id,
       cycleName: c.name,

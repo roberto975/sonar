@@ -15,7 +15,6 @@ function question(
     text: `Pergunta ${id}`,
     description: null,
     overall: mean === null ? null : { mean, count: 4 },
-    distribution: [0, 0, 0, 0, 0],
     buckets: [],
     self,
     selfComment: null,

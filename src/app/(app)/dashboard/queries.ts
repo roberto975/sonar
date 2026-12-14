@@ -203,7 +203,7 @@ export async function listEvaluateeReports(
         cycleStatus: cycles.status,
         releaseAt: cycles.reportReleaseAt,
         activatedAt: cycles.activatedAt,
-        nonSelfRespondentCount: cycleReportMeta.nonSelfRespondentCount,
+        quorumMet: cycleReportMeta.quorumMet,
       })
       .from(cycleReportMeta)
       .innerJoin(cycles, eq(cycles.id, cycleReportMeta.cycleId))
@@ -239,7 +239,7 @@ export async function listEvaluateeReports(
           cycleStatus: status,
           releaseAt: row.releaseAt,
           activatedAt: row.activatedAt,
-          status: getReportStatus(status, row.nonSelfRespondentCount, {
+          status: getReportStatus(status, row.quorumMet, {
             releaseAt: row.releaseAt,
             now,
           }),
@@ -306,7 +306,7 @@ export async function listFeedbackDuties(
         evaluateeId: cycleEvaluatees.evaluateeId,
         evaluateeName: users.name,
         jobTitle: cycleEvaluatees.jobTitle,
-        nonSelfRespondentCount: cycleReportMeta.nonSelfRespondentCount,
+        quorumMet: cycleReportMeta.quorumMet,
       })
       .from(cycleEvaluatees)
       .innerJoin(cycles, eq(cycles.id, cycleEvaluatees.cycleId))
@@ -337,7 +337,7 @@ export async function listFeedbackDuties(
       releaseAt: row.releaseAt,
       status: getReportStatus(
         row.cycleStatus as "draft" | "active" | "closed",
-        row.nonSelfRespondentCount ?? 0,
+        row.quorumMet ?? false,
       ),
     }));
   });

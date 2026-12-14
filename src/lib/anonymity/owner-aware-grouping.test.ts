@@ -371,6 +371,8 @@ describe("planning the answers when the owner answered anonymously", () => {
     expect(result.rows).toEqual([]);
     expect(result.omitted).toBe(2);
     expect(result.buckets).toEqual([]);
+    // The verdict the worker persists (cycle_report_meta.quorum_met).
+    expect(result.quorumMet).toBe(false);
   });
 
   it("owner + 2 others: three rows under the same slug, one bucket of 3", () => {
@@ -384,6 +386,7 @@ describe("planning the answers when the owner answered anonymously", () => {
     expect(result.buckets).toEqual([
       { slug: "general", label: "Geral (Pares + Líderes)", count: 3 },
     ]);
+    expect(result.quorumMet).toBe(true);
   });
 
   it("owner + 3 others: the owner's row carries the group's slug, like the rest", () => {
