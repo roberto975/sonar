@@ -8,6 +8,7 @@ import { formatDateBRT } from "@/lib/dates";
 import { firstName } from "@/lib/format/names";
 import { findFeedbackDuty } from "@/lib/reports/feedback-duty";
 import { getEvaluateeReport, type ReportView } from "@/lib/reports/query";
+import { hasIdentifiedOwner } from "@/lib/reports/reading-guide";
 
 /**
  * Sonar — a report seen by its feedback owner (`/devolutivas/[cycleId]/
@@ -21,6 +22,12 @@ import { getEvaluateeReport, type ReportView } from "@/lib/reports/query";
  * The report components speak to the evaluatee ("você"); the page says so
  * at the top instead of rewording them. Same post-grouping data the
  * evaluatee will see, never anything per respondent.
+ *
+ * What the notice says about the owner's own answers depends on the cycle,
+ * like the reading guide (src/lib/reports/reading-guide.ts): since
+ * 14/12/2026 (M0045) they are anonymous and counted out of the floors of
+ * the group they fall in; in cycles started before that, the report carries
+ * the identified feedback-owner bucket with the owner's name.
  */
 export default async function FeedbackReportPage(props: {
   params: Promise<{ cycleId: string; evaluateeId: string }>;
@@ -123,9 +130,22 @@ function FeedbackReportBody({
   return (
     <div className="flex flex-col gap-6">
       <Notice tone="info" title={`Você está vendo o relatório como ${name} vai vê-lo`}>
-        Nos textos abaixo, “você” se refere a {name}. As avaliações dos outros
-        avaliadores são agregadas e sem identificação, como para {name}; a sua
-        aparece com o seu nome, como “Responsável pelo feedback”.
+        Nos textos abaixo, “você” se refere a {name}.{" "}
+        {hasIdentifiedOwner(view.buckets) ? (
+          <>
+            As avaliações dos outros avaliadores são agregadas e sem
+            identificação, como para {name}; a sua aparece com o seu nome, como
+            “Responsável pelo feedback”.
+          </>
+        ) : (
+          <>
+            Todas as avaliações aparecem agregadas e sem identificação, como
+            para {name}, inclusive a sua, se você avaliou. Como você conhece as
+            próprias respostas, o grupo em que elas entraram só aparece
+            separado com pelo menos 3 pessoas além de você; com menos, ele é
+            somado a outro grupo.
+          </>
+        )}
       </Notice>
 
       <DevelopmentReport
