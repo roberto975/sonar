@@ -4,7 +4,7 @@ import { firstName } from "@/lib/format/names";
 import { APP_URL } from "../resend";
 
 /**
- * "Esqueci minha senha" e-mails (PLANO-DIRETORIA PR 17, M0044).
+ * "Esqueci minha senha" e-mails (board request 07/12/2026, M0044).
  *
  *   - buildPasswordResetLink: the answer to a request. `reset` carries a
  *     1h link to /redefinir-senha; `first_access` goes to a user who never

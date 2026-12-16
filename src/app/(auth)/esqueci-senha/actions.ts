@@ -7,7 +7,7 @@ import { processPasswordResetRequest } from "@/lib/auth/password-reset";
 import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
 
 /**
- * "Esqueci minha senha" request (PLANO-DIRETORIA PR 17).
+ * "Esqueci minha senha" request (board request 07/12/2026, M0044).
  *
  * The answer is the same whether the account exists or not, and it goes
  * out BEFORE any lookup: the account check, the token and the e-mail run

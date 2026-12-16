@@ -84,7 +84,7 @@ Seções:
 #### Login (`/login`)
 - Campo email + senha
 - Botão "Entrar"
-- Link "Esqueci minha senha" → `/esqueci-senha` (M0044, PLANO-DIRETORIA PR 17).
+- Link "Esqueci minha senha" → `/esqueci-senha` (M0044).
 - Sem opção de auto-cadastro — usuários são criados pelo admin.
 
 #### Esqueci minha senha (`/esqueci-senha`) e redefinição (`/redefinir-senha?token=...`)

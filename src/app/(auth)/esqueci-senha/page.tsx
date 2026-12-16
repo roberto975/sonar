@@ -5,7 +5,7 @@ import { auth } from "@/auth";
 import { ForgotPasswordForm } from "./ForgotPasswordForm";
 
 /**
- * Sonar — /esqueci-senha (PLANO-DIRETORIA PR 17). Public page in the
+ * Sonar — /esqueci-senha (board request 07/12/2026). Public page in the
  * (auth) group, so it inherits the split-screen shell of /login. A
  * logged-in user is sent to their area: they change the password in
  * /configuracoes instead.

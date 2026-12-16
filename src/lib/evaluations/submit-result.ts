@@ -5,8 +5,9 @@
  * client bundle includes this file.
  *
  * Every failure is a value, never a thrown error, so the form can keep the
- * answers on screen whatever happened (docs/PLANO-DIRETORIA.md §6: if the
- * local answers were discarded, the evaluation is recorded).
+ * answers on screen whatever happened (docs/PRODUCT.md, "Responder
+ * pesquisa": if the local answers were discarded, the evaluation is
+ * recorded).
  */
 
 export type SubmitFailureReason =

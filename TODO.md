@@ -3,195 +3,162 @@
 > Itens que apareceram durante o desenvolvimento e não bloqueiam o roadmap.
 > Cada um tem contexto suficiente pra retomada futura.
 >
-> **Trabalho em andamento** (segunda rodada da diretoria, 14/12/2026): a fila de PRs está na primeira seção abaixo. As decisões de arquitetura estão no `CLAUDE.md` §6. [`docs/PLANO-DIRETORIA.md`](docs/PLANO-DIRETORIA.md) é o registro da primeira rodada (07/12/2026) e sai no último PR desta fila.
+> **Trabalho em andamento** (segunda rodada da diretoria, 14/12/2026): tudo está em produção; falta o ciclo de teste, com o roteiro na primeira seção abaixo. As decisões de arquitetura estão no `CLAUDE.md` §6.
 
 ---
 
-## Segunda rodada da diretoria (14/12/2026)
+## Segunda rodada da diretoria (14/12/2026) — em produção, aguardando o ciclo de teste
 
 Depois da apresentação do sistema, a diretoria pediu cinco mudanças. Uma
 delas desfaz um pedido da primeira rodada (a avaliação identificada do
-responsável pelo feedback, M0043).
+responsável pelo feedback, M0043). As decisões estão no `CLAUDE.md` §6.
 
-1. **Todos os avaliadores anônimos.** O responsável pelo feedback passa a
-   avaliar no meio dos anônimos e continua lendo o relatório. Nada
-   identificado no relatório além da autoavaliação.
-2. **Introdução antes da avaliação**: nome, cargo, período avaliado e
-   propósito em destaque, com a caixa "Declaro que li e entendi o período
-   avaliado e o propósito desta avaliação". Só interface, nada gravado.
-3. **Comentário por seção**: um campo no fim de cada seção, com um segundo
-   "obrigatório: sim/não" na Tela 1. O comentário por pergunta continua
-   como está.
-4. **Nome, cargo e período avaliado em evidência** no cabeçalho da tela de
-   avaliação.
-5. **Prefácio no PDF** (período avaliado, propósito, como ler), depois da
-   capa e antes de qualquer dado.
+| Pedido | Entrega | PRs |
+|---|---|---|
+| 1. Todos os avaliadores anônimos | O responsável pelo feedback avalia no meio dos anônimos e continua lendo o relatório; os mínimos são contados sem a resposta dele (M0045) | #101, #102, #103 |
+| 2. Introdução antes da avaliação | Tela "Antes de começar" com a declaração; propósito obrigatório na Tela 1 | #99 |
+| 3. Comentário por seção | Campo no fim de cada seção, opcional ou obrigatório por ciclo (M0046) | #104, #105, #106 |
+| 4. Nome, cargo e período em evidência | Cabeçalho fixo da avaliação | #99 |
+| 5. Prefácio no PDF | Período, propósito e "Como ler" antes de qualquer dado | #100 |
 
-### Fila de PRs
+Já conferido em 14/12/2026: M0045 e M0046 aplicadas, e `npm run db:check`
+sem erro no branch `dev` e em produção, com as linhas "M0042 OK", "M0043
+OK", "M0045 OK" e "M0046 OK". Isso cobre a estrutura do banco, as policies
+e os gatilhos. Falta o que só um ciclo de verdade mostra: as telas, o PDF e
+o caminho completo. É o roteiro abaixo.
 
-| PR | Conteúdo | Pedido | Migration | Estado |
-|---|---|---|---|---|
-| 0 | Este arquivo, `CLAUDE.md` §5 e §6 | — | não | mergeado (#98) |
-| 1 | Introdução com declaração, cabeçalho, propósito obrigatório na Tela 1 | 2, 4 | não | mergeado (#99) |
-| 2 | Prefácio do PDF | 5 | não | mergeado (#100) |
-| 3 | Agrupamento ciente do responsável: função pura e testes, sem mudar comportamento | 1 | não | mergeado (#101) |
-| 4 | M0045, worker de fechamento e os leitores do quórum | 1 | sim | mergeado (#102), M0045 aplicada |
-| 5 | Wizard, ativação, avisos, relatório, PDF e documentação | 1 | não | mergeado (#103) |
-| 6 | M0046 e worker: comentário de seção no pipeline | 3 | sim | aberto (#104); **M0046 a aplicar** (dev, depois produção) |
-| 7 | Relatório e PDF leem o comentário de seção | 3 | não | aberto (#105) |
-| 8 | Wizard, formulário e API gravam o comentário de seção; documentação | 3 | não | aberto |
-| 9 | Roteiro de teste da rodada e remoção do `docs/PLANO-DIRETORIA.md` | — | não | a fazer |
+**Quando o roteiro passar, esta seção vai para "Resolvidos".**
 
-As duas migrations são aditivas: nada que o código em produção usa deixa de
-ser aceito entre a aplicação da migration e o deploy. Cada uma vai primeiro
-para o branch `dev` do Neon (`npm run db:migrate:dev` + `npm run
-db:check:dev`), depois para produção, e só então o PR é mergeado.
+### Roteiro do ciclo de teste
 
-### O que o PR 4 fechou
+Um ciclo só, com três avaliados montados para cair em três resultados
+diferentes. Marque cada item ao conferir.
 
-- **Quem decide "tem relatório".** O fechamento grava o veredito do
-  agrupamento em `cycle_report_meta.quorum_met` e todos leem dele: o
-  relatório, o dashboard, a planilha de notas, o e-mail de resultados e a
-  home do admin. Esta última era um sexto leitor, que comparava com 2 a
-  contagem de avaliações concluídas (autoavaliação incluída) e podia
-  mostrar "Relatório disponível" sem relatório.
-- **`ReportData.questions[].distribution`** (contagem de respostas por nota,
-  por pergunta) ia para o navegador sem ser exibida. Saiu dos dados do
-  relatório, com um teste que impede a volta.
+**Elenco sugerido** (cinco pessoas além de quem administra):
 
-### Critérios de aceite
+- **L**, líder direto de A, B e C no cadastro. Será o responsável pelo
+  feedback dos três.
+- **A**: avaliado por L e 2 pares. Resultado esperado: um grupo "Geral".
+- **B**: avaliado por L e 3 pares. Resultado esperado: um grupo nomeado.
+  Se o admin que conduz o teste for um desses pares, o roteiro cobre também
+  o "Você avaliou".
+- **C**: avaliado por L e 2 pares, dos quais **um não responde**. Resultado
+  esperado: sem relatório.
+- Todos com cargo preenchido; um modelo com pelo menos 2 seções.
 
-Preenchidos à medida que cada PR entra; viram o roteiro do ciclo de teste
-que fecha a rodada (PR 9).
+#### 1. Criar o ciclo (wizard)
 
-- **Propósito obrigatório (PR 1):**
-  - na Tela 1, "Propósito do ciclo" mostra o texto de exemplo e não deixa
-    avançar vazio ou só com espaços;
-  - um rascunho salvo antes da regra, sem propósito, mostra "Explique o
-    propósito do ciclo (Tela 1)" na Tela 6 e não inicia.
-- **Introdução com declaração (PR 1):**
-  - "Responder" abre a tela "Antes de começar", com o nome, o cargo, o
-    período avaliado e o propósito em letras grandes, o número de perguntas
-    e o prazo;
-  - "Iniciar avaliação" só habilita com a caixa "Declaro que li e entendi o
-    período avaliado e o propósito desta avaliação" marcada;
-  - recarregar a página volta à introdução; "Voltar" leva ao início sem
-    pedir confirmação (nada foi respondido ainda);
-  - na autoavaliação aparece "Esta é a sua autoavaliação", com o nome e o
-    cargo da própria pessoa;
-  - num ciclo iniciado antes desta mudança e sem propósito, o bloco do
-    propósito não aparece e a declaração cita só o período.
-- **Cabeçalho da avaliação (PR 1):** no formulário, nome, cargo e período
-  avaliado aparecem com o mesmo destaque e continuam visíveis ao rolar e
-  ao trocar de seção, inclusive no celular; trocar de seção ainda leva ao
-  título da seção, logo abaixo do cabeçalho.
-- **Prefácio do PDF (PR 2):**
-  - a página 2 é o "Prefácio": período avaliado, propósito do ciclo e "Como
-    ler este relatório", sem nenhuma nota, média ou contagem;
-  - os destaques (e, com menos de 4 avaliadores, o aviso de poucos
-    respondentes) começam na página 3; depois, detalhes da pesquisa,
-    médias e detalhamento, resultado geral;
-  - vale para o PDF do avaliado, o da área Devolutivas e o que o admin
-    baixa;
-  - conferir no papel: o prefácio cabe numa página com um propósito de 500
-    caracteres, e nenhum bloco fica cortado entre páginas;
-  - num ciclo sem propósito, o prefácio traz só o período e o guia.
-- **Agrupamento ciente do responsável (PR 3):** nada muda na tela nem no
-  relatório, porque nenhum caminho passa ainda a categoria do responsável.
-  A regra e os números da decisão (200 composições: 4 e 62 sem a regra, 0 e
-  9 com ela) estão em `src/lib/anonymity/owner-aware-grouping.test.ts`;
-  `npm test` os reproduz.
-- **M0045 e leitores do quórum (PR 4):**
-  - antes do merge: `npm run db:migrate:dev` e `npm run db:check:dev`
-    passam, com as linhas "M0042 OK", "M0043 OK" e "M0045 OK"; depois,
-    ponto de restauração, `npm run db:migrate` e `npm run db:check` em
-    produção;
-  - nada muda para quem responde nem no relatório de um ciclo já
-    encerrado: os relatórios que existiam continuam abrindo e os sem
-    quórum continuam sem relatório (a coluna nova foi preenchida com a
-    regra antiga);
-  - encerrar um ciclo de teste grava o veredito: avaliado com 2 ou mais
-    respondentes anônimos tem relatório, com 1 não tem;
-  - na home do admin, um avaliado só com a autoavaliação e 1 avaliador
-    concluídos mostra "Quórum insuficiente" (antes: "Relatório
-    disponível"); a pessoa que o admin avaliou e cujo resultado ele não lê
-    mostra "Você avaliou"; a linha do próprio admin, antes da data de
-    liberação, mostra a data;
-  - na planilha de notas, a coluna "Situação" segue o mesmo veredito.
-- **Todos os avaliadores anônimos (PR 5):**
-  - na Tela 5 de um ciclo novo, com "Líderes" marcada na Tela 3, o líder
-    direto de cada avaliado já vem como avaliador em "Líderes" e como
-    responsável pelo feedback; na lista, o nome dele aparece com
-    "(responsável pelo feedback)";
-  - o responsável pode ser escolhido entre os avaliadores e um avaliador
-    pode ser escolhido como responsável (antes, um tirava o outro da
-    lista);
-  - com o responsável entre 2 avaliadores, a Tela 5 não salva ("precisa de
-    pelo menos três avaliadores") e a prévia diz que são necessários 2
-    além dele; com 3, salva;
-  - a prévia do agrupamento segue a regra: responsável (líder) + 2 pares
-    mostra "Geral (Pares + Líderes) (3)"; responsável + 3 pares mostra
-    "Pares + Líderes (4)"; 3 liderados + 2 pares + responsável mostra um
-    grupo só de 6;
-  - tirar o líder direto dos avaliadores mostra "Líder direto fora desta
-    avaliação" no card e na Tela 6, sem impedir de seguir; sem "Líderes" na
-    Tela 3, a Tela 5 avisa que o líder não foi sugerido;
-  - ao iniciar o ciclo, o responsável recebe **uma** avaliação da pessoa,
-    na categoria em que foi listado, com o aviso de anonimato comum (não o
-    de "avaliação identificada"); se não foi listado, não recebe nenhuma;
-  - o aviso de anonimato de qualquer avaliação diz quem lê o relatório e
-    que o responsável pode ser um dos avaliadores;
-  - no relatório e no PDF de um ciclo novo não há "Responsável pelo
-    feedback: Nome" em lugar nenhum, e o "Como ler" diz que todos os
-    avaliadores são anônimos;
-  - com o responsável e mais 1 respondente, o ciclo encerra sem relatório
-    ("Quórum insuficiente"); com o responsável e mais 2, o relatório sai
-    com um único grupo "Geral";
-  - o responsável lê o relatório em Devolutivas mesmo tendo avaliado; um
-    admin que é o responsável também baixa o PDF; um admin que avaliou sem
-    ser o responsável continua vendo "Você avaliou";
-  - um ciclo iniciado antes desta mudança continua com a avaliação
-    identificada do responsável no relatório e com o "Como ler" antigo.
-- **M0046, comentário de seção no pipeline (PR 6):**
-  - antes do merge: `npm run db:migrate:dev` e `npm run db:check:dev`
-    passam, com a linha "M0046 OK"; depois, ponto de restauração,
-    `npm run db:migrate` e `npm run db:check` em produção;
-  - nada muda na tela: nenhum caminho grava comentário de seção ainda;
-    responder uma avaliação, encerrar um ciclo e abrir relatório e PDF
-    funcionam como antes;
-  - no banco, os ciclos ativos e encerrados ficam com
-    `section_comments = 'off'` e os rascunhos com `'optional'`.
-- **Comentário de seção no relatório (PR 7):**
-  - relatórios de ciclos já encerrados abrem iguais, na tela e no PDF
-    (nenhum tem comentário de seção);
-  - depois do PR 8, num ciclo novo encerrado: cada seção que recebeu
-    comentários mostra, depois das perguntas, "Comentários sobre a seção",
-    com os dos avaliadores sem nome e o da autoavaliação rotulado;
-  - o filtro por grupo deixa só os comentários de seção daquele grupo;
-  - a nota final e as médias são as mesmas com e sem esses comentários;
-  - no PDF, o bloco vem no fim de cada seção; seção sem comentário não tem
-    o bloco.
-- **Comentário por seção, escrita (PR 8):**
-  - na Tela 1 há dois controles: "Comentários obrigatórios por pergunta" e
-    "Comentário obrigatório por seção"; marcar qualquer um mostra o aviso
-    de risco de estilo de escrita; a Tela 6 e a página do ciclo mostram
-    "Comentário por seção: Obrigatório" ou "Opcional";
-  - com o controle desmarcado, cada seção da avaliação termina com
-    "Comentário sobre a seção", marcado "(opcional)", e dá para enviar sem
-    preencher;
-  - com o controle marcado, a introdução avisa "Cada seção termina com um
-    comentário obrigatório", a aba da seção só fica com ✓ depois do
-    comentário, e "Enviar avaliação" leva à primeira seção sem ele;
-  - o comentário de seção passa pelo mesmo filtro: menos de 20 caracteres,
-    "kkkkk" ou o mesmo texto de um comentário de pergunta ficam em vermelho
-    e bloqueiam o envio, sem apagar nada;
-  - na autoavaliação o campo também aparece, sem o "?" de orientação de
-    anonimato;
-  - um ciclo iniciado antes da M0046 não mostra o campo, na tela nem no
-    relatório;
-  - depois de encerrar, os comentários de seção aparecem no relatório e no
-    PDF (critérios do PR 7), e o PDF traz "Comentário por seção" nos
-    detalhes da pesquisa.
+- [ ] **Tela 1, propósito:** o campo "Propósito do ciclo" mostra o texto de
+      exemplo e não deixa avançar vazio nem só com espaços.
+- [ ] **Tela 1, comentários:** há dois controles, "Comentários obrigatórios
+      por pergunta" e "Comentário obrigatório por seção". Marcar qualquer um
+      mostra o aviso de risco de estilo de escrita. Para o teste, marque o
+      de seção.
+- [ ] **Tela 3:** marque "Pares" e "Líderes".
+- [ ] **Tela 5, sugestão:** L já vem como avaliador em "Líderes" de A, B e C
+      e como responsável pelo feedback dos três; na lista de avaliadores, o
+      nome dele aparece com "(responsável pelo feedback)".
+- [ ] **Tela 5, mínimo:** com L e só 1 par num avaliado, a tela não salva
+      ("precisa de pelo menos três avaliadores") e a prévia diz que são
+      necessários 2 além do responsável.
+- [ ] **Tela 5, prévia do agrupamento:** A (L + 2 pares) mostra "Geral
+      (Pares + Líderes) (3)"; B (L + 3 pares) mostra "Pares + Líderes (4)".
+- [ ] **Tela 5, líder fora:** tirar L dos avaliadores de alguém mostra
+      "Líder direto fora desta avaliação" no card, sem impedir de seguir.
+      Recoloque-o.
+- [ ] **Tela 6:** o resumo mostra "Comentário por seção: Obrigatório" e, em
+      cada avaliado, "Responsável pelo feedback: L (também avalia)".
+- [ ] **Rascunho antigo** (se houver um salvo antes de 14/12, sem
+      propósito): a Tela 6 mostra "Explique o propósito do ciclo (Tela 1)" e
+      não inicia.
+
+#### 2. Convite e introdução
+
+- [ ] **Convite:** o e-mail traz o propósito, o período e o prazo, e não
+      fala em avaliação identificada (L inclusive).
+- [ ] **Antes de começar:** "Responder" abre a introdução com o nome, o
+      cargo, o período avaliado e o propósito em letras grandes, o número de
+      perguntas e o prazo, mais o aviso "Cada seção termina com um
+      comentário obrigatório".
+- [ ] **Declaração:** "Iniciar avaliação" só habilita com a caixa "Declaro
+      que li e entendi o período avaliado e o propósito desta avaliação"
+      marcada. Recarregar a página volta à introdução.
+- [ ] **Autoavaliação:** a introdução diz "Esta é a sua autoavaliação", com
+      o nome e o cargo da própria pessoa.
+
+#### 3. Responder
+
+Respondem: todos os avaliadores de A e de B, as três autoavaliações, e, em
+C, apenas L e um dos pares.
+
+- [ ] **Cabeçalho:** nome, cargo e período avaliado aparecem com o mesmo
+      destaque e continuam visíveis ao rolar e ao trocar de seção. Conferir
+      também no celular, onde o cabeçalho ocupa mais altura.
+- [ ] **Aviso de anonimato:** diz quem lê o relatório e que o responsável
+      pode ser um dos avaliadores, caso em que o relatório só existe com 2
+      respostas além da dele.
+- [ ] **L respondendo:** vê o aviso de anonimato comum, não o de "avaliação
+      identificada", e tem **uma** avaliação por pessoa.
+- [ ] **Comentário de seção obrigatório:** cada seção termina com
+      "Comentário sobre a seção"; a aba só ganha o ✓ depois dele; "Enviar
+      avaliação" sem ele leva à primeira seção incompleta, sem apagar nada.
+- [ ] **Filtro:** no comentário de seção, menos de 20 caracteres, "kkkkk" ou
+      o mesmo texto de um comentário de pergunta ficam em vermelho e
+      bloqueiam o envio.
+- [ ] **Autoavaliação:** o campo de seção também aparece, sem o "?" de
+      orientação de anonimato.
+
+#### 4. Encerrar
+
+Encerre pelo botão "Encerrar ciclo".
+
+- [ ] **Home do admin:** A e B mostram "Relatório disponível"; C mostra
+      "Quórum insuficiente" (L e mais 1 pessoa responderam).
+- [ ] **Página do ciclo:** A tem "Baixar PDF"; na linha de quem o admin
+      avaliou sem ser o responsável (B, se ele foi um dos pares) aparece
+      "Você avaliou" no lugar do botão.
+- [ ] **Planilha de notas:** a coluna "Situação" segue o mesmo resultado
+      (C: "Sem quórum (anonimato)").
+- [ ] **E-mails:** L recebe "relatórios para a sua devolutiva"; os avaliados
+      recebem o aviso com a data de liberação.
+
+#### 5. Relatório e PDF
+
+L lê em "Devolutivas"; o admin baixa o PDF de quem ele não avaliou. O
+avaliado só lê na data de liberação.
+
+- [ ] **Devolutivas:** L abre os relatórios de A e de B mesmo tendo avaliado
+      os dois.
+- [ ] **Composição:** A mostra um único grupo "Geral (Pares + Líderes) (3)";
+      B mostra "Pares + Líderes (4)". Não há "Responsável pelo feedback:
+      Nome" em lugar nenhum.
+- [ ] **Como ler:** diz que todos os avaliadores são anônimos, inclusive o
+      responsável pelo feedback.
+- [ ] **Comentários sobre a seção:** aparecem no fim de cada seção, sem
+      nome; o da autoavaliação vem rotulado. A nota final não muda por causa
+      deles.
+- [ ] **Filtro por grupo** (opcional: este elenco não gera relatório com 2
+      grupos; para ver, dê a B também 3 liderados): deixa só os comentários
+      de seção do grupo escolhido.
+- [ ] **PDF, prefácio:** a página 2 traz o período avaliado, o propósito e
+      "Como ler este relatório", sem nenhuma nota, média ou contagem. Os
+      destaques começam na página 3.
+- [ ] **PDF, layout:** nenhum bloco cortado entre páginas; o prefácio cabe
+      numa página com um propósito de 500 caracteres; "Comentários sobre a
+      seção" fecha cada seção; os detalhes da pesquisa trazem "Comentário
+      por seção: Obrigatório". Esta é a primeira conferência visual do PDF
+      desde 08/12.
+- [ ] **Avaliado na data de liberação:** lê o mesmo relatório.
+
+#### 6. Ciclos anteriores
+
+- [ ] **Relatório de um ciclo encerrado antes de 14/12:** se o responsável
+      respondeu, continua com a avaliação identificada dele ("Responsável
+      pelo feedback: Nome") e com o "Como ler" que fala dela; não tem
+      comentários de seção; o PDF ganha o prefácio.
+- [ ] **Ciclo ativo iniciado antes de 14/12** (se houver): o formulário não
+      mostra o campo de seção, e, sem propósito, a introdução mostra só o
+      período.
 
 ---
 

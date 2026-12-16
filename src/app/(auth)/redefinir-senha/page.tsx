@@ -8,7 +8,7 @@ import { SetPasswordForm } from "../SetPasswordForm";
 import { resetPasswordAction } from "./actions";
 
 /**
- * Sonar — /redefinir-senha?token=… (PLANO-DIRETORIA PR 17, M0044).
+ * Sonar — /redefinir-senha?token=… (board request 07/12/2026, M0044).
  *
  * Same three steps as /onboarding: bounce a logged-in user, check the
  * token shape, then peek (read-only, so a mail scanner opening the link

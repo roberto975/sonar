@@ -40,9 +40,10 @@ import { RespondentNotice } from "./RespondentNotice";
  * is_completed (src/lib/evaluations/submit.ts).
  *
  * The answers leave the screen only once the server confirmed they are
- * recorded (docs/PLANO-DIRETORIA.md §6). Any failure (expired session,
- * connection, server error) is shown under the button and the form stays
- * as it is, so the person fixes the cause and clicks Enviar again.
+ * recorded (docs/PRODUCT.md, "Responder pesquisa"). Any failure (expired
+ * session, connection, server error) is shown under the button and the
+ * form stays as it is, so the person fixes the cause and clicks Enviar
+ * again.
  *
  * The evaluatee's name, job title and the evaluated period are pinned at
  * the top with the same weight (EvaluationSubject; board request

@@ -21,8 +21,8 @@ import { audit, type CronStep } from "@/lib/logger";
  * ciclo" (activateCycle) only. Auth: src/lib/cron/authorization.ts. `/api/*`
  * is outside the proxy matcher, so this handler gates itself (CLAUDE.md §7).
  *
- * Every outcome leaves a line in the audit trail (docs/PLANO-DIRETORIA.md
- * PR 5; until 08/12/2026 the route failed without a trace):
+ * Every outcome leaves a line in the audit trail (CLAUDE.md §5; until
+ * 08/12/2026 the route failed without a trace):
  *   - cron.request_rejected: the 401, with the reason;
  *   - cron.step_failed: a step threw, with the step and the error's name and
  *     code. Never the message: it can carry query parameters, such as
