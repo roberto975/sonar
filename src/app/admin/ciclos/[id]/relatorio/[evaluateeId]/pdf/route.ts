@@ -81,7 +81,7 @@ export async function GET(
   }
   if (view.status !== "available" || !view.data?.hasAnyNonSelf) {
     return new Response(
-      "Relatório não disponível para este avaliado (ciclo em andamento ou sem o quórum mínimo de 2 avaliadores).",
+      "Relatório não disponível para este avaliado (ciclo em andamento ou sem o número mínimo de avaliadores para preservar o anonimato).",
       { status: 409, headers: { "Content-Type": "text/plain; charset=utf-8" } },
     );
   }

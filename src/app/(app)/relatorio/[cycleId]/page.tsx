@@ -21,8 +21,9 @@ import { Notice } from "./ReportHeadline";
  *
  * Released only when the cycle is CLOSED with quorum (getReportStatus):
  *   - collecting  → cycle still open, no report yet.
- *   - unavailable → closed without ≥2 non-self respondents. NEVER-CUT: we show
- *                   an honest message, not a thinned-out report.
+ *   - unavailable → closed without quorum (cycle_report_meta.quorum_met,
+ *                   M0045). NEVER-CUT: we show an honest message, not a
+ *                   thinned-out report.
  *   - available   → render. A low-reliability caveat rides along when there
  *                   were fewer than 4 non-self respondents (docs/LIMITS.md §2).
  *
