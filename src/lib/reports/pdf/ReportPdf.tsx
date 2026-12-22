@@ -26,6 +26,7 @@ import {
 } from "@/lib/reports/aggregate";
 import {
   computeHighlights,
+  convergenceSummary,
   type GapItem,
   type HighlightItem,
   type ReportHighlights,
@@ -59,7 +60,9 @@ import {
  *       comes from the answers: the reader gets the context before any
  *       number.
  *   P3  the low-reliability caveat and the highlights: strengths,
- *       opportunities, self vs group gaps (highlights.ts).
+ *       opportunities, self vs group convergences and gaps (highlights.ts).
+ *       Each list is one unbreakable block; with long questions the last
+ *       ones move whole to a second page, and the pages below shift by one.
  *   P4  survey details (the composition) — evaluatee, cycle, periods,
  *       response deadline, closing date, scale (name + 5 labels), comments
  *       policy, final buckets. Bucket LABELS + COUNTS only, never evaluator
@@ -550,6 +553,9 @@ function HighlightsSection({
             items={highlights.opportunities}
             empty="Nenhuma pergunta ficou abaixo das demais."
           />
+          {highlights.comparableCount > 0 && (
+            <ConvergenceBlock highlights={highlights} />
+          )}
           {highlights.hasSelf && <GapBlock items={highlights.gaps} />}
         </View>
       )}
@@ -631,11 +637,33 @@ function HighlightBlock({
   );
 }
 
+/** Same list and same count sentence as the screen (highlights.ts). */
+function ConvergenceBlock({ highlights }: { highlights: ReportHighlights }) {
+  const { convergences, convergenceCount } = highlights;
+  const summary = convergenceSummary(highlights, "a autoavaliação");
+  const hint =
+    convergenceCount > convergences.length
+      ? `${summary} Abaixo, as ${convergences.length} mais próximas.`
+      : summary;
+  return (
+    <View wrap={false} style={{ marginBottom: 16 }}>
+      <HighlightHeader title="Sua visão e a do grupo: convergências" hint={hint} />
+      {convergences.map((item) => (
+        <HighlightRow
+          key={item.questionId}
+          item={item}
+          value={`Você ${formatMean(item.self)} · Aval. ${formatMean(item.mean)}`}
+        />
+      ))}
+    </View>
+  );
+}
+
 function GapBlock({ items }: { items: GapItem[] }) {
   return (
     <View wrap={false} style={{ marginBottom: 16 }}>
       <HighlightHeader
-        title="Sua visão e a do grupo"
+        title="Sua visão e a do grupo: divergências"
         hint="As perguntas em que a autoavaliação mais se afastou da média dos avaliadores (mais de meio ponto)."
       />
       {items.length === 0 ? (

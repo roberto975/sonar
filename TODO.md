@@ -30,8 +30,8 @@ decisões estão no `CLAUDE.md` §6 (itens 9 a 13).
 
 | PR | Conteúdo | Pedido | Migration | Estado |
 |---|---|---|---|---|
-| 0 | Este arquivo e `CLAUDE.md` §5 e §6 | — | não | aberto |
-| 1 | Convergências: `highlights.ts` com testes, tela e PDF | 4 | não | a fazer |
+| 0 | Este arquivo e `CLAUDE.md` §5 e §6 | — | não | #110 |
+| 1 | Convergências: `highlights.ts` com testes, tela e PDF | 4 | não | aberto |
 | 2 | "Tornar administrador": ação do `super_admin`, evento na trilha, documentação | 5 | não | a fazer |
 | 3 | M0047: tabela `report_releases` só de inserção, as 4 policies de leitura com "ou liberado antes", marcador do lembrete em `cycles`, testes no `db:check`. Sem mudar comportamento | 1, 3 | sim | a fazer |
 | 4 | Leitores: `getReportStatus` e chamadores (painel, relatório, PDF, planilha, página do ciclo) consideram a liberação; o e-mail de resultado na data pula quem já foi liberado | 1 | não | a fazer |
@@ -67,6 +67,15 @@ mergeado. Os PRs 4 a 7 dependem dela.
 
 Preenchidos à medida que cada PR entra; viram o roteiro do ciclo de teste
 que fecha a rodada (PR 8).
+
+- **Convergências (PR 1).** No relatório de quem tem autoavaliação, entre
+  "Oportunidades" e as divergências aparece "Sua visão e a do grupo:
+  convergências", com "Em N de M perguntas…" e até 3 perguntas, cada uma
+  com "Você X · Avaliadores Y" a no máximo 0,5 de distância. Nenhuma
+  pergunta aparece nas duas listas. Sem autoavaliação, as duas somem. No
+  PDF, a mesma lista na página dos destaques; com perguntas longas, as
+  divergências passam inteiras para a página seguinte (conferir que nenhum
+  bloco é cortado).
 
 ---
 

@@ -2,10 +2,12 @@
  * Sonar — report highlights (PURE). Board request 07/12/2026, item 8a:
  * the report opens on development, not on a grade.
  *
- * Three short lists, all read from the report the person already sees
+ * Four short lists, all read from the report the person already sees
  * (`ReportData`, post-grouping), so they expose nothing new:
  *   - strengths: the questions with the highest evaluators' mean;
  *   - opportunities: the questions with the lowest mean;
+ *   - convergences: the questions where the self-assessment sits closest to
+ *     the evaluators' mean (board request 21/12/2026, item 4);
  *   - gaps: the questions where the self-assessment sits furthest from the
  *     evaluators' mean.
  *
@@ -22,6 +24,11 @@
  *   - a gap counts only past half a point on the 1–5 scale, the same
  *     10-point threshold of the headline label (PERCEPTION_GAP_THRESHOLD,
  *     0–100 = mean / 5 × 100);
+ *   - a convergence is the exact complement: up to half a point, the same
+ *     comparison with the sign flipped, so no question is in both lists and
+ *     every question with a self score is in one of them;
+ *   - with few evaluators many questions tie at the same distance, so the
+ *     convergences carry the count ("N of M questions") next to the 3 closest;
  *   - ties keep the report order (section, then question position).
  */
 
@@ -51,9 +58,31 @@ export interface GapItem extends HighlightItem {
 export interface ReportHighlights {
   strengths: HighlightItem[];
   opportunities: HighlightItem[];
+  /** The closest self vs evaluators questions, nearest first. */
+  convergences: GapItem[];
+  /** How many questions converge; `convergences` lists at most 3 of them. */
+  convergenceCount: number;
+  /** Questions with both a self score and an evaluators' mean. */
+  comparableCount: number;
   gaps: GapItem[];
   /** Whether there is any self-assessment to compare against. */
   hasSelf: boolean;
+}
+
+/**
+ * The sentence that counts the convergences. One text for the screen and the
+ * PDF, which only name the self-assessment differently ("a sua autoavaliação"
+ * for the person, "a autoavaliação" on paper).
+ */
+export function convergenceSummary(
+  highlights: Pick<ReportHighlights, "convergenceCount" | "comparableCount">,
+  selfAssessmentLabel: string,
+): string {
+  const { convergenceCount, comparableCount } = highlights;
+  const reach = `${selfAssessmentLabel} ficou a até meio ponto da média dos avaliadores.`;
+  if (convergenceCount === 0) return `Em nenhuma pergunta ${reach}`;
+  const noun = comparableCount === 1 ? "pergunta" : "perguntas";
+  return `Em ${convergenceCount} de ${comparableCount} ${noun}, ${reach}`;
 }
 
 export function computeHighlights(data: ReportData): ReportHighlights {
@@ -89,17 +118,27 @@ export function computeHighlights(data: ReportData): ReportHighlights {
     .slice(0, HIGHLIGHT_COUNT)
     .map((entry) => entry.item);
 
-  const gaps: GapItem[] = answered
-    .flatMap(({ item, self }) =>
-      self === null ? [] : [{ ...item, self, gap: self - item.mean }],
-    )
-    .filter((item) => Math.abs(item.gap) > QUESTION_GAP_THRESHOLD)
+  const comparable: GapItem[] = answered.flatMap(({ item, self }) =>
+    self === null ? [] : [{ ...item, self, gap: self - item.mean }],
+  );
+  const isGap = (item: GapItem) => Math.abs(item.gap) > QUESTION_GAP_THRESHOLD;
+
+  const gaps = comparable
+    .filter(isGap)
     .sort((a, b) => Math.abs(b.gap) - Math.abs(a.gap))
+    .slice(0, HIGHLIGHT_COUNT);
+
+  const converging = comparable.filter((item) => !isGap(item));
+  const convergences = [...converging]
+    .sort((a, b) => Math.abs(a.gap) - Math.abs(b.gap))
     .slice(0, HIGHLIGHT_COUNT);
 
   return {
     strengths,
     opportunities,
+    convergences,
+    convergenceCount: converging.length,
+    comparableCount: comparable.length,
     gaps,
     hasSelf: data.questions.some((q) => q.self !== null),
   };
