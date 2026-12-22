@@ -146,7 +146,7 @@ A árvore acima é o desenho original; a estrutura real segue esse espírito com
 
 ---
 
-## 5. Estado atual (14/12/2026)
+## 5. Estado atual (22/12/2026)
 
 - ✅ V1 entregue e em uso pela Jobin: auth (login + onboarding + JWT Plano B), multi-tenancy (RLS forçada + `sonar_app`), CRUDs admin, wizard de ciclo (6 telas), pipeline anônimo completo (submit single-session → `pending_submissions` → shuffle de fechamento → `responses`), relatório + PDF do avaliado, exports do admin (PDF por avaliado + planilha de notas), e-mails (onboarding, convite, lembrete, resultados), headers de segurança, rate limit, `/api/audit/schema-hash`, `/configuracoes`, trilha externa (Better Stack), README + LICENSE.
 - ✅ 47 migrations (M0000–M0046); testes vitest no CI (lint/typecheck/test/build).
@@ -156,15 +156,16 @@ A árvore acima é o desenho original; a estrutura real segue esse espírito com
 - ✅ Dependências atualizadas em 08/12/2026 (Next 16.4.5, Auth.js beta.32, zod, ws e as indiretas). Os alertas restantes estão triados em `TODO.md`.
 - ✅ Mudanças pedidas pela diretoria em 07/12/2026 em produção (PRs #76–#97) e apresentadas à diretoria: relatório com liberação posterior e responsável pelo feedback, interpretação das perguntas, cargo e líder direto, filtro de comentários, autoavaliação identificada, relatório orientado a desenvolvimento, reset de senha.
 - 🔄 **Em validação: segunda rodada da diretoria (14/12/2026), em produção desde o mesmo dia** (PRs #98–#106, M0045 e M0046; `db:check` sem erro no `dev` e em produção). Cinco mudanças: todos os avaliadores anônimos (desfaz a avaliação identificada do responsável pelo feedback, M0043, para ciclos novos), introdução com declaração antes da avaliação, comentário por seção, cabeçalho da avaliação e prefácio no PDF. As decisões estão na §6. Falta o ciclo de teste; o roteiro está no **`TODO.md`**.
+- 🔄 **Na fila: terceira rodada da diretoria (21/12/2026).** Cinco pedidos: o responsável pelo feedback libera o relatório antes da data, placar de devolutivas liberadas na página do ciclo, lembrete por e-mail nos três dias anteriores à data, seção de convergências no relatório e um segundo administrador na Jobin. Decididos e ainda não implementados: as decisões estão na §6 e a fila de PRs no **`TODO.md`**.
 - ⬜ Cláusula contratual com Jobin não revisada juridicamente.
 
-**Próximo marco**: ciclo de teste com as mudanças da segunda rodada, pelo roteiro do `TODO.md`, com a primeira conferência visual das telas novas e do PDF.
+**Próximo marco**: a fila da terceira rodada (`TODO.md`), fechada por um ciclo de teste que cobre também o roteiro da segunda rodada.
 
 ---
 
 ## 6. Decisões pendentes
 
-Nenhuma aberta hoje. As quatro originais foram decididas (registro mantido pra rastreabilidade; decisão nova que afete arquitetura entra aqui antes de virar código). As da segunda rodada da diretoria vêm depois delas.
+Nenhuma aberta hoje. As quatro originais foram decididas (registro mantido pra rastreabilidade; decisão nova que afete arquitetura entra aqui antes de virar código). As da segunda e da terceira rodada da diretoria vêm depois delas.
 
 1. **Serviço de logging externo** → **Better Stack** (2026-06-11). Logger central em `src/lib/logger.ts`; workspace separado; detalhes e limites em `ANONYMITY.md` §3.11.
 2. **Hash do schema em produção** → **runtime** (2026-06-10). `GET /api/audit/schema-hash` lê o catálogo na hora — hash commitado poderia envelhecer; o catálogo não.
@@ -187,6 +188,21 @@ Cada uma migrou para a §2, `PRODUCT.md` e `ANONYMITY.md` no PR que a implemento
 6. **Comentário por seção** (PRs 6 a 8, M0046; implementada, ver `PRODUCT.md` §3.5 e `ANONYMITY.md` §3.4). Um campo no fim de cada seção e um segundo toggle na Tela 1 ("obrigatório por seção"); com o toggle desligado, o campo aparece como opcional. O comentário por pergunta e o toggle dele não mudam. As linhas vão nas **mesmas tabelas** (`pending_submissions` e `responses`), com um CHECK que garante uma das duas formas (pergunta com nota, ou seção com comentário e sem nota). Motivo: as regras de quem lê `responses` já mudaram quatro vezes (M0037, M0041, M0042, M0043), e uma segunda tabela teria de espelhá-las para sempre; uma regra aplicada numa e esquecida na outra seria vazamento. Ciclos já ativos ficam sem o campo.
 7. **Introdução com declaração e propósito obrigatório** (PR 1). Antes do formulário, a pessoa vê quem avalia, o cargo, o período avaliado e o propósito do ciclo, e marca "Declaro que li e entendi o período avaliado e o propósito desta avaliação". A declaração vive só na tela: não é gravada nem registrada em log. O propósito passa a ser obrigatório na Tela 1 para ciclos novos. No cabeçalho da avaliação, nome, cargo (o congelado no ciclo, M0040) e período ficam em evidência; isso substitui a decisão de 07/12/2026 de mostrar o período só como texto.
 8. **Prefácio no PDF** (PR 2). Depois da capa e antes de qualquer dado: período avaliado, propósito e "Como ler este relatório".
+
+### Terceira rodada da diretoria — decididas em 22/12/2026
+
+Pedidos de 21/12/2026. **Decididas e ainda não implementadas**: cada uma migra para a §2, `PRODUCT.md` e `ANONYMITY.md` no PR que a implementar (fila no `TODO.md`). Nenhuma cria leitor novo de relatório nem dado novo sobre respostas.
+
+9. **Liberação antecipada pelo responsável pelo feedback** (PRs 3 a 5, M0047). Um botão na página da devolutiva libera o relatório daquele avaliado antes da data do ciclo. A data continua valendo para quem não for liberado.
+   - a liberação é uma linha numa tabela nova, `report_releases` (ciclo, avaliado, quem liberou, quando), **só de inserção**: sem UPDATE nem DELETE para `sonar_app`, então a liberação não se desfaz. `cycles.report_release_at` e `cycle_evaluatees` não mudam;
+   - **só o responsável pelo feedback daquele avaliado libera**, com o ciclo encerrado e antes da data. O admin não libera; acompanha pelo placar (decisão 10). Motivo: o botão registra que a conversa de devolutiva aconteceu, e quem sabe disso é quem a conduziu;
+   - "o avaliado já lê" passa a ser "a data chegou **ou** existe a linha de liberação". A regra roda nos mesmos três lugares da M0041, que precisam concordar: as 4 policies de leitura do avaliado, `getReportStatus` com os chamadores dele, e a escolha dos destinatários de e-mail (o aviso sai para a pessoa na hora da liberação; o envio da data pula quem já foi liberado);
+   - quem ficou **sem quórum** também é liberado: o botão vira "Liberar aviso" e o avaliado passa a ver, antes da data, que não houve relatório. Sem isso o responsável teria uma pendência que nunca fecha;
+   - anonimato: a liberação muda **quando** o avaliado lê, não **o que** ele lê. A linha guarda o responsável (já conhecido de todos no ciclo) e o instante de um ato de gestão, não de uma resposta.
+10. **Placar de devolutivas na página do ciclo** (PR 6). Para cada responsável, "X de Y liberados", sem os nomes dos avaliados. Y são todos os avaliados sob responsabilidade dele, com ou sem relatório. Alternativa descartada: contar só quem tem relatório. O admin que avaliou alguém junto com uma única outra pessoa não lê o veredito de quórum dessa pessoa (M0037), e o denominador mudaria conforme quem olha. Limite honesto: o placar conta cliques no botão; o sistema não comprova que a conversa aconteceu.
+11. **Lembrete de devolutiva** (PR 7). Segundo cron, `0 11 * * *` (8h de Brasília; o Brasil não tem horário de verão desde 2019), em rota própria com o mesmo `CRON_SECRET`. Envia e-mail ao responsável que ainda tem alguém por liberar, **só nos três dias anteriores à data de liberação** (D-3, D-2 e D-1), com a data e a quantidade pendente, sem nomes de avaliados. Um marcador por ciclo impede um segundo envio no mesmo dia. O cron diário das 00:00 não muda.
+12. **Convergências no relatório** (PR 1). Entre as oportunidades e as divergências, na tela e no PDF: as perguntas em que a autoavaliação ficou a até 0,5 ponto da média dos avaliadores. É o complemento exato do corte de divergência ("mais de 0,5"), então nenhuma pergunta cai nas duas listas. Mostra até 3, as mais próximas primeiro, com a contagem "em N de M perguntas": com poucos avaliadores os empates são comuns, e a contagem diz mais que a lista. Não usa dado novo: as duas notas já aparecem no relatório.
+13. **Promoção a administrador pelo `super_admin`** (PR 2). Ação "Tornar administrador" em Colaboradores, exclusiva do `super_admin`, com evento tipado na trilha externa. Substitui a regra do `PRODUCT.md` de que promoção é operação de banco: um script local não deixa linha na trilha. O admin da empresa continua sem promover ninguém. Uma empresa pode ter mais de um admin, e a regra de subtração (M0037) vale para o novo admin desde o primeiro acesso, porque é calculada na leitura a partir das avaliações que ele já concluiu. Rebaixar um admin fica fora desta rodada.
 
 ---
 
