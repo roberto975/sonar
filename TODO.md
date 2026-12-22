@@ -35,8 +35,8 @@ decisões estão no `CLAUDE.md` §6 (itens 9 a 13).
 | 2 | "Tornar administrador": ação do `super_admin`, evento na trilha, documentação | 5 | não | #112 |
 | 3 | M0047: tabela `report_releases` só de inserção, as 4 policies de leitura com "ou liberado antes", marcador do lembrete em `cycles`, testes no `db:check`. Sem mudar comportamento | 1, 3 | sim | #113, **migration a aplicar** |
 | 4 | Leitores: `getReportStatus` e chamadores (painel, relatório, PDF, planilha, página do ciclo) consideram a liberação; o e-mail de resultado na data pula quem já foi liberado | 1 | não | #114 |
-| 5 | Botão na página da devolutiva, com e sem quórum: confirmação, evento na trilha, e-mail ao avaliado; textos "em DD/MM, ou antes"; correção do e-mail de encerramento | 1 | não | aberto |
-| 6 | Placar "Devolutivas" na página do ciclo | 2 | não | a fazer |
+| 5 | Botão na página da devolutiva, com e sem quórum: confirmação, evento na trilha, e-mail ao avaliado; textos "em DD/MM, ou antes"; correção do e-mail de encerramento | 1 | não | #115 |
+| 6 | Placar "Devolutivas" na página do ciclo | 2 | não | aberto |
 | 7 | Cron `0 11 * * *`: rota nova, janela D-3 a D-1, e-mail, eventos na trilha | 3 | não | a fazer |
 | 8 | Documentação (`ANONYMITY.md`, `PRODUCT.md`, `CLAUDE.md` §5) e roteiro de teste da rodada | — | não | a fazer |
 
@@ -121,6 +121,13 @@ que fecha a rodada (PR 8).
     com `hasReport` verdadeiro para A e falso para C.
   - E-mail de encerramento de L: diz "Há relatório para 2 delas; para a
     outra, não houve respondentes suficientes" e menciona a liberação.
+- **Placar (PR 6).** Na página do ciclo encerrado, a seção "Devolutivas"
+  mostra uma linha por responsável. Com o elenco acima, antes de L clicar:
+  "L — 0 de 3"; depois de liberar A e C: "L — 2 de 3", total "2 de 3".
+  Nenhum nome de avaliado aparece na seção. Em ciclo ativo, ou encerrado
+  sem data de liberação, a seção não aparece. Depois da data, o texto de
+  cima muda para "Desde DD/MM todos leem o próprio relatório" e os números
+  ficam como registro.
 
 ---
 

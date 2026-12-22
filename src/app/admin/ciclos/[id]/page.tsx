@@ -15,14 +15,17 @@ import {
   getCycleAnyCompany,
   getCycleSummary,
   listEvaluateesRatedByViewer,
+  listReleaseScoreboard,
 } from "../queries";
 import { CloseCycleButton } from "./CloseCycleButton";
+import { ReleaseScoreboard } from "./ReleaseScoreboard";
 
 /**
  * Read-only details for an active or closed cycle. Drafts redirect
  * back to the wizard. Per-assignment drill-down is deliberately
  * deferred to a future slice — v1 surfaces basics + aggregate
- * progress only.
+ * progress only. A closed cycle also shows, per feedback owner, how many
+ * people they released before the date (ReleaseScoreboard).
  */
 export default async function CycleDetailsPage(props: {
   params: Promise<{ id: string }>;
@@ -45,6 +48,14 @@ export default async function CycleDetailsPage(props: {
     summary.cycle.status === "closed"
       ? await listEvaluateesRatedByViewer(ctx, id)
       : new Set<string>();
+
+  // Early releases per feedback owner (M0047). Only a closed cycle with a
+  // release date has something to release before.
+  const releaseAt = summary.cycle.reportReleaseAt;
+  const releaseScores =
+    summary.cycle.status === "closed" && releaseAt
+      ? await listReleaseScoreboard(ctx, id)
+      : [];
 
   const now = new Date();
   const awaitingClose = isAwaitingClose(summary.cycle, now);
@@ -175,6 +186,16 @@ export default async function CycleDetailsPage(props: {
           </p>
         </div>
       </Section>
+
+      {releaseAt && releaseScores.length > 0 && (
+        <Section title="Devolutivas">
+          <ReleaseScoreboard
+            scores={releaseScores}
+            releaseDate={formatDate(releaseAt)}
+            dateReached={releaseAt.getTime() <= now.getTime()}
+          />
+        </Section>
+      )}
 
       <Section
         title={`Categorias participantes (${summary.participatingCategories.length})`}
