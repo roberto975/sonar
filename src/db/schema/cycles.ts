@@ -232,6 +232,16 @@ export const cycles = pgTable(
     closeNoticeSentAt: timestamp("close_notice_sent_at", {
       withTimezone: true,
     }),
+    // Feedback-owner reminder throttle (M0047, board request 21/12/2026).
+    // NULL until the 08:00 BRT cron first reminds this cycle's feedback
+    // owners that they still have someone to release; then set to now()
+    // each time. The cron only runs the cycle on the three days before
+    // report_release_at and skips it when this already falls on today's
+    // BRT day, so a retried or repeated run never sends twice in a day.
+    // Written by the super_admin cron only; a plain non-status UPDATE.
+    lastFeedbackReminderAt: timestamp("last_feedback_reminder_at", {
+      withTimezone: true,
+    }),
 
     // Wizard scratch space (M0020). While status='draft', the admin
     // wizard incrementally writes evaluatees / participating

@@ -32,8 +32,8 @@ decisões estão no `CLAUDE.md` §6 (itens 9 a 13).
 |---|---|---|---|---|
 | 0 | Este arquivo e `CLAUDE.md` §5 e §6 | — | não | #110 |
 | 1 | Convergências: `highlights.ts` com testes, tela e PDF | 4 | não | #111 |
-| 2 | "Tornar administrador": ação do `super_admin`, evento na trilha, documentação | 5 | não | aberto |
-| 3 | M0047: tabela `report_releases` só de inserção, as 4 policies de leitura com "ou liberado antes", marcador do lembrete em `cycles`, testes no `db:check`. Sem mudar comportamento | 1, 3 | sim | a fazer |
+| 2 | "Tornar administrador": ação do `super_admin`, evento na trilha, documentação | 5 | não | #112 |
+| 3 | M0047: tabela `report_releases` só de inserção, as 4 policies de leitura com "ou liberado antes", marcador do lembrete em `cycles`, testes no `db:check`. Sem mudar comportamento | 1, 3 | sim | aberto, **migration a aplicar** |
 | 4 | Leitores: `getReportStatus` e chamadores (painel, relatório, PDF, planilha, página do ciclo) consideram a liberação; o e-mail de resultado na data pula quem já foi liberado | 1 | não | a fazer |
 | 5 | Botão na página da devolutiva, com e sem quórum: confirmação, evento na trilha, e-mail ao avaliado; textos "até DD/MM"; correção do e-mail de encerramento | 1 | não | a fazer |
 | 6 | Placar "Devolutivas" na página do ciclo | 2 | não | a fazer |
@@ -87,6 +87,14 @@ que fecha a rodada (PR 8).
   **Operação para o pedido 5:** se o Raul ainda não tem cadastro na Jobin,
   cadastrá-lo como colaborador (ele recebe o onboarding) e promover em
   seguida; a promoção não depende de ele ter concluído o onboarding.
+- **M0047 (PR 3).** Aplicar no branch `dev` (`npm run db:migrate:dev`) e
+  rodar `npm run db:check:dev`: termina sem erro, com a linha "M0047 OK" e
+  "sonar_app grants on public: 84 rows". Criar o ponto de restauração,
+  aplicar em produção (`npm run db:migrate`), rodar `npm run db:check` com
+  o mesmo resultado, e só então mergear o PR 3. Ensaiada em 22/12/2026 num
+  Postgres local descartável: as 48 migrations aplicam em ordem num banco
+  limpo e a seção M0047 do `db:check` passa; faltam o `dev` e a produção,
+  que têm dados de verdade.
 
 ---
 

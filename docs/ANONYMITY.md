@@ -617,12 +617,21 @@ A flag não muda depois de criada: um trigger rejeita qualquer alteração, incl
 **O admin também espera.** Um admin avaliado no ciclo não lê o próprio relatório antes da data: nem a página, nem o PDF, nem a linha dele na planilha de notas (que aparece com "Seu resultado: disponível em DD/MM").
 
 **Onde é aplicada.** A liberação é checada na leitura, nunca pelo cron, então acontece no horário mesmo se o cron falhar:
-- **RLS:** as policies de leitura do avaliado em `responses` e `cycle_report_meta` (member) só devolvem as linhas dele depois de `report_release_at`; as policies de admin escondem as linhas do próprio admin até a mesma data. Testes no `db:check` (M0041 L1–L8).
+- **RLS:** as policies de leitura do avaliado em `responses` e `cycle_report_meta` (member) só devolvem as linhas dele depois de `report_release_at`; as policies de admin escondem as linhas do próprio admin até a mesma data. São quatro policies. Testes no `db:check` (M0041 L1–L8).
 - **Aplicação:** `src/lib/reports/release.ts` e `getReportStatus` mostram ao avaliado o estado "Disponível em DD/MM" em vez de um relatório vazio.
 
 Ciclos criados antes da M0041 têm a data `NULL` e liberam no encerramento, como antes.
 
 **O que isso não muda.** O anonimato de quem avaliou é o mesmo: a data só adia quando o avaliado lê, e quem lê durante o intervalo já lia o relatório no encerramento (§3.13 continua valendo para o admin que avaliou alguém).
+
+**Liberação antecipada pelo responsável (M0047, decisão 22/12/2026).** O responsável pelo feedback (§3.16) pode liberar o relatório de um avaliado antes da data, depois da conversa de devolutiva. A data continua valendo para quem ele não liberar. No banco:
+- **Uma linha por liberação**, na tabela `report_releases` (ciclo, avaliado, quem liberou, quando). `cycles.report_release_at` e `cycle_evaluatees` não mudam. As quatro policies acima passam a devolver as linhas do avaliado quando "a data chegou **ou** existe a linha de liberação dele".
+- **Só o responsável daquele avaliado insere**, como ele mesmo, com o ciclo encerrado e a data ainda no futuro (policy `report_releases_feedback_owner_insert`, a única de INSERT da tabela). Nem o contexto `super_admin` da aplicação tem policy de INSERT: nada do que a aplicação roda nesse contexto (crons, encerramento) consegue liberar um relatório.
+- **Só de inserção.** `sonar_app` não tem UPDATE nem DELETE na tabela, então a liberação não se desfaz nem muda de data.
+- **Sem quórum também se libera.** Não há relatório, mas o avaliado passa a ver antes da data que não houve; por isso a policy não exige que exista relatório.
+- Testes no `db:check` (seção M0047): as recusas (outro member, outro admin, o próprio avaliado, o contexto `super_admin`, ciclo ativo, ciclo sem data, data já passada, segunda liberação, UPDATE e DELETE) e o que a linha abre (as linhas do próprio avaliado, como member e como admin, e nada para os outros).
+
+**O que a liberação antecipada não muda.** Ela muda **quando** o avaliado lê, não **o que** ele lê, e não cria leitor: quem lê antes dela já lia. A linha guarda o responsável, que todos no ciclo já conhecem, e o instante de um ato de gestão, sem relação com o momento de nenhuma resposta. Limites honestos: (1) a linha registra um clique, não prova que a conversa aconteceu; (2) como toda tabela, ela pode ser alterada por quem opera o banco com papel privilegiado, sem linha na trilha externa (§3.11).
 
 ### 3.16 Responsável pelo feedback
 
@@ -696,7 +705,11 @@ Se você encontrar uma falha que vaze anonimato, abra uma issue no GitHub — ou
 
 Cada mudança neste documento é registrada em commit no repositório público. Não há versão "interna" deste documento — o que está aqui é o que está no produto.
 
-**Última atualização** (2026-12-14, quarta revisão): §3.4. A tela de resposta passa a ter um comentário no fim de cada seção, opcional ou obrigatório por ciclo, gravado e lido sob as mesmas regras dos comentários por pergunta.
+**Última atualização** (2026-12-22, segunda revisão): §3.15, M0047. O responsável pelo feedback pode liberar o relatório de um avaliado antes da data do ciclo. A liberação é uma linha em `report_releases`, tabela só de inserção em que apenas o responsável daquele avaliado insere; as quatro policies de leitura do avaliado passam a aceitar "a data chegou ou existe a linha". Muda quando o avaliado lê, não o que ele lê, e não cria leitor.
+
+**2026-12-22**: §3.8.1 e §3.11. Só o `super_admin` promove um colaborador a administrador, e cada promoção gera a linha `account.admin_granted` na trilha externa.
+
+**2026-12-14, quarta revisão**: §3.4. A tela de resposta passa a ter um comentário no fim de cada seção, opcional ou obrigatório por ciclo, gravado e lido sob as mesmas regras dos comentários por pergunta.
 
 **2026-12-14, terceira revisão**: §3.1, §3.9 e §3.10, M0046. `pending_submissions` e `responses` passam a aceitar uma segunda forma de linha, o comentário de seção (seção + texto, sem nota), nas mesmas tabelas e sob as mesmas regras das respostas de pergunta.
 
