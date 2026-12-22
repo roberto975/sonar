@@ -5,6 +5,7 @@ import {
   companies,
   cycleAssignments,
   cycleEvaluatees,
+  cycleReportMeta,
   cycles,
   reportReleases,
   users,
@@ -28,10 +29,11 @@ import { audit } from "@/lib/logger";
  * at once for its cycle, the daily cron is the backstop. The marker is set
  * after the attempt; partial failures are logged as counts.
  *
- * The same batch tells each FEEDBACK OWNER (M0042) that the reports of the
- * people they own are ready in Devolutivas, with the date those people
- * read their own. Owner and evaluatee e-mails share the marker and the
- * counts.
+ * The same batch tells each FEEDBACK OWNER (M0042) what is waiting for them
+ * in Devolutivas: how many people they own, how many of those have a
+ * report (the quorum verdict, M0045), the date those people read their
+ * own, and that the owner may release each one earlier (M0047). Owner and
+ * evaluatee e-mails share the marker and the counts.
  *
  * Cycles without a release date (pre-M0041) never match: their results
  * e-mail goes out at close, as before. Recipients: distinct active
@@ -105,9 +107,21 @@ export async function dispatchCycleCloseNotices(
           name: users.name,
           email: users.email,
           evaluateeCount: count(cycleEvaluatees.evaluateeId),
+          // count() skips NULL: only the evaluatees whose meta row says
+          // "there is a report". No meta row = nobody answered = none.
+          withReportCount: count(
+            sql`CASE WHEN ${cycleReportMeta.quorumMet} THEN 1 END`,
+          ),
         })
         .from(cycleEvaluatees)
         .innerJoin(users, eq(users.id, cycleEvaluatees.feedbackOwnerId))
+        .leftJoin(
+          cycleReportMeta,
+          and(
+            eq(cycleReportMeta.cycleId, cycleEvaluatees.cycleId),
+            eq(cycleReportMeta.evaluateeId, cycleEvaluatees.evaluateeId),
+          ),
+        )
         .where(
           and(
             eq(cycleEvaluatees.cycleId, cycle.id),
@@ -139,6 +153,7 @@ export async function dispatchCycleCloseNotices(
             companyName: cycle.companyName,
             cycleName: cycle.name,
             evaluateeCount: Number(owner.evaluateeCount),
+            withReportCount: Number(owner.withReportCount),
             releaseAt,
           }),
         }),

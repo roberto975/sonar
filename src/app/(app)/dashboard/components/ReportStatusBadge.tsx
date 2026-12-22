@@ -12,7 +12,9 @@ import { type ReportStatus } from "@/lib/reports/status";
  *   collecting  → text-tertiary  (neutral grey, cycle still open — the
  *                                  report is released only at close)
  *   scheduled   → sonar-500      (closed; the report reaches the
- *                                  evaluatee on the release date, M0041)
+ *                                  evaluatee on the release date, M0041,
+ *                                  or earlier if their feedback owner
+ *                                  releases it, M0047)
  *   available   → color-success  (green, PDF unlocked)
  *   unavailable → color-warning  (amber, NOT danger — the quorum
  *                                  failure isn't an error, it's a
@@ -20,7 +22,8 @@ import { type ReportStatus } from "@/lib/reports/status";
  */
 interface ReportStatusBadgeProps {
   status: ReportStatus;
-  /** For "scheduled": the release instant, shown as "Disponível em DD/MM/AAAA". */
+  /** For "scheduled": the release instant, shown as "Disponível em
+   *  DD/MM/AAAA ou antes". */
   releaseAt?: Date | null;
 }
 
@@ -38,7 +41,7 @@ const STYLES: Record<
     label: "Disponível em breve",
     token: "var(--sonar-500)",
     title:
-      "Ciclo encerrado. O relatório fica disponível para você na data de liberação.",
+      "Ciclo encerrado. O relatório fica disponível para você na data de liberação, ou antes, se quem conduz a sua devolutiva liberar depois da conversa.",
   },
   available: {
     label: "Relatório disponível",
@@ -60,7 +63,7 @@ export default function ReportStatusBadge({
   const style = STYLES[status];
   const label =
     status === "scheduled" && releaseAt
-      ? `Disponível em ${formatDateBRT(releaseAt)}`
+      ? `Disponível em ${formatDateBRT(releaseAt)} ou antes`
       : style.label;
   return (
     <span

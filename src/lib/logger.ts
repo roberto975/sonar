@@ -248,6 +248,23 @@ export const audit = {
     dispatchAuditLine("cycle", "close_notices_dispatched", "info", p);
   },
 
+  /** A feedback owner released a report to its evaluatee before the cycle's
+   *  date (report_releases, M0047; docs/ANONYMITY.md §3.15). Who released
+   *  whose report in which cycle. `hasReport` false = there was no quorum
+   *  and what was released is the notice that there is no report.
+   *  `emailSent` false = the release stands and the e-mail did not go out.
+   *  Nothing about answers. */
+  reportReleasedEarly(p: {
+    cycleId: string;
+    evaluateeId: string;
+    releasedByUserId: string;
+    releasedByRole: string;
+    hasReport: boolean;
+    emailSent: boolean;
+  }): void {
+    dispatchAuditLine("report", "report_released_early", "info", p);
+  },
+
   /** Someone downloaded a report artifact. Legitimate-access trail —
    *  aggregated, post-grouping content only, but WHO pulled WHAT is
    *  exactly what an auditor asks first. */

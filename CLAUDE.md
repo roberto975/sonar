@@ -193,7 +193,7 @@ Cada uma migrou para a §2, `PRODUCT.md` e `ANONYMITY.md` no PR que a implemento
 
 Pedidos de 21/12/2026. **Decididas e ainda não implementadas**: cada uma migra para a §2, `PRODUCT.md` e `ANONYMITY.md` no PR que a implementar (fila no `TODO.md`). Nenhuma cria leitor novo de relatório nem dado novo sobre respostas.
 
-9. **Liberação antecipada pelo responsável pelo feedback** (PRs 3 a 5, M0047). Um botão na página da devolutiva libera o relatório daquele avaliado antes da data do ciclo. A data continua valendo para quem não for liberado.
+9. **Liberação antecipada pelo responsável pelo feedback** (PRs 3 a 5, M0047; implementada, ver `ANONYMITY.md` §3.15 e `PRODUCT.md` "Devolutivas"). Um botão na página da devolutiva libera o relatório daquele avaliado antes da data do ciclo. A data continua valendo para quem não for liberado.
    - a liberação é uma linha numa tabela nova, `report_releases` (ciclo, avaliado, quem liberou, quando), **só de inserção**: sem UPDATE nem DELETE para `sonar_app`, então a liberação não se desfaz. `cycles.report_release_at` e `cycle_evaluatees` não mudam;
    - **só o responsável pelo feedback daquele avaliado libera**, com o ciclo encerrado e antes da data. O admin não libera; acompanha pelo placar (decisão 10). Motivo: o botão registra que a conversa de devolutiva aconteceu, e quem sabe disso é quem a conduziu;
    - "o avaliado já lê" passa a ser "a data chegou **ou** existe a linha de liberação". A regra roda nos mesmos três lugares da M0041, que precisam concordar: as 4 policies de leitura do avaliado, `getReportStatus` com os chamadores dele, e a escolha dos destinatários de e-mail (o aviso sai para a pessoa na hora da liberação; o envio da data pula quem já foi liberado);
