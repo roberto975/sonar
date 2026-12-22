@@ -14,6 +14,7 @@ import { CreateMemberForm } from "./CreateMemberForm";
 import { EditMemberForm } from "./EditMemberForm";
 import { EmpresaFilter } from "./EmpresaFilter";
 import { FlashMessage } from "./FlashMessage";
+import { GrantAdminButton } from "./GrantAdminButton";
 import { ImportMembersForm } from "./ImportMembersForm";
 import { ResendOnboardingButton } from "./ResendOnboardingButton";
 import { SearchBox } from "./SearchBox";
@@ -40,6 +41,8 @@ const LIST_PATH = "/admin/colaboradores";
  * ToggleActiveButton/ResendOnboardingButton each self-hide on
  * onboardingCompleted, so the right pair shows without branching
  * here. Nome/E-mail/Criado por are truncated (full value in title).
+ * The super_admin also gets "Tornar admin" on active member rows
+ * (board request 21/12/2026).
  */
 
 /** Inline role pill: Admin highlighted (sonar), Membro subtle. */
@@ -68,10 +71,13 @@ function RoleBadge({ role }: { role: MemberRow["role"] }) {
 function RowActions({
   member,
   canManage,
+  canGrantAdmin,
   onEdit,
 }: {
   member: MemberRow;
   canManage: boolean;
+  /** The actor is the super_admin and the row is an active member. */
+  canGrantAdmin: boolean;
   onEdit: (member: MemberRow) => void;
 }) {
   // An admin row, for a non-super_admin actor: only the job title and the
@@ -111,6 +117,9 @@ function RowActions({
         memberId={member.id}
         onboardingCompleted={member.onboardingCompleted}
       />
+      {canGrantAdmin && (
+        <GrantAdminButton memberId={member.id} memberName={member.name} />
+      )}
     </div>
   );
 }
@@ -418,6 +427,9 @@ export function List({
                     <RowActions
                       member={m}
                       canManage={isSuperAdmin || m.role === "member"}
+                      canGrantAdmin={
+                        isSuperAdmin && m.role === "member" && m.isActive
+                      }
                       onEdit={(row) => setModal({ mode: "edit", row })}
                     />
                   </td>

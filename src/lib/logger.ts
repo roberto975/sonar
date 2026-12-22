@@ -161,6 +161,17 @@ export const audit = {
     dispatchAuditLine("account", "member_email_changed", "warn", p);
   },
 
+  /** A member became an admin of their company (board request 21/12/2026).
+   *  Only the super_admin can do it: an admin reads the company's reports,
+   *  so each grant has to be answerable. Ids only. */
+  adminGranted(p: {
+    actorUserId: string;
+    targetUserId: string;
+    companyId: string;
+  }): void {
+    dispatchAuditLine("account", "admin_granted", "warn", p);
+  },
+
   /** The rate limiter could not answer and the request went through
    *  (fail-open, src/lib/security/rate-limit.ts): the brute-force brake is
    *  off for that scope while this keeps appearing. `not_configured` = the

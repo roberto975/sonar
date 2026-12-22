@@ -31,8 +31,8 @@ decisões estão no `CLAUDE.md` §6 (itens 9 a 13).
 | PR | Conteúdo | Pedido | Migration | Estado |
 |---|---|---|---|---|
 | 0 | Este arquivo e `CLAUDE.md` §5 e §6 | — | não | #110 |
-| 1 | Convergências: `highlights.ts` com testes, tela e PDF | 4 | não | aberto |
-| 2 | "Tornar administrador": ação do `super_admin`, evento na trilha, documentação | 5 | não | a fazer |
+| 1 | Convergências: `highlights.ts` com testes, tela e PDF | 4 | não | #111 |
+| 2 | "Tornar administrador": ação do `super_admin`, evento na trilha, documentação | 5 | não | aberto |
 | 3 | M0047: tabela `report_releases` só de inserção, as 4 policies de leitura com "ou liberado antes", marcador do lembrete em `cycles`, testes no `db:check`. Sem mudar comportamento | 1, 3 | sim | a fazer |
 | 4 | Leitores: `getReportStatus` e chamadores (painel, relatório, PDF, planilha, página do ciclo) consideram a liberação; o e-mail de resultado na data pula quem já foi liberado | 1 | não | a fazer |
 | 5 | Botão na página da devolutiva, com e sem quórum: confirmação, evento na trilha, e-mail ao avaliado; textos "até DD/MM"; correção do e-mail de encerramento | 1 | não | a fazer |
@@ -76,6 +76,17 @@ que fecha a rodada (PR 8).
   PDF, a mesma lista na página dos destaques; com perguntas longas, as
   divergências passam inteiras para a página seguinte (conferir que nenhum
   bloco é cortado).
+- **Tornar administrador (PR 2).** Como `super_admin`, em Colaboradores, a
+  linha de um colaborador ativo mostra "Tornar admin"; a confirmação diz o
+  que um administrador lê. Depois do clique: o selo da linha vira "Admin",
+  o aviso verde aparece, e a trilha externa recebe `account.admin_granted`
+  com os três ids. A pessoa promovida é desconectada em até 5 minutos e, ao
+  entrar de novo, cai na área administrativa. Como admin da empresa, o
+  botão não aparece. Se ela avaliou alguém num ciclo encerrado, a linha
+  dessa pessoa na página do ciclo mostra "Você avaliou" no lugar do PDF.
+  **Operação para o pedido 5:** se o Raul ainda não tem cadastro na Jobin,
+  cadastrá-lo como colaborador (ele recebe o onboarding) e promover em
+  seguida; a promoção não depende de ele ter concluído o onboarding.
 
 ---
 
