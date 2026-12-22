@@ -6,6 +6,7 @@ import {
   cycleEvaluatees,
   cycleReportMeta,
   cycles,
+  reportReleases,
   users,
 } from "@/db/schema";
 import { type CompanyContext } from "@/lib/auth/context";
@@ -204,23 +205,42 @@ export async function listEvaluateeReports(
         releaseAt: cycles.reportReleaseAt,
         activatedAt: cycles.activatedAt,
         quorumMet: cycleReportMeta.quorumMet,
+        earlyReleaseId: reportReleases.id,
       })
       .from(cycleReportMeta)
       .innerJoin(cycles, eq(cycles.id, cycleReportMeta.cycleId))
+      .leftJoin(
+        reportReleases,
+        and(
+          eq(reportReleases.cycleId, cycleReportMeta.cycleId),
+          eq(reportReleases.evaluateeId, cycleReportMeta.evaluateeId),
+        ),
+      )
       .where(eq(cycleReportMeta.evaluateeId, userId));
 
-    // Before the release date RLS hides the meta row (M0041), so a closed
-    // cycle waiting for its release comes from cycle_evaluatees instead:
-    // the person was evaluated there, and the date is all there is to show.
+    // Before the release RLS hides the meta row (M0041), so a closed cycle
+    // still ahead of its date comes from cycle_evaluatees instead: the
+    // person was evaluated there. Without an early release the date is all
+    // there is to show. With one (M0047) and still no meta row above,
+    // nobody answered about the person: the release was of the "no report"
+    // notice, and the status below says so.
     const scheduled = await tx
       .select({
         cycleId: cycles.id,
         cycleName: cycles.name,
         releaseAt: cycles.reportReleaseAt,
         activatedAt: cycles.activatedAt,
+        earlyReleaseId: reportReleases.id,
       })
       .from(cycleEvaluatees)
       .innerJoin(cycles, eq(cycles.id, cycleEvaluatees.cycleId))
+      .leftJoin(
+        reportReleases,
+        and(
+          eq(reportReleases.cycleId, cycleEvaluatees.cycleId),
+          eq(reportReleases.evaluateeId, cycleEvaluatees.evaluateeId),
+        ),
+      )
       .where(
         and(
           eq(cycleEvaluatees.evaluateeId, userId),
@@ -241,6 +261,7 @@ export async function listEvaluateeReports(
           activatedAt: row.activatedAt,
           status: getReportStatus(status, row.quorumMet, {
             releaseAt: row.releaseAt,
+            releasedEarly: row.earlyReleaseId !== null,
             now,
           }),
         };
@@ -255,7 +276,12 @@ export async function listEvaluateeReports(
         cycleStatus: "closed",
         releaseAt: row.releaseAt,
         activatedAt: row.activatedAt,
-        status: "scheduled",
+        // No meta row → no verdict → false, as everywhere (status.ts).
+        status: getReportStatus("closed", false, {
+          releaseAt: row.releaseAt,
+          releasedEarly: row.earlyReleaseId !== null,
+          now,
+        }),
       });
     }
     // Most recently activated first.

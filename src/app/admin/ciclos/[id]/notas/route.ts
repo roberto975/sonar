@@ -7,6 +7,7 @@ import { getCompanyContext } from "@/lib/auth/context";
 import { formatDateBRT } from "@/lib/dates";
 import { audit } from "@/lib/logger";
 import { slugify } from "@/lib/reports/pdf/serve";
+import { findEarlyRelease } from "@/lib/reports/early-release";
 import { isReportReleased } from "@/lib/reports/release";
 import {
   finalScoreExposesCoRater,
@@ -104,23 +105,30 @@ export async function GET(
           .where(inArray(users.id, withheldIds))
       : [];
 
-    // M0041: an admin evaluated in this cycle waits for the release date
-    // like everyone else, so RLS withholds their own meta row until then.
-    // Show the row with the date instead of dropping it silently.
-    const ownRow =
+    // M0041: an admin evaluated in this cycle waits for the release like
+    // everyone else (the date, or their feedback owner's early release,
+    // M0047), so RLS withholds their own meta row until then. Show the row
+    // with the date instead of dropping it silently.
+    const ownReportWaits =
       ctx.role === "admin" &&
-      !isReportReleased(cycle.reportReleaseAt, new Date())
-        ? await tx
-            .select({ name: users.name, email: users.email })
-            .from(cycleEvaluatees)
-            .innerJoin(users, eq(users.id, cycleEvaluatees.evaluateeId))
-            .where(
-              and(
-                eq(cycleEvaluatees.cycleId, cycleId),
-                eq(cycleEvaluatees.evaluateeId, ctx.userId),
-              ),
-            )
-        : [];
+      !isReportReleased({
+        releaseAt: cycle.reportReleaseAt,
+        releasedEarly:
+          (await findEarlyRelease(tx, cycleId, ctx.userId)) !== null,
+        now: new Date(),
+      });
+    const ownRow = ownReportWaits
+      ? await tx
+          .select({ name: users.name, email: users.email })
+          .from(cycleEvaluatees)
+          .innerJoin(users, eq(users.id, cycleEvaluatees.evaluateeId))
+          .where(
+            and(
+              eq(cycleEvaluatees.cycleId, cycleId),
+              eq(cycleEvaluatees.evaluateeId, ctx.userId),
+            ),
+          )
+      : [];
 
     const rows: SheetRow[] = [
       ...metaRows.map((row) => toSheetRow(row, rated.has(row.evaluateeId))),

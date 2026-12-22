@@ -8,6 +8,7 @@ import {
   SECTION_COMMENT_LABELS,
   toSectionCommentMode,
 } from "@/lib/evaluations/section-comments";
+import { wasReleasedEarly } from "@/lib/reports/early-release";
 import { isReportReleased } from "@/lib/reports/release";
 
 import {
@@ -47,7 +48,14 @@ export default async function CycleDetailsPage(props: {
 
   const now = new Date();
   const awaitingClose = isAwaitingClose(summary.cycle, now);
-  const ownReportWaits = !isReportReleased(summary.cycle.reportReleaseAt, now);
+  // The viewer's own report waits for the cycle's date, unless their
+  // feedback owner released it earlier (M0047). Only an admin is evaluated.
+  const ownReportWaits = !isReportReleased({
+    releaseAt: summary.cycle.reportReleaseAt,
+    releasedEarly:
+      ctx.role === "admin" && (await wasReleasedEarly(ctx, id, ctx.userId)),
+    now,
+  });
   const status = statusPill(summary.cycle.status, awaitingClose);
   const progressPct =
     summary.totals.assignmentCount === 0
@@ -222,7 +230,8 @@ export default async function CycleDetailsPage(props: {
                     {summary.cycle.status === "closed" &&
                       (e.id === ctx.userId && ownReportWaits ? (
                         // M0041: the admin's own report waits for the
-                        // release date like everyone else's.
+                        // release like everyone else's (the date, or their
+                        // feedback owner's early release, M0047).
                         <span className="text-xs text-text-secondary">
                           Seu relatório: {formatDate(summary.cycle.reportReleaseAt!)}
                         </span>
