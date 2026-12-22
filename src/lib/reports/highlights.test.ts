@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import { type QuestionReport, type ReportData } from "./aggregate";
-import { computeHighlights, QUESTION_GAP_THRESHOLD } from "./highlights";
+import {
+  computeHighlights,
+  convergenceSummary,
+  QUESTION_GAP_THRESHOLD,
+} from "./highlights";
 
 function question(
   id: string,
@@ -103,9 +107,74 @@ describe("computeHighlights", () => {
     expect(result.gaps[1]?.gap).toBeCloseTo(-1.5);
   });
 
+  it("lists the closest self vs group questions, with the count of all of them", () => {
+    const result = computeHighlights(
+      report([
+        question("a", 3.0, 5.0),
+        question("b", 4.2, 4.0),
+        question("c", 4.0, 4.5),
+        question("d", 3.6, 4.0),
+        question("e", 4.0, 4.0),
+        question("f", 3.9, 4.0),
+        question("g", 4.0, null),
+      ]),
+    );
+    // a is a gap; g has no self score. The other five converge.
+    expect(result.comparableCount).toBe(6);
+    expect(result.convergenceCount).toBe(5);
+    expect(ids(result.convergences)).toEqual(["e", "f", "b"]);
+    expect(result.convergences[0]?.gap).toBe(0);
+    expect(result.convergences[2]?.self).toBe(4.0);
+    expect(result.convergences[2]?.mean).toBe(4.2);
+  });
+
+  it("puts every comparable question in exactly one of gaps and convergences", () => {
+    // Exactly half a point is a convergence: a gap starts past the threshold.
+    const result = computeHighlights(
+      report([question("a", 3.5, 4.0), question("b", 3.0, 4.0), question("c", 4.5, 4.0)]),
+    );
+    expect(ids(result.convergences)).toEqual(["a", "c"]);
+    expect(ids(result.gaps)).toEqual(["b"]);
+    expect(result.convergenceCount + result.gaps.length).toBe(result.comparableCount);
+  });
+
+  it("keeps report order when convergences tie, as few evaluators make them do", () => {
+    const result = computeHighlights(
+      report([
+        question("a", 4.0, 4.0),
+        question("b", 3.0, 3.0),
+        question("c", 5.0, 5.0),
+        question("d", 2.0, 2.0),
+      ]),
+    );
+    expect(result.convergenceCount).toBe(4);
+    expect(ids(result.convergences)).toEqual(["a", "b", "c"]);
+  });
+
   it("reports no self-assessment when there is none", () => {
     const result = computeHighlights(report([question("a", 4.0), question("b", 3.0)]));
     expect(result.hasSelf).toBe(false);
     expect(result.gaps).toEqual([]);
+    expect(result.convergences).toEqual([]);
+    expect(result.comparableCount).toBe(0);
+  });
+});
+
+describe("convergenceSummary", () => {
+  it("counts the convergences over the comparable questions", () => {
+    expect(
+      convergenceSummary({ convergenceCount: 7, comparableCount: 12 }, "a sua autoavaliação"),
+    ).toBe(
+      "Em 7 de 12 perguntas, a sua autoavaliação ficou a até meio ponto da média dos avaliadores.",
+    );
+  });
+
+  it("agrees in number with a single question and says so when there is none", () => {
+    expect(
+      convergenceSummary({ convergenceCount: 1, comparableCount: 1 }, "a autoavaliação"),
+    ).toBe("Em 1 de 1 pergunta, a autoavaliação ficou a até meio ponto da média dos avaliadores.");
+    expect(
+      convergenceSummary({ convergenceCount: 0, comparableCount: 5 }, "a autoavaliação"),
+    ).toBe("Em nenhuma pergunta a autoavaliação ficou a até meio ponto da média dos avaliadores.");
   });
 });

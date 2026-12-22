@@ -4,8 +4,10 @@ import { type ReportBucketMeta } from "@/lib/anonymity/response-planning";
 import { type ReportData } from "@/lib/reports/aggregate";
 import {
   computeHighlights,
+  convergenceSummary,
   type GapItem,
   type HighlightItem,
+  type ReportHighlights,
 } from "@/lib/reports/highlights";
 import { type ReportFinalScore } from "@/lib/reports/query";
 import {
@@ -21,7 +23,8 @@ import { HeadlineCards, Notice } from "./ReportHeadline";
  * Sonar — body of an available 360 report, in the development-first order
  * the board asked for on 07/12/2026 (item 8a):
  *   1. "Como ler este relatório", open on every visit, closed with a click;
- *   2. highlights: strengths, opportunities, self vs group gaps;
+ *   2. highlights: strengths, opportunities, then self vs group
+ *      (convergences before gaps, board request 21/12/2026);
  *   3. composition and section detail (ReportExplorer);
  *   4. final score and self-assessment, smaller, at the end.
  * The PDF (src/lib/reports/pdf/ReportPdf.tsx) follows the same order.
@@ -156,6 +159,9 @@ function Highlights({ data }: { data: ReportData }) {
           empty="Nenhuma pergunta ficou abaixo das demais."
         />
       </div>
+      {highlights.comparableCount > 0 && (
+        <ConvergenceList highlights={highlights} />
+      )}
       {highlights.hasSelf && <GapList items={highlights.gaps} />}
     </section>
   );
@@ -197,12 +203,46 @@ function HighlightList({
   );
 }
 
+/** Where the self-assessment and the evaluators' mean agree (board request
+ *  21/12/2026). The count comes first: with few evaluators many questions
+ *  tie, and "7 de 12" says more than any 3 of them. */
+function ConvergenceList({ highlights }: { highlights: ReportHighlights }) {
+  const { convergences, convergenceCount } = highlights;
+  const summary = convergenceSummary(highlights, "a sua autoavaliação");
+  return (
+    <div className="flex flex-col gap-2 rounded-[var(--radius-md)] border border-border-subtle bg-surface-card px-4 py-3">
+      <div>
+        <h3 className="text-sm font-semibold text-text-primary">
+          Sua visão e a do grupo: convergências
+        </h3>
+        <p className="text-xs text-text-tertiary">
+          {summary}
+          {convergenceCount > convergences.length &&
+            ` Abaixo, as ${convergences.length} mais próximas.`}
+        </p>
+      </div>
+      {convergences.length > 0 && (
+        <ol className="flex flex-col gap-2">
+          {convergences.map((item) => (
+            <li key={item.questionId} className="flex items-start justify-between gap-3">
+              <QuestionLabel item={item} />
+              <span className="shrink-0 text-right text-xs text-text-secondary">
+                Você {formatMean(item.self)} · Avaliadores {formatMean(item.mean)}
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+}
+
 function GapList({ items }: { items: GapItem[] }) {
   return (
     <div className="flex flex-col gap-2 rounded-[var(--radius-md)] border border-border-subtle bg-surface-card px-4 py-3">
       <div>
         <h3 className="text-sm font-semibold text-text-primary">
-          Sua visão e a do grupo
+          Sua visão e a do grupo: divergências
         </h3>
         <p className="text-xs text-text-tertiary">
           As perguntas em que a sua autoavaliação mais se afastou da média dos
