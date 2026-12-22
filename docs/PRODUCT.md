@@ -177,7 +177,7 @@ Acesso via item de menu visível apenas pra usuários com papel `admin`.
 
 #### Cadastro de colaboradores (`/admin/colaboradores`)
 - Lista de colaboradores cadastrados (nome, email, papel, status de onboarding), com busca e filtro de inativos. Cargo e líder direto aparecem abaixo do nome.
-- Botão "Cadastrar novo": nome + email, mais **cargo** e **líder direto**, opcionais (M0040, decisão 07/12/2026). O colaborador é criado como `member` (promoção a admin não existe na UI — é operação de banco) e **recebe o e-mail de onboarding na hora** (§3.1). O líder é escolhido entre as pessoas ativas da empresa e nunca é a própria pessoa; o banco garante as duas coisas.
+- Botão "Cadastrar novo": nome + email, mais **cargo** e **líder direto**, opcionais (M0040, decisão 07/12/2026). O colaborador é criado como `member` (a promoção a admin é uma ação à parte, exclusiva do `super_admin`: ver "Tornar administrador" abaixo) e **recebe o e-mail de onboarding na hora** (§3.1). O líder é escolhido entre as pessoas ativas da empresa e nunca é a própria pessoa; o banco garante as duas coisas.
 - Botão "Importar": upload de planilha Excel (`.xlsx`, modelo baixável com as colunas Nome, E-mail, Cargo e E-mail do líder direto; as duas últimas são opcionais, e o modelo antigo, só com Nome e E-mail, continua aceito). Regras (decisão 08/12/2026):
   - e-mail novo → cadastra como membro pendente, respeitando o limite de usuários (§3.9);
   - e-mail já cadastrado na empresa → **atualiza** nome, cargo e líder; cargo ou líder em branco mantêm o valor atual;
@@ -188,6 +188,7 @@ Acesso via item de menu visível apenas pra usuários com papel `admin`.
 - Cada colaborador tem ação "Editar" e "Desativar" (não deletar — preserva histórico).
 - **O e-mail não é editável pelo admin** (decisão 09/12/2026): ele é o login e o destino do "Esqueci minha senha", então quem pudesse trocá-lo poderia entrar como a pessoa (`ANONYMITY.md` §3.8.1). O campo aparece somente leitura. E-mail errado: desativar o cadastro e criar outro, ou pedir ao suporte (`super_admin`, que altera com registro na trilha).
 - **Administradores na lista**: o admin da empresa edita só o **cargo** e o **líder direto** de um administrador, inclusive os próprios (botão "Editar cargo"), para que um admin avaliado tenha cargo no ciclo. Nome, e-mail, ativação e reenvio de onboarding de administradores continuam com o `super_admin`; a importação por planilha também não altera administradores.
+- **Tornar administrador** (pedido da diretoria de 21/12/2026): na linha de um colaborador ativo, o `super_admin` vê o botão "Tornar admin", com confirmação. O admin da empresa não vê o botão e a ação recusa qualquer outro papel. Uma empresa pode ter vários administradores. Cada promoção gera a linha `account.admin_granted` na trilha externa (quem promoveu, quem foi promovido, empresa). A pessoa promovida precisa entrar de novo: a sessão aberta é encerrada em até 5 minutos, porque o papel mudou. O que ela passa a ler segue as regras de qualquer admin, calculadas na leitura: os relatórios de quem ela avaliou continuam fechados para ela (`ANONYMITY.md` §3.13). Não há rebaixamento pela tela.
 
 #### Categorias de avaliadores (`/admin/evaluator-role-categories`)
 

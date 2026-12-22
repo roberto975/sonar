@@ -36,6 +36,16 @@ const FLASH: Record<string, { type: "success" | "error"; message: string }> =
       type: "success",
       message: "E-mail de onboarding reenviado com sucesso.",
     },
+    "promoted=true": {
+      type: "success",
+      message:
+        "A pessoa agora é administradora da empresa. Ela precisa entrar de novo no Sonar para ver a área administrativa.",
+    },
+    "error=not_promotable": {
+      type: "error",
+      message:
+        "Só um colaborador ativo pode se tornar administrador. Atualize a página e confira o cadastro.",
+    },
     "error=max_users": {
       type: "error",
       message:
@@ -72,7 +82,14 @@ const FLASH: Record<string, { type: "success" | "error"; message: string }> =
     },
   };
 
-const FLASH_KEYS = ["created", "updated", "toggled", "resent", "error"] as const;
+const FLASH_KEYS = [
+  "created",
+  "updated",
+  "toggled",
+  "resent",
+  "promoted",
+  "error",
+] as const;
 
 export function FlashMessage() {
   const pathname = usePathname();

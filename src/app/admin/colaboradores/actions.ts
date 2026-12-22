@@ -508,6 +508,69 @@ export async function updateMember(
 }
 
 /**
+ * "Tornar administrador": an active member becomes one of their company's
+ * admins (board request 21/12/2026, item 5; CLAUDE.md §6, decision 13).
+ *
+ * ONLY the super_admin. An admin reads the company's reports, so a company
+ * admin able to promote would be handing that reading out; and each grant
+ * leaves a line in the external trail, which a local script would not.
+ * There is no demotion here.
+ *
+ * Nothing is backfilled for anonymity: what an admin reads is decided at
+ * READ time by the admin policies (M0037/M0045), from the evaluations they
+ * already completed. The reports of people the new admin rated stay closed
+ * to them from the first access (docs/ANONYMITY.md §3.13).
+ *
+ * The role and is_active guards sit in the UPDATE itself, so a stale row
+ * (already promoted, or deactivated meanwhile) changes nothing. The
+ * person's open session ends at the next recheck, because the role changed
+ * (src/lib/auth/session-policy.ts); they sign in again as admin.
+ *
+ * Plain `<form action={…}>`: always redirects, outcome in the flash.
+ */
+export async function grantAdminAction(formData: FormData): Promise<void> {
+  const ctx = await getCompanyContext();
+  if (ctx.role !== "super_admin") {
+    throw new Error("forbidden: only super_admin grants admin");
+  }
+
+  const id = formData.get("id");
+  if (typeof id !== "string" || id.length === 0) {
+    redirect(`${LIST_PATH}?error=not_found`);
+  }
+
+  let promoted: { companyId: string | null }[] | null = null;
+  try {
+    promoted = await withTenant(ctx, (tx) =>
+      tx
+        .update(users)
+        .set({ role: "admin", updatedAt: new Date() })
+        .where(
+          and(eq(users.id, id), eq(users.role, "member"), eq(users.isActive, true)),
+        )
+        .returning({ companyId: users.companyId }),
+    );
+  } catch (err) {
+    console.error("grantAdminAction unexpected error:", summarizeError(err));
+  }
+
+  // Outside the try: redirect throws NEXT_REDIRECT and must not be caught.
+  if (promoted === null) {
+    redirect(`${LIST_PATH}?error=unknown`);
+  }
+  const companyId = promoted[0]?.companyId;
+  if (!companyId) {
+    redirect(`${LIST_PATH}?error=not_promotable`);
+  }
+
+  // §3.11 external trail: who gave whom the admin role, in which company.
+  audit.adminGranted({ actorUserId: ctx.userId, targetUserId: id, companyId });
+
+  revalidatePath(LIST_PATH);
+  redirect(`${LIST_PATH}?promoted=true`);
+}
+
+/**
  * Toggle is_active. Used as a plain `<form action={…}>` (no
  * useActionState) — its return value would be discarded — so it
  * ALWAYS redirects and surfaces the outcome via the flash
