@@ -3,7 +3,70 @@
 > Itens que apareceram durante o desenvolvimento e não bloqueiam o roadmap.
 > Cada um tem contexto suficiente pra retomada futura.
 >
-> **Trabalho em andamento** (segunda rodada da diretoria, 14/12/2026): tudo está em produção; falta o ciclo de teste, com o roteiro na primeira seção abaixo. As decisões de arquitetura estão no `CLAUDE.md` §6.
+> **Trabalho em andamento** (terceira rodada da diretoria, 21/12/2026): a fila de PRs está na primeira seção abaixo. A segunda rodada (14/12/2026) está em produção e ainda espera o ciclo de teste, com o roteiro na seção seguinte. As decisões de arquitetura das duas estão no `CLAUDE.md` §6.
+
+---
+
+## Terceira rodada da diretoria (21/12/2026)
+
+Depois da segunda apresentação, a diretoria pediu cinco mudanças. As
+decisões estão no `CLAUDE.md` §6 (itens 9 a 13).
+
+1. **Liberação antecipada.** Um botão na página da devolutiva libera o
+   relatório para o avaliado antes da data do ciclo. Quem não for liberado
+   recebe o relatório na data, como hoje.
+2. **Placar de devolutivas** na página do ciclo: quantos relatórios cada
+   responsável já liberou ("3 de 6"), sem os nomes dos avaliados.
+3. **Lembrete por e-mail** às 8h de Brasília, nos três dias anteriores à
+   data de liberação (D-3, D-2 e D-1), só para o responsável que ainda tem
+   alguém por liberar.
+4. **Convergências** no relatório, entre as oportunidades e as
+   divergências: perguntas em que a autoavaliação ficou próxima da média
+   dos avaliadores.
+5. **Segundo administrador na Jobin** (Raul Shalders Ulup), mantendo o
+   atual.
+
+### Fila de PRs
+
+| PR | Conteúdo | Pedido | Migration | Estado |
+|---|---|---|---|---|
+| 0 | Este arquivo e `CLAUDE.md` §5 e §6 | — | não | aberto |
+| 1 | Convergências: `highlights.ts` com testes, tela e PDF | 4 | não | a fazer |
+| 2 | "Tornar administrador": ação do `super_admin`, evento na trilha, documentação | 5 | não | a fazer |
+| 3 | M0047: tabela `report_releases` só de inserção, as 4 policies de leitura com "ou liberado antes", marcador do lembrete em `cycles`, testes no `db:check`. Sem mudar comportamento | 1, 3 | sim | a fazer |
+| 4 | Leitores: `getReportStatus` e chamadores (painel, relatório, PDF, planilha, página do ciclo) consideram a liberação; o e-mail de resultado na data pula quem já foi liberado | 1 | não | a fazer |
+| 5 | Botão na página da devolutiva, com e sem quórum: confirmação, evento na trilha, e-mail ao avaliado; textos "até DD/MM"; correção do e-mail de encerramento | 1 | não | a fazer |
+| 6 | Placar "Devolutivas" na página do ciclo | 2 | não | a fazer |
+| 7 | Cron `0 11 * * *`: rota nova, janela D-3 a D-1, e-mail, eventos na trilha | 3 | não | a fazer |
+| 8 | Documentação (`ANONYMITY.md`, `PRODUCT.md`, `CLAUDE.md` §5) e roteiro de teste da rodada | — | não | a fazer |
+
+A M0047 é aditiva: nada que o código em produção usa deixa de ser aceito
+entre a aplicação da migration e o deploy. Ela vai primeiro para o branch
+`dev` do Neon (`npm run db:migrate:dev` + `npm run db:check:dev`), depois
+para produção (com um ponto de restauração antes), e só então o PR 3 é
+mergeado. Os PRs 4 a 7 dependem dela.
+
+### Pontos que a fila precisa fechar
+
+- **Sem quórum, o responsável não tem onde clicar.** Hoje a lista
+  "Devolutivas" mostra o selo "Quórum insuficiente" sem link, e a página,
+  aberta pela URL, mostra só o aviso. O botão "Liberar aviso" precisa de um
+  caminho até ela (PR 5).
+- **E-mail de encerramento ao responsável** diz que "os relatórios já estão
+  no Sonar" e conta todos os avaliados, inclusive quem ficou sem relatório
+  (PR 5).
+- **O avaliado sem quórum vê "Disponível em DD/MM" até a data**, como se
+  houvesse relatório. Continua assim: dizer antes que não houve relatório é
+  exatamente o que a liberação do aviso faz, e é o responsável quem decide a
+  hora.
+- **Depois de promovido, o novo admin entra de novo.** A sessão é
+  reconferida no banco a cada 5 minutos e a troca de papel a encerra
+  (`src/lib/auth/session-policy.ts`).
+
+### Critérios de aceite
+
+Preenchidos à medida que cada PR entra; viram o roteiro do ciclo de teste
+que fecha a rodada (PR 8).
 
 ---
 
@@ -231,13 +294,14 @@ ficar desligado sem ninguém ver.
 - **Decisão em aberto:** manter o login falhando aberto (disponibilidade)
   ou recusar o login quando o limitador cai.
 
-### Migration de travas (M0047): o que hoje está só na aplicação (revisão de 09/12/2026)
+### Migration de travas (M0048): o que hoje está só na aplicação (revisão de 09/12/2026)
 
 Saíram da revisão de 09/12/2026. As correções daquele dia foram feitas sem
 migration, para entrar antes do ciclo de teste; estas ficam para um PR
 próprio, com revisão do worker de fechamento e aplicação em `dev` antes de
-produção. Era a "M0045" deste arquivo até 14/12/2026; os números 0045 e
-0046 ficaram com a segunda rodada da diretoria (acima).
+produção. Era a "M0045" deste arquivo até 14/12/2026 e a "M0047" até
+22/12/2026; os números 0045 e 0046 ficaram com a segunda rodada da
+diretoria e o 0047 com a terceira (acima).
 
 1. **Vínculo buffer ↔ avaliador para quem lê o banco** (`ANONYMITY.md`
    §3.11). Encurtar a janela:
