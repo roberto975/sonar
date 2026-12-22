@@ -42,7 +42,7 @@ Estes existem antes de qualquer código. Toda decisão técnica precisa respeit�
   - o **admin** que avaliou não lê (M0037, RLS + aplicação): sem PDF de quem ele avaliou e, com exatamente 2 avaliadores, sem a nota final na planilha;
   - o **responsável pelo feedback** lê, porque conduz a devolutiva, e por isso **os pisos são contados sem a resposta dele** (decisão 14/12/2026, M0045): relatório só com 2 respondentes além dele, e o grupo dele separado só com 3 além dele. O que sobra depois de descontar a própria resposta é o que qualquer leitor vê. A regra desconta uma pessoa só, fixada na ativação.
 
-  Todo novo leitor de relatório precisa cair num dos dois antes de ganhar acesso: ou não avaliou, ou o agrupamento desconta a resposta dele.
+  Todo novo leitor de relatório precisa cair num dos dois antes de ganhar acesso: ou não avaliou, ou o agrupamento desconta a resposta dele. A liberação antecipada pelo responsável (M0047, `ANONYMITY.md` §3.15) não cria leitor: muda **quando** o avaliado lê o próprio relatório, não **o que** ele lê nem quem mais lê.
 - **A autoavaliação é identificada** (M0038, `ANONYMITY.md` §3.14): a tela diz isso, e o comentário de self entra no relatório rotulado. `cycles.self_assessment_disclosed` registra qual aviso os respondentes viram e não muda depois de criada (trigger); nos ciclos anteriores à M0038 o comentário de self fica só com o avaliado. Todo leitor de relatório passa por `getEvaluateeReport`, que aplica a regra.
 
 ### 2.2 Honestidade sobre limites
@@ -157,10 +157,10 @@ A árvore acima é o desenho original; a estrutura real segue esse espírito com
 - ✅ Dependências atualizadas em 08/12/2026 (Next 16.4.5, Auth.js beta.32, zod, ws e as indiretas). Os alertas restantes estão triados em `TODO.md`.
 - ✅ Mudanças pedidas pela diretoria em 07/12/2026 em produção (PRs #76–#97) e apresentadas à diretoria: relatório com liberação posterior e responsável pelo feedback, interpretação das perguntas, cargo e líder direto, filtro de comentários, autoavaliação identificada, relatório orientado a desenvolvimento, reset de senha.
 - 🔄 **Em validação: segunda rodada da diretoria (14/12/2026), em produção desde o mesmo dia** (PRs #98–#106, M0045 e M0046; `db:check` sem erro no `dev` e em produção). Cinco mudanças: todos os avaliadores anônimos (desfaz a avaliação identificada do responsável pelo feedback, M0043, para ciclos novos), introdução com declaração antes da avaliação, comentário por seção, cabeçalho da avaliação e prefácio no PDF. As decisões estão na §6. Falta o ciclo de teste; o roteiro está no **`TODO.md`**.
-- 🔄 **Na fila: terceira rodada da diretoria (21/12/2026).** Cinco pedidos: o responsável pelo feedback libera o relatório antes da data, placar de devolutivas liberadas na página do ciclo, lembrete por e-mail nos três dias anteriores à data, seção de convergências no relatório e um segundo administrador na Jobin. Decididos e ainda não implementados: as decisões estão na §6 e a fila de PRs no **`TODO.md`**.
+- 🔄 **Terceira rodada da diretoria (21/12/2026): implementada, aguardando aplicação e merge** (PRs #110–#118, M0047). Cinco pedidos: o responsável pelo feedback libera o relatório antes da data, placar de devolutivas liberadas na página do ciclo, lembrete por e-mail nos três dias anteriores à data, seção de convergências no relatório e um segundo administrador na Jobin (ação "Tornar administrador", só do `super_admin`). As decisões estão na §6. **A M0047 precisa ser aplicada no `dev` e em produção antes do merge do PR dela (#113) e dos seguintes**; a ordem e o roteiro do ciclo de teste estão no **`TODO.md`**.
 - ⬜ Cláusula contratual com Jobin não revisada juridicamente.
 
-**Próximo marco**: a fila da terceira rodada (`TODO.md`), fechada por um ciclo de teste que cobre também o roteiro da segunda rodada.
+**Próximo marco**: aplicar a M0047, mergear a fila da terceira rodada na ordem e rodar um ciclo de teste pelos dois roteiros do `TODO.md` (o da terceira rodada e o da segunda, que ainda não foi executado).
 
 ---
 
@@ -192,7 +192,7 @@ Cada uma migrou para a §2, `PRODUCT.md` e `ANONYMITY.md` no PR que a implemento
 
 ### Terceira rodada da diretoria — decididas em 22/12/2026
 
-Pedidos de 21/12/2026. **Decididas e ainda não implementadas**: cada uma migra para a §2, `PRODUCT.md` e `ANONYMITY.md` no PR que a implementar (fila no `TODO.md`). Nenhuma cria leitor novo de relatório nem dado novo sobre respostas.
+Pedidos de 21/12/2026. As cinco estão implementadas; cada uma migrou para a §2, `PRODUCT.md` e `ANONYMITY.md` no PR que a implementou (fila no `TODO.md`). Nenhuma cria leitor novo de relatório nem dado novo sobre respostas.
 
 9. **Liberação antecipada pelo responsável pelo feedback** (PRs 3 a 5, M0047; implementada, ver `ANONYMITY.md` §3.15 e `PRODUCT.md` "Devolutivas"). Um botão na página da devolutiva libera o relatório daquele avaliado antes da data do ciclo. A data continua valendo para quem não for liberado.
    - a liberação é uma linha numa tabela nova, `report_releases` (ciclo, avaliado, quem liberou, quando), **só de inserção**: sem UPDATE nem DELETE para `sonar_app`, então a liberação não se desfaz. `cycles.report_release_at` e `cycle_evaluatees` não mudam;
