@@ -3,11 +3,11 @@
 > Itens que apareceram durante o desenvolvimento e não bloqueiam o roadmap.
 > Cada um tem contexto suficiente pra retomada futura.
 >
-> **Trabalho em andamento** (terceira rodada da diretoria, 21/12/2026): implementada nos PRs #110 a #118. Falta aplicar a M0047, mergear na ordem e rodar o ciclo de teste; a ordem e o roteiro estão na primeira seção abaixo. A segunda rodada (14/12/2026) está em produção e também espera o ciclo de teste, com o roteiro na seção seguinte. As decisões de arquitetura das duas estão no `CLAUDE.md` §6.
+> **Trabalho em andamento** (terceira rodada da diretoria, 21/12/2026): em produção desde 22/12/2026 (PRs #110 a #118, M0047). Falta conferir os crons na Vercel, promover o segundo administrador e rodar o ciclo de teste; a lista e o roteiro estão na primeira seção abaixo. A segunda rodada (14/12/2026) está em produção e também espera o ciclo de teste, com o roteiro na seção seguinte. As decisões de arquitetura das duas estão no `CLAUDE.md` §6.
 
 ---
 
-## Terceira rodada da diretoria (21/12/2026) — implementada; falta aplicar a M0047, mergear e testar
+## Terceira rodada da diretoria (21/12/2026) — em produção, aguardando o ciclo de teste
 
 Depois da segunda apresentação, a diretoria pediu cinco mudanças. As
 decisões estão no `CLAUDE.md` §6 (itens 9 a 13).
@@ -22,30 +22,18 @@ decisões estão no `CLAUDE.md` §6 (itens 9 a 13).
 
 O registro da rodada é o #110; este roteiro fecha a fila (#118).
 
-### Ordem para colocar no ar
+### No ar desde 22/12/2026, e o que falta
 
-1. Mergear **#110, #111 e #112**, nessa ordem. Não dependem do banco.
-2. **Aplicar a M0047**, com o checkout no branch `feat/report-releases-m0047`
-   (ou em qualquer branch posterior da fila, que também contém a migration):
-   - `npm run db:migrate:dev` e `npm run db:check:dev`: termina sem erro,
-     com a linha "M0047 OK" e "sonar_app grants on public: 84 rows";
-   - ponto de restauração: um branch do Neon criado a partir de produção;
-   - `npm run db:migrate` e `npm run db:check`, com o mesmo resultado.
-3. Mergear **#113, #114, #115, #116, #117 e #118**, nessa ordem. Cada PR foi
-   aberto em cima do anterior; depois de cada merge o seguinte pede "Update
-   branch" (regra do repositório) e os checks verdes.
-4. Na Vercel, conferir que a aba "Cron Jobs" lista dois crons:
+Os nove PRs foram mergeados na ordem (#110 a #118), com a M0047 aplicada no
+`dev` e em produção antes do #113. Falta:
+
+1. Na Vercel, conferir que a aba "Cron Jobs" lista dois crons:
    `/api/cron/daily` (`0 3 * * *`) e `/api/cron/feedback-reminders`
    (`0 11 * * *`).
-5. Pedido 5: como `super_admin`, em Colaboradores, "Tornar admin" na linha
+2. Pedido 5: como `super_admin`, em Colaboradores, "Tornar admin" na linha
    do Raul. Se ele ainda não tem cadastro, cadastrar como colaborador antes
    (ele recebe o onboarding); a promoção não espera o onboarding.
-6. Ciclo de teste pelo roteiro abaixo.
-
-**Não inverter os passos 2 e 3.** Do #114 em diante o código lê
-`report_releases`: sem a tabela, as páginas de relatório e o dashboard
-falham. A migration é aditiva, então aplicá-la antes do deploy não muda
-nada no que está no ar.
+3. Ciclo de teste pelo roteiro abaixo.
 
 ### O que já foi conferido, e o que não foi (22/12/2026)
 
@@ -55,10 +43,14 @@ nada no que está no ar.
   `sonar_app` criados à mão: as 48 migrations aplicam em ordem num banco
   limpo; a seção M0047 do `db:check` rodou como está no arquivo e passou; as
   consultas do placar e do lembrete devolveram o esperado sob as policies.
+- Depois da M0047 aplicada: `npm run db:check:dev` sem erro, com a linha
+  "M0047 OK" e "sonar_app grants on public: 84 rows". Em produção,
+  `GET /api/audit/schema-hash` devolve 24 tabelas, 202 colunas e 64
+  policies, as mesmas contagens que as 48 migrations produzem. O `main`
+  passou no CI depois do último merge e o deploy de produção concluiu.
 - **Não conferido:** nenhuma tela foi aberta em navegador; nenhum e-mail foi
-  enviado; o layout do PDF não foi visto (só o texto por página); a
-  migration não foi aplicada no `dev` nem em produção; os crons não rodaram
-  na Vercel. É o que o roteiro abaixo cobre.
+  enviado; o layout do PDF não foi visto (só o texto por página); os crons
+  não rodaram na Vercel. É o que o roteiro abaixo cobre.
 
 ### Decisões de texto e limites que ficaram registrados
 
