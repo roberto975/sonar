@@ -3,148 +3,208 @@
 > Itens que apareceram durante o desenvolvimento e não bloqueiam o roadmap.
 > Cada um tem contexto suficiente pra retomada futura.
 >
-> **Trabalho em andamento** (terceira rodada da diretoria, 21/12/2026): a fila de PRs está na primeira seção abaixo. A segunda rodada (14/12/2026) está em produção e ainda espera o ciclo de teste, com o roteiro na seção seguinte. As decisões de arquitetura das duas estão no `CLAUDE.md` §6.
+> **Trabalho em andamento** (terceira rodada da diretoria, 21/12/2026): implementada nos PRs #110 a #118. Falta aplicar a M0047, mergear na ordem e rodar o ciclo de teste; a ordem e o roteiro estão na primeira seção abaixo. A segunda rodada (14/12/2026) está em produção e também espera o ciclo de teste, com o roteiro na seção seguinte. As decisões de arquitetura das duas estão no `CLAUDE.md` §6.
 
 ---
 
-## Terceira rodada da diretoria (21/12/2026)
+## Terceira rodada da diretoria (21/12/2026) — implementada; falta aplicar a M0047, mergear e testar
 
 Depois da segunda apresentação, a diretoria pediu cinco mudanças. As
 decisões estão no `CLAUDE.md` §6 (itens 9 a 13).
 
-1. **Liberação antecipada.** Um botão na página da devolutiva libera o
-   relatório para o avaliado antes da data do ciclo. Quem não for liberado
-   recebe o relatório na data, como hoje.
-2. **Placar de devolutivas** na página do ciclo: quantos relatórios cada
-   responsável já liberou ("3 de 6"), sem os nomes dos avaliados.
-3. **Lembrete por e-mail** às 8h de Brasília, nos três dias anteriores à
-   data de liberação (D-3, D-2 e D-1), só para o responsável que ainda tem
-   alguém por liberar.
-4. **Convergências** no relatório, entre as oportunidades e as
-   divergências: perguntas em que a autoavaliação ficou próxima da média
-   dos avaliadores.
-5. **Segundo administrador na Jobin** (Raul Shalders Ulup), mantendo o
-   atual.
+| Pedido | Entrega | PRs |
+|---|---|---|
+| 1. Liberação antecipada | Na página da devolutiva, o responsável pelo feedback libera o relatório daquela pessoa antes da data do ciclo; sem quórum, libera o aviso. Quem não for liberado lê na data (M0047) | #113, #114, #115 |
+| 2. Placar de devolutivas | Seção "Devolutivas" na página do ciclo: "3 de 6" por responsável, sem nomes de avaliados | #116 |
+| 3. Lembrete por e-mail | Cron das 8h de Brasília, só em D-3, D-2 e D-1 da data de liberação, só para quem ainda tem alguém por liberar | #117 |
+| 4. Convergências | No relatório e no PDF, entre as oportunidades e as divergências | #111 |
+| 5. Segundo administrador | Ação "Tornar admin" em Colaboradores, exclusiva do `super_admin`, com linha na trilha | #112 |
 
-### Fila de PRs
+O registro da rodada é o #110; este roteiro fecha a fila (#118).
 
-| PR | Conteúdo | Pedido | Migration | Estado |
-|---|---|---|---|---|
-| 0 | Este arquivo e `CLAUDE.md` §5 e §6 | — | não | #110 |
-| 1 | Convergências: `highlights.ts` com testes, tela e PDF | 4 | não | #111 |
-| 2 | "Tornar administrador": ação do `super_admin`, evento na trilha, documentação | 5 | não | #112 |
-| 3 | M0047: tabela `report_releases` só de inserção, as 4 policies de leitura com "ou liberado antes", marcador do lembrete em `cycles`, testes no `db:check`. Sem mudar comportamento | 1, 3 | sim | #113, **migration a aplicar** |
-| 4 | Leitores: `getReportStatus` e chamadores (painel, relatório, PDF, planilha, página do ciclo) consideram a liberação; o e-mail de resultado na data pula quem já foi liberado | 1 | não | #114 |
-| 5 | Botão na página da devolutiva, com e sem quórum: confirmação, evento na trilha, e-mail ao avaliado; textos "em DD/MM, ou antes"; correção do e-mail de encerramento | 1 | não | #115 |
-| 6 | Placar "Devolutivas" na página do ciclo | 2 | não | #116 |
-| 7 | Cron `0 11 * * *`: rota nova, janela D-3 a D-1, e-mail, eventos na trilha | 3 | não | aberto |
-| 8 | Documentação (`ANONYMITY.md`, `PRODUCT.md`, `CLAUDE.md` §5) e roteiro de teste da rodada | — | não | a fazer |
+### Ordem para colocar no ar
 
-A M0047 é aditiva: nada que o código em produção usa deixa de ser aceito
-entre a aplicação da migration e o deploy. Ela vai primeiro para o branch
-`dev` do Neon (`npm run db:migrate:dev` + `npm run db:check:dev`), depois
-para produção (com um ponto de restauração antes), e só então o PR 3 é
-mergeado. Os PRs 4 a 7 dependem dela.
+1. Mergear **#110, #111 e #112**, nessa ordem. Não dependem do banco.
+2. **Aplicar a M0047**, com o checkout no branch `feat/report-releases-m0047`
+   (ou em qualquer branch posterior da fila, que também contém a migration):
+   - `npm run db:migrate:dev` e `npm run db:check:dev`: termina sem erro,
+     com a linha "M0047 OK" e "sonar_app grants on public: 84 rows";
+   - ponto de restauração: um branch do Neon criado a partir de produção;
+   - `npm run db:migrate` e `npm run db:check`, com o mesmo resultado.
+3. Mergear **#113, #114, #115, #116, #117 e #118**, nessa ordem. Cada PR foi
+   aberto em cima do anterior; depois de cada merge o seguinte pede "Update
+   branch" (regra do repositório) e os checks verdes.
+4. Na Vercel, conferir que a aba "Cron Jobs" lista dois crons:
+   `/api/cron/daily` (`0 3 * * *`) e `/api/cron/feedback-reminders`
+   (`0 11 * * *`).
+5. Pedido 5: como `super_admin`, em Colaboradores, "Tornar admin" na linha
+   do Raul. Se ele ainda não tem cadastro, cadastrar como colaborador antes
+   (ele recebe o onboarding); a promoção não espera o onboarding.
+6. Ciclo de teste pelo roteiro abaixo.
 
-### Pontos que a fila precisa fechar
+**Não inverter os passos 2 e 3.** Do #114 em diante o código lê
+`report_releases`: sem a tabela, as páginas de relatório e o dashboard
+falham. A migration é aditiva, então aplicá-la antes do deploy não muda
+nada no que está no ar.
 
-- ~~**Sem quórum, o responsável não tem onde clicar.**~~ Fechado no PR 5:
-  a lista "Devolutivas" ganhou o link "Abrir devolutiva" para quem ficou
-  sem relatório, e a página traz o painel "Liberar o aviso antes da data".
-- ~~**E-mail de encerramento ao responsável**~~ dizia que "os relatórios já
-  estão no Sonar" e contava todos os avaliados. Fechado no PR 5: o e-mail
-  separa quem tem relatório de quem ficou sem e menciona a liberação.
-- **"até DD/MM" virou "em DD/MM, ou antes".** O plano falava em trocar os
+### O que já foi conferido, e o que não foi (22/12/2026)
+
+- Em cada PR: `npx tsc --noEmit`, `npm run lint`, `npm test` (375 testes no
+  fim da fila) e `npm run build`.
+- Num Postgres 18 local e descartável, com os papéis `neondb_owner` e
+  `sonar_app` criados à mão: as 48 migrations aplicam em ordem num banco
+  limpo; a seção M0047 do `db:check` rodou como está no arquivo e passou; as
+  consultas do placar e do lembrete devolveram o esperado sob as policies.
+- **Não conferido:** nenhuma tela foi aberta em navegador; nenhum e-mail foi
+  enviado; o layout do PDF não foi visto (só o texto por página); a
+  migration não foi aplicada no `dev` nem em produção; os crons não rodaram
+  na Vercel. É o que o roteiro abaixo cobre.
+
+### Decisões de texto e limites que ficaram registrados
+
+- **"em DD/MM, ou antes", e não "até DD/MM".** O plano falava em trocar os
   textos para "até DD/MM"; em português isso também se lê como "disponível
-  só até essa data". Ficou "em DD/MM, ou antes" (PR 5).
-- **O avaliado sem quórum vê "Disponível em DD/MM" até a data**, como se
-  houvesse relatório. Continua assim: dizer antes que não houve relatório é
-  exatamente o que a liberação do aviso faz, e é o responsável quem decide a
-  hora.
+  só até essa data".
+- **O avaliado sem quórum continua vendo "Disponível em DD/MM ou antes" até
+  a liberação**, como se houvesse relatório. Dizer antes que não houve é o
+  que a liberação do aviso faz, e é o responsável quem decide a hora.
+- **O placar conta cliques.** O Sonar não verifica se a conversa de
+  devolutiva aconteceu, e a tela diz isso.
+- **Se o e-mail da liberação falhar, a liberação vale.** A tela pede ao
+  responsável que avise a pessoa e a trilha registra `emailSent: false`.
+  Não há reenvio automático por pessoa.
 - **Depois de promovido, o novo admin entra de novo.** A sessão é
-  reconferida no banco a cada 5 minutos e a troca de papel a encerra
-  (`src/lib/auth/session-policy.ts`).
+  reconferida no banco a cada 5 minutos e a troca de papel a encerra.
+- **Avaliado desativado** não entra na contagem do lembrete, mas entra no
+  total do placar (a linha dele em `cycle_evaluatees` é do ciclo).
+- **A trava de "só o `super_admin` promove" está na aplicação.** O trigger
+  no banco está na migration de travas (M0048, abaixo).
 
-### Critérios de aceite
+**Quando o roteiro passar, esta seção vai para "Resolvidos".**
 
-Preenchidos à medida que cada PR entra; viram o roteiro do ciclo de teste
-que fecha a rodada (PR 8).
+### Roteiro do ciclo de teste
 
-- **Convergências (PR 1).** No relatório de quem tem autoavaliação, entre
-  "Oportunidades" e as divergências aparece "Sua visão e a do grupo:
-  convergências", com "Em N de M perguntas…" e até 3 perguntas, cada uma
-  com "Você X · Avaliadores Y" a no máximo 0,5 de distância. Nenhuma
-  pergunta aparece nas duas listas. Sem autoavaliação, as duas somem. No
-  PDF, a mesma lista na página dos destaques; com perguntas longas, as
-  divergências passam inteiras para a página seguinte (conferir que nenhum
-  bloco é cortado).
-- **Tornar administrador (PR 2).** Como `super_admin`, em Colaboradores, a
-  linha de um colaborador ativo mostra "Tornar admin"; a confirmação diz o
-  que um administrador lê. Depois do clique: o selo da linha vira "Admin",
-  o aviso verde aparece, e a trilha externa recebe `account.admin_granted`
-  com os três ids. A pessoa promovida é desconectada em até 5 minutos e, ao
-  entrar de novo, cai na área administrativa. Como admin da empresa, o
-  botão não aparece. Se ela avaliou alguém num ciclo encerrado, a linha
-  dessa pessoa na página do ciclo mostra "Você avaliou" no lugar do PDF.
-  **Operação para o pedido 5:** se o Raul ainda não tem cadastro na Jobin,
-  cadastrá-lo como colaborador (ele recebe o onboarding) e promover em
-  seguida; a promoção não depende de ele ter concluído o onboarding.
-- **M0047 (PR 3).** Aplicar no branch `dev` (`npm run db:migrate:dev`) e
-  rodar `npm run db:check:dev`: termina sem erro, com a linha "M0047 OK" e
-  "sonar_app grants on public: 84 rows". Criar o ponto de restauração,
-  aplicar em produção (`npm run db:migrate`), rodar `npm run db:check` com
-  o mesmo resultado, e só então mergear o PR 3. Ensaiada em 22/12/2026 num
-  Postgres local descartável: as 48 migrations aplicam em ordem num banco
-  limpo e a seção M0047 do `db:check` passa; faltam o `dev` e a produção,
-  que têm dados de verdade.
-- **Liberar antes da data (PRs 4 e 5).** Ciclo encerrado, data de liberação
-  no futuro, três avaliados do mesmo responsável L: A (com relatório), C
-  (sem quórum) e um terceiro que L não libera.
-  - Antes de qualquer clique: A e C veem "Disponível em DD/MM ou antes" em
-    "Meus relatórios", e a página do relatório diz "fica disponível em
-    DD/MM, ou antes". L vê, em "Devolutivas", "a pessoa lê o próprio
-    relatório em DD/MM, ou antes, se você liberar", com "Abrir relatório"
-    para A e "Abrir devolutiva" para C.
-  - L abre A: painel "Liberar o relatório antes da data". O clique pede
-    confirmação; depois dele o painel vira "Relatório liberado em DD/MM" e
-    a lista mostra "liberado por você em DD/MM". A recebe o e-mail "seus
-    resultados estão disponíveis" e abre o relatório e o PDF antes da data.
-  - L abre C: painel "Liberar o aviso antes da data". Depois do clique, C
-    recebe o e-mail "não foi possível gerar o seu relatório" e vê "Quórum
-    insuficiente" com o aviso na página.
-  - O terceiro avaliado continua em "Disponível em DD/MM ou antes" e só
-    recebe o e-mail na data. Na data, A e C **não** recebem um segundo
-    e-mail.
-  - Um admin que não é o responsável daquela pessoa não consegue abrir
-    `/devolutivas/...` dela (404), então não chega ao painel.
-  - Trilha externa: uma linha `report.report_released_early` por clique,
-    com `hasReport` verdadeiro para A e falso para C.
-  - E-mail de encerramento de L: diz "Há relatório para 2 delas; para a
-    outra, não houve respondentes suficientes" e menciona a liberação.
-- **Placar (PR 6).** Na página do ciclo encerrado, a seção "Devolutivas"
-  mostra uma linha por responsável. Com o elenco acima, antes de L clicar:
-  "L — 0 de 3"; depois de liberar A e C: "L — 2 de 3", total "2 de 3".
-  Nenhum nome de avaliado aparece na seção. Em ciclo ativo, ou encerrado
-  sem data de liberação, a seção não aparece. Depois da data, o texto de
-  cima muda para "Desde DD/MM todos leem o próprio relatório" e os números
-  ficam como registro.
-- **Lembrete das 8h (PR 7).**
-  - Depois do deploy, a aba "Cron Jobs" do projeto na Vercel lista dois
-    crons: `/api/cron/daily` (`0 3 * * *`) e `/api/cron/feedback-reminders`
-    (`0 11 * * *`).
-  - Num ciclo encerrado com data de liberação em D, com L devendo uma
-    liberação: às 8h de D-3, D-2 e D-1, L recebe "os relatórios do ciclo X
-    abrem em 3 dias" (depois "em 2 dias" e "amanhã"), com a contagem de
-    pessoas e sem nomes. Em D-4 e em D, nada.
-  - Um responsável que já liberou todo mundo não recebe o e-mail.
-  - Trilha externa: uma linha `cron.feedback_reminders_run` por dia, com
-    `cycles: 0` fora da janela. Ausência da linha = a Vercel não chamou.
-  - Rodar o cron pelo botão "Run" no mesmo dia depois das 8h não reenvia.
-  - Antes de usar o "Run": `node --env-file=.env.local
-    scripts/smoke-cron-preview.mjs` lista, no passo 5, o que seria enviado.
-  - Para ver os três lembretes no ciclo de teste, o ciclo precisa estar
-    encerrado antes das 8h de D-3: encerrar manualmente pelo menos 4 dias
-    antes da data de liberação.
+Um ciclo só, com o mesmo elenco do roteiro da segunda rodada (seção
+seguinte), para os dois roteiros caberem no mesmo ciclo. Marque cada item
+ao conferir.
+
+**Elenco:** L é responsável pelo feedback de A, B e C.
+
+- **A**: L e 2 pares respondem. Tem relatório. L libera antes da data.
+- **B**: L e 3 pares respondem. Tem relatório. L **não** libera.
+- **C**: L e 2 pares, dos quais um não responde. Sem relatório. L libera o
+  aviso.
+- A, B e C respondem a autoavaliação (as convergências precisam dela).
+
+**Datas:** os três lembretes saem às 8h de D-3, D-2 e D-1, e o ciclo
+precisa estar encerrado antes das 8h de D-3. Na Tela 1, escolha a
+liberação de modo que D fique pelo menos 4 dias depois do dia em que você
+vai encerrar o ciclo pelo botão.
+
+#### 0. Antes do ciclo
+
+- [ ] `npm run db:check` em produção termina sem erro, com "M0047 OK".
+- [ ] A Vercel lista os dois crons.
+- [ ] **Tornar administrador:** como `super_admin`, a linha de um
+      colaborador ativo mostra "Tornar admin", e a confirmação diz o que um
+      administrador lê. Depois do clique, o selo vira "Admin" e aparece o
+      aviso "A pessoa agora é administradora da empresa". Como admin da
+      empresa, o botão não existe.
+- [ ] A pessoa promovida é desconectada em até 5 minutos e, ao entrar de
+      novo, cai na área administrativa.
+- [ ] Trilha externa: `account.admin_granted` com quem promoveu, quem foi
+      promovido e a empresa.
+
+#### 1. Encerrar o ciclo
+
+Depois das respostas, encerre pelo botão "Encerrar ciclo".
+
+- [ ] **E-mail a L:** "Você é responsável pela devolutiva de 3 pessoas. Há
+      relatório para 2 delas; para a outra, não houve respondentes
+      suficientes…", com a data e a frase sobre liberar antes.
+- [ ] **E-mail a A, B e C:** "O resultado da sua avaliação fica disponível
+      no Sonar em DD/MM, ou antes, se quem conduz a sua devolutiva liberar
+      depois da conversa."
+- [ ] **A, B e C em "Meus relatórios":** "Disponível em DD/MM ou antes". A
+      página do relatório diz "Seu relatório fica disponível em DD/MM, ou
+      antes".
+- [ ] **L em "Devolutivas":** A e B com "a pessoa lê o próprio relatório em
+      DD/MM, ou antes, se você liberar" e "Abrir relatório"; C com "a
+      pessoa só fica sabendo em DD/MM que não houve relatório, ou antes, se
+      você liberar o aviso" e "Abrir devolutiva".
+- [ ] **Placar:** a página do ciclo mostra a seção "Devolutivas" com
+      "L — 0 de 3" e "Total: 0 de 3", sem nenhum nome de avaliado.
+
+#### 2. Liberar A (com relatório)
+
+- [ ] L abre a devolutiva de A: painel "Liberar o relatório antes da
+      data", com o botão "Liberar relatório para A".
+- [ ] O clique pede confirmação e avisa que não pode ser desfeito.
+- [ ] Depois: o painel vira "Relatório liberado em DD/MM" e o botão some;
+      na lista, "liberado por você em DD/MM".
+- [ ] A recebe o e-mail "seus resultados do ciclo … estão disponíveis" e
+      abre o relatório e o PDF **antes da data**.
+- [ ] Trilha externa: `report.report_released_early` com `hasReport: true`
+      e `emailSent: true`.
+
+#### 3. Liberar o aviso de C (sem quórum)
+
+- [ ] L abre a devolutiva de C pelo link "Abrir devolutiva": o aviso de que
+      não houve relatório e o painel "Liberar o aviso antes da data", com
+      "Liberar aviso para C".
+- [ ] Depois do clique: "Aviso liberado em DD/MM".
+- [ ] C recebe o e-mail "Desta vez não foi possível gerar o seu relatório"
+      e passa a ver "Quórum insuficiente", com o aviso na página.
+- [ ] Trilha externa: a mesma linha, com `hasReport: false`.
+
+#### 4. Quem não foi liberado, e quem não é o responsável
+
+- [ ] B continua em "Disponível em DD/MM ou antes" e não abre o relatório.
+- [ ] **Placar:** "L — 2 de 3", "Total: 2 de 3".
+- [ ] Um admin que não é o responsável de A não abre
+      `/devolutivas/<ciclo>/<A>` (página não encontrada).
+- [ ] Se o admin que testa for avaliado no ciclo e o responsável dele
+      liberar: a linha "Seu relatório: DD/MM" da página do ciclo dá lugar
+      ao botão do PDF, e a linha dele na planilha de notas aparece
+      completa.
+
+#### 5. Convergências
+
+No relatório de A (pela devolutiva de L ou pelo próprio A, já liberado).
+
+- [ ] Entre "Oportunidades" e as divergências aparece "Sua visão e a do
+      grupo: convergências", com "Em N de M perguntas, a sua autoavaliação
+      ficou a até meio ponto da média dos avaliadores" e até 3 perguntas.
+- [ ] Cada uma mostra "Você X · Avaliadores Y", com no máximo 0,5 de
+      distância. Nenhuma pergunta aparece também em "divergências".
+- [ ] **PDF:** a mesma lista na página dos destaques. Com perguntas longas,
+      o bloco das divergências passa inteiro para a página seguinte:
+      nenhum bloco cortado entre páginas. Esta é a primeira conferência
+      visual do PDF com o bloco novo.
+
+#### 6. Lembretes (D-3, D-2 e D-1, às 8h)
+
+L ainda deve a liberação de B.
+
+- [ ] **D-3:** L recebe "os relatórios do ciclo … abrem em 3 dias", com
+      "1 pessoa que ainda não liberou" e nenhum nome.
+- [ ] **D-2 e D-1:** o mesmo, com "em 2 dias" e "amanhã".
+- [ ] Em D-4 e em D, nenhum lembrete.
+- [ ] Um responsável sem ninguém por liberar não recebe nada.
+- [ ] Trilha externa: uma linha `cron.feedback_reminders_run` por dia; fora
+      da janela, com `cycles: 0`.
+- [ ] (Opcional) Botão "Run" da Vercel no mesmo dia, depois das 8h: não
+      reenvia. Antes de usar, `node --env-file=.env.local
+      scripts/smoke-cron-preview.mjs` mostra, no passo 5, o que sairia.
+
+#### 7. Na data
+
+- [ ] B recebe o e-mail de resultados e abre o relatório.
+- [ ] A e C **não** recebem um segundo e-mail.
+- [ ] A página do ciclo passa a dizer "Desde DD/MM todos leem o próprio
+      relatório", e o placar fica como registro ("L — 2 de 3").
+- [ ] Na devolutiva de B, o painel de liberação não aparece mais, e a
+      lista mostra "a pessoa lê o próprio relatório desde DD/MM".
 
 ---
 

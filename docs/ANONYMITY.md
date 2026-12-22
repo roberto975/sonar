@@ -205,9 +205,9 @@ Isso transforma uma regra escondida no backend em decisão consciente do admin. 
 
 - Rotas de submissão de resposta **nunca** registram nos logs a identidade do respondente em conjunto com o conteúdo da resposta. O evento de submissão (`buffer_write`) carrega apenas o id do ciclo e a contagem de linhas — sem avaliador, sem avaliado, sem notas, sem comentários.
 - O logger central (`src/lib/logger.ts`) só aceita **eventos tipados**: cada tipo de evento declara exatamente quais campos saem, e não existe caminho de payload livre — um valor acidental (e-mail cru, fragmento de senha, conteúdo de resposta) não tem por onde vazar pra uma linha de log.
-- Logs externos (workspace isolado no Better Stack — §3.11) registram o catálogo tipado: eventos de autenticação, escritas/drenagens do buffer (contagens), execuções do cron, encerramentos de ciclo e exports de relatório. Nunca conteúdo de resposta.
+- Logs externos (workspace isolado no Better Stack — §3.11) registram o catálogo tipado: eventos de autenticação, escritas/drenagens do buffer (contagens), execuções dos dois crons (o diário e o lembrete das 8h aos responsáveis pelo feedback, só com contagens), encerramentos de ciclo, exports de relatório, liberações antecipadas de relatório (§3.15) e as duas mudanças de conta que só o `super_admin` faz (§3.8.1). Nunca conteúdo de resposta.
 - **Comentário recusado pelo filtro de qualidade não é registrado em lugar nenhum** (decisão 07/12/2026): a verificação (`src/lib/evaluations/comment-quality.ts`) roda no navegador e no servidor; o servidor só responde "há comentários a revisar", sem log, sem auditoria e sem gravar nada.
-- **Erros não são registrados com a mensagem** nos caminhos que tocam respostas. O Drizzle monta a mensagem do erro com a query e os parâmetros dela, então uma falha ao gravar `responses` no shuffle de fechamento imprimiria comentários e notas. Nesses caminhos (cron e encerramento manual), o erro vira só nome + código (SQLSTATE do Postgres ou código de rede), pela função `summarizeError` em `src/lib/error-summary.ts`. As recusas e falhas do cron entram no catálogo com o motivo ou a etapa: `cron.request_rejected` e `cron.step_failed`.
+- **Erros não são registrados com a mensagem** nos caminhos que tocam respostas. O Drizzle monta a mensagem do erro com a query e os parâmetros dela, então uma falha ao gravar `responses` no shuffle de fechamento imprimiria comentários e notas. Nesses caminhos (cron e encerramento manual), o erro vira só nome + código (SQLSTATE do Postgres ou código de rede), pela função `summarizeError` em `src/lib/error-summary.ts`. As recusas e falhas dos crons entram no catálogo com a rota, o motivo ou a etapa: `cron.request_rejected` e `cron.step_failed`.
 
 ### 3.8 Isolamento entre empresas (multi-tenancy)
 
@@ -646,6 +646,8 @@ Ciclos criados antes da M0041 têm a data `NULL` e liberam no encerramento, como
 
 **Ciclos iniciados antes de 14/12/2026: a avaliação identificada (M0043).** Neles a ativação criou para o responsável uma avaliação na categoria de sistema `feedback_owner`, respondida sob o aviso de que era identificada. Ela aparece no relatório com o nome dele, fora dos buckets anônimos e fora do piso de 2 (§3.5), e entra na nota final. Esses relatórios continuam assim: `responses` é imutável e as respostas foram dadas sob aquele aviso. Nesses ciclos o responsável nunca esteve entre os anônimos (as triggers da época recusavam), então não há o que subtrair.
 
+**O responsável libera antes da data (M0047, decisão 22/12/2026).** Depois da conversa, ele pode liberar o relatório daquele avaliado sem esperar a data do ciclo; sem quórum, libera o aviso de que não houve relatório. É o único papel que libera: o admin acompanha pelo placar da página do ciclo, e o banco recusa qualquer outro (§3.15). Nos três dias anteriores à data, quem ainda tem alguém por liberar recebe um lembrete por e-mail com a contagem, sem nomes de avaliados.
+
 **Quem lê o quê.** Policies em `responses` e `cycle_report_meta` deixam o member responsável ler as linhas dos avaliados pelos quais responde, e só essas; o admin responsável lê a empresa (M0033), inclusive o relatório de quem ele avaliou como responsável (M0045, §3.13). As páginas `/devolutivas/...` conferem que quem lê é o responsável daquele avaliado (`src/lib/reports/feedback-duty.ts`) e cada PDF baixado gera uma linha na trilha (§3.11) com o papel `feedback_owner`. É o mesmo relatório pós-agrupamento que o avaliado lê: nada por respondente.
 
 **Limite honesto.** O responsável é mais um leitor do relatório, escolhido pela empresa. O sistema garante que a resposta dele não conta para os pisos do grupo em que cai; o uso que ele faz do relatório fica com o contrato (§2) e com a trilha de exports. Os limites da regra estão no §3.13.
@@ -708,7 +710,9 @@ Se você encontrar uma falha que vaze anonimato, abra uma issue no GitHub — ou
 
 Cada mudança neste documento é registrada em commit no repositório público. Não há versão "interna" deste documento — o que está aqui é o que está no produto.
 
-**Última atualização** (2026-12-22, segunda revisão): §3.15, M0047. O responsável pelo feedback pode liberar o relatório de um avaliado antes da data do ciclo. A liberação é uma linha em `report_releases`, tabela só de inserção em que apenas o responsável daquele avaliado insere; as quatro policies de leitura do avaliado passam a aceitar "a data chegou ou existe a linha". Muda quando o avaliado lê, não o que ele lê, e não cria leitor.
+**Última atualização** (2026-12-22, terceira revisão): §3.7, §3.11, §3.15 e §3.16. O botão de liberação antecipada, o placar por responsável na página do ciclo e o lembrete das 8h entram no texto, com os eventos novos da trilha (`report.report_released_early`, `cron.feedback_reminders_run`).
+
+**2026-12-22, segunda revisão**: §3.15, M0047. O responsável pelo feedback pode liberar o relatório de um avaliado antes da data do ciclo. A liberação é uma linha em `report_releases`, tabela só de inserção em que apenas o responsável daquele avaliado insere; as quatro policies de leitura do avaliado passam a aceitar "a data chegou ou existe a linha". Muda quando o avaliado lê, não o que ele lê, e não cria leitor.
 
 **2026-12-22**: §3.8.1 e §3.11. Só o `super_admin` promove um colaborador a administrador, e cada promoção gera a linha `account.admin_granted` na trilha externa.
 
