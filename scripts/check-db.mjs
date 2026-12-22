@@ -2488,6 +2488,351 @@ try {
     }
   }
 
+  // 3s. M0047 — early release by the feedback owner. report_releases is
+  //     append-only (RLS forced, SELECT + INSERT); only the evaluatee's
+  //     feedback owner inserts, as themself, with the cycle closed and its
+  //     release date still ahead; a release opens the evaluatee's OWN rows
+  //     before the date (as a member, and as an admin about themself) and
+  //     opens nothing to anyone else.
+  {
+    const client = await pool.connect();
+    try {
+      const marker = await client.query(
+        `SELECT data_type, is_nullable FROM information_schema.columns
+          WHERE table_schema='public' AND table_name='cycles'
+            AND column_name='last_feedback_reminder_at'`,
+      );
+      if (
+        marker.rows[0]?.data_type !== "timestamp with time zone" ||
+        marker.rows[0]?.is_nullable !== "YES"
+      ) {
+        throw new Error(
+          `M0047: cycles.last_feedback_reminder_at must be a nullable timestamptz, got ${JSON.stringify(marker.rows[0])}`,
+        );
+      }
+      const rls = await client.query(
+        `SELECT relrowsecurity, relforcerowsecurity FROM pg_class
+          WHERE relname='report_releases' AND relnamespace='public'::regnamespace`,
+      );
+      if (!rls.rows[0]?.relrowsecurity || !rls.rows[0]?.relforcerowsecurity) {
+        throw new Error("M0047: report_releases RLS not ENABLE + FORCE");
+      }
+      const privileges = await client.query(
+        `SELECT privilege_type FROM information_schema.table_privileges
+          WHERE grantee='sonar_app' AND table_name='report_releases'
+          ORDER BY privilege_type`,
+      );
+      const granted = privileges.rows.map((r) => r.privilege_type).join(",");
+      if (granted !== "INSERT,SELECT") {
+        throw new Error(
+          `M0047: report_releases grants=${granted} (expected INSERT,SELECT)`,
+        );
+      }
+      // Exactly these four: three SELECTs and ONE INSERT. A fifth policy (a
+      // super_admin FOR ALL, say) would be a second way to release.
+      const policies = await client.query(
+        `SELECT policyname, cmd FROM pg_policies
+          WHERE schemaname='public' AND tablename='report_releases'
+          ORDER BY policyname`,
+      );
+      const policyList = policies.rows
+        .map((r) => `${r.policyname}:${r.cmd}`)
+        .join(",");
+      const expectedPolicies = [
+        "report_releases_admin_company_select:SELECT",
+        "report_releases_feedback_owner_insert:INSERT",
+        "report_releases_member_select:SELECT",
+        "report_releases_super_admin_select:SELECT",
+      ].join(",");
+      if (policyList !== expectedPolicies) {
+        throw new Error(
+          `M0047: report_releases policies=${policyList} (expected ${expectedPolicies})`,
+        );
+      }
+
+      await client.query("BEGIN");
+      try {
+        await client.query(
+          "SELECT set_config('app.current_user_role', 'super_admin', true)",
+        );
+        const fixture = await client.query(
+          `SELECT c.id AS company_id, s.id AS scale_id, erc.id AS peer_id,
+                  (SELECT array_agg(u.id ORDER BY u.created_at)
+                     FROM users u WHERE u.company_id = c.id) AS user_ids
+             FROM companies c
+             JOIN scales s ON s.company_id = c.id AND s.is_system = true
+             JOIN evaluator_role_categories erc
+               ON erc.company_id = c.id AND erc.slug = 'peer' AND erc.is_system = true
+            WHERE (SELECT count(*) FROM users u WHERE u.company_id = c.id) >= 4
+              AND EXISTS (SELECT 1 FROM questions q
+                            JOIN sections sec ON sec.id = q.section_id
+                           WHERE sec.company_id = c.id AND q.is_active AND sec.is_active)
+            LIMIT 1`,
+        );
+        if (fixture.rows.length === 0) {
+          console.log(
+            "M0047 structural OK; behavior skipped: no company with 4 users and an active question",
+          );
+        } else {
+          const { company_id, scale_id, peer_id, user_ids } = fixture.rows[0];
+          const [evaluator, evaluatee, owner, outsider] = user_ids;
+          const template = await client.query(
+            `INSERT INTO templates (company_id, name, description)
+             VALUES ($1, 'M0047 template', '') RETURNING id`,
+            [company_id],
+          );
+          // The release date is ahead from the start (window end + 1 day).
+          const cycle = await client.query(
+            `INSERT INTO cycles (company_id, name, status,
+                evaluation_period_start, evaluation_period_end,
+                response_window_start, response_window_end, scale_id,
+                report_release_at)
+             VALUES ($1, 'M0047 early release', 'draft',
+                now() - interval '20 days', now() - interval '10 days',
+                now() - interval '5 days',  now() + interval '5 days', $2,
+                now() + interval '6 days')
+             RETURNING id`,
+            [company_id, scale_id],
+          );
+          const cycleId = cycle.rows[0].id;
+          await client.query(
+            `INSERT INTO cycle_assignments (cycle_id, evaluator_id, evaluatee_id,
+                evaluator_role_category_id, template_id)
+             VALUES ($1, $2, $3, $4, $5)`,
+            [cycleId, evaluator, evaluatee, peer_id, template.rows[0].id],
+          );
+          await client.query(
+            `INSERT INTO cycle_evaluatees (cycle_id, evaluatee_id, feedback_owner_id)
+             VALUES ($1, $2, $3)`,
+            [cycleId, evaluatee, owner],
+          );
+
+          const asSuperAdmin = () =>
+            client.query(
+              "SELECT set_config('app.current_user_role', 'super_admin', true)",
+            );
+          // Session variables are set before every statement that depends on
+          // them: a ROLLBACK TO SAVEPOINT also undoes a set_config made
+          // inside the savepoint.
+          const actAs = (role, userId) =>
+            client.query(
+              `SELECT set_config('app.current_user_role', $1, true),
+                      set_config('app.current_user_id', $2, true),
+                      set_config('app.current_company_id', $3, true)`,
+              [role, userId, company_id],
+            );
+          const release = async (role, actor, releasedBy = actor) => {
+            if (role === "super_admin") await asSuperAdmin();
+            else await actAs(role, actor);
+            return client.query(
+              `INSERT INTO report_releases (cycle_id, evaluatee_id, released_by)
+               VALUES ($1, $2, $3) RETURNING id`,
+              [cycleId, evaluatee, releasedBy],
+            );
+          };
+          const expectRejected = async (label, run) => {
+            await client.query("SAVEPOINT m47_reject");
+            let rejected = false;
+            try {
+              await run();
+            } catch {
+              rejected = true;
+              await client.query("ROLLBACK TO SAVEPOINT m47_reject");
+            }
+            if (!rejected) throw new Error(`M0047: ${label} was NOT rejected`);
+          };
+          const sees = async (role, userId, table) => {
+            await actAs(role, userId);
+            const r = await client.query(
+              `SELECT count(*)::int AS n FROM ${table}
+                WHERE cycle_id=$1 AND evaluatee_id=$2`,
+              [cycleId, evaluatee],
+            );
+            return r.rows[0].n;
+          };
+          const expectSeen = (label, seen, expected) => {
+            if (JSON.stringify(seen) !== JSON.stringify(expected)) {
+              throw new Error(
+                `M0047: ${label}: ${JSON.stringify(seen)} (expected ${JSON.stringify(expected)})`,
+              );
+            }
+          };
+
+          // Not while the cycle is still collecting answers.
+          await asSuperAdmin();
+          await client.query(`UPDATE cycles SET status='active' WHERE id=$1`, [cycleId]);
+          await expectRejected("a release with the cycle still active", () =>
+            release("member", owner),
+          );
+
+          await asSuperAdmin();
+          await client.query(`UPDATE cycles SET status='closed' WHERE id=$1`, [cycleId]);
+          const question = await client.query(
+            `SELECT id FROM cycle_snapshot_questions WHERE cycle_id=$1 LIMIT 1`,
+            [cycleId],
+          );
+          await client.query(
+            `INSERT INTO responses (cycle_id, evaluatee_id, snapshot_question_id,
+                evaluator_role, score)
+             VALUES ($1, $2, $3, 'general', 4)`,
+            [cycleId, evaluatee, question.rows[0].id],
+          );
+          await client.query(
+            `INSERT INTO cycle_report_meta (cycle_id, evaluatee_id,
+                non_self_respondent_count, final_score, quorum_met)
+             VALUES ($1, $2, 3, 80, true)`,
+            [cycleId, evaluatee],
+          );
+
+          // Before the date and before any release: the evaluatee reads
+          // nothing about themself, as a member or as an admin.
+          expectSeen(
+            "before the release",
+            {
+              memberResponses: await sees("member", evaluatee, "responses"),
+              memberMeta: await sees("member", evaluatee, "cycle_report_meta"),
+              adminResponses: await sees("admin", evaluatee, "responses"),
+              adminMeta: await sees("admin", evaluatee, "cycle_report_meta"),
+            },
+            { memberResponses: 0, memberMeta: 0, adminResponses: 0, adminMeta: 0 },
+          );
+
+          // Only the feedback owner, as themself.
+          await expectRejected("a release by a member who is not the owner", () =>
+            release("member", outsider),
+          );
+          await expectRejected("a release in the owner's name by someone else", () =>
+            release("member", outsider, owner),
+          );
+          await expectRejected("a release by the evaluatee", () =>
+            release("member", evaluatee),
+          );
+          await expectRejected("a release by an admin who is not the owner", () =>
+            release("admin", outsider),
+          );
+          await expectRejected("a release from the super_admin context", () =>
+            release("super_admin", null, owner),
+          );
+
+          // A cycle with no release date (pre-M0041) released at close:
+          // there is nothing to release early.
+          await asSuperAdmin();
+          await client.query(`UPDATE cycles SET report_release_at = NULL WHERE id=$1`, [cycleId]);
+          await expectRejected("a release in a cycle with no release date", () =>
+            release("member", owner),
+          );
+          // After the date the evaluatee already reads; a row would only
+          // blur what the table means ("released before the date").
+          await asSuperAdmin();
+          await client.query(
+            `UPDATE cycles SET response_window_start = now() - interval '9 days',
+                               response_window_end = now() - interval '8 days',
+                               report_release_at = now() - interval '1 day'
+              WHERE id=$1`,
+            [cycleId],
+          );
+          await expectRejected("a release after the release date", () =>
+            release("member", owner),
+          );
+          await asSuperAdmin();
+          await client.query(
+            `UPDATE cycles SET response_window_start = now() - interval '5 days',
+                               response_window_end = now() + interval '5 days',
+                               report_release_at = now() + interval '6 days'
+              WHERE id=$1`,
+            [cycleId],
+          );
+
+          // An admin who is the owner releases too (tried and undone, so the
+          // member path below is the one that stays).
+          await client.query("SAVEPOINT m47_admin_owner");
+          const byAdmin = await release("admin", owner);
+          if (byAdmin.rows.length !== 1) {
+            throw new Error("M0047: the admin owner's release returned no row");
+          }
+          await client.query("ROLLBACK TO SAVEPOINT m47_admin_owner");
+
+          const byMember = await release("member", owner);
+          if (byMember.rows.length !== 1) {
+            throw new Error("M0047: the member owner's release returned no row");
+          }
+          await expectRejected("a second release of the same evaluatee", () =>
+            release("member", owner),
+          );
+
+          // The release opens the evaluatee's own rows and nobody else's.
+          expectSeen(
+            "after the release",
+            {
+              memberResponses: await sees("member", evaluatee, "responses"),
+              memberMeta: await sees("member", evaluatee, "cycle_report_meta"),
+              memberRelease: await sees("member", evaluatee, "report_releases"),
+              adminResponses: await sees("admin", evaluatee, "responses"),
+              adminMeta: await sees("admin", evaluatee, "cycle_report_meta"),
+              ownerRelease: await sees("member", owner, "report_releases"),
+              outsiderResponses: await sees("member", outsider, "responses"),
+              outsiderMeta: await sees("member", outsider, "cycle_report_meta"),
+              outsiderRelease: await sees("member", outsider, "report_releases"),
+            },
+            {
+              memberResponses: 1,
+              memberMeta: 1,
+              memberRelease: 1,
+              adminResponses: 1,
+              adminMeta: 1,
+              ownerRelease: 1,
+              outsiderResponses: 0,
+              outsiderMeta: 0,
+              outsiderRelease: 0,
+            },
+          );
+
+          // Append-only: nobody undoes or re-dates a release through the
+          // application's connection, whatever the session says it is.
+          for (const [who, role, actor] of [
+            ["the owner", "member", owner],
+            ["the super_admin context", "super_admin", null],
+          ]) {
+            const actAsWho = () =>
+              role === "super_admin" ? asSuperAdmin() : actAs(role, actor);
+            await expectRejected(`an UPDATE of a release by ${who}`, async () => {
+              await actAsWho();
+              await client.query(
+                `UPDATE report_releases SET released_at = now() WHERE cycle_id=$1`,
+                [cycleId],
+              );
+            });
+            await expectRejected(`a DELETE of a release by ${who}`, async () => {
+              await actAsWho();
+              await client.query(`DELETE FROM report_releases WHERE cycle_id=$1`, [cycleId]);
+            });
+          }
+
+          // Deleting the cycle takes its releases with it.
+          await asSuperAdmin();
+          await client.query(`DELETE FROM cycles WHERE id=$1`, [cycleId]);
+          const left = await client.query(
+            `SELECT count(*)::int AS n FROM report_releases WHERE cycle_id=$1`,
+            [cycleId],
+          );
+          if (left.rows[0].n !== 0) {
+            throw new Error(
+              `M0047: the cycle DELETE left ${left.rows[0].n} release rows`,
+            );
+          }
+
+          console.log(
+            "M0047 OK: report_releases RLS forced, SELECT+INSERT only, 3 SELECT policies and 1 INSERT; only the feedback owner releases, as themself (member or admin), with the cycle closed and a release date ahead; not the evaluatee, another member, another admin or the super_admin context; one release per evaluatee, never updated or deleted; it opens the evaluatee's own responses and meta before the date (as member and as admin) and nothing to others; a cycle DELETE cascades",
+          );
+        }
+      } finally {
+        await client.query("ROLLBACK");
+      }
+    } finally {
+      client.release();
+    }
+  }
+
   // 4. RLS isolation — seed + walkthrough across roles, ROLLBACK at end.
   //
   // The raw `client.query(...)` calls here are equivalent to what
@@ -5569,15 +5914,16 @@ try {
     //       scales               → SELECT, INSERT, UPDATE, DELETE (4, M0025)
     //       cycle_report_meta    → SELECT, INSERT, UPDATE, DELETE (4, M0028)
     //       cycle_evaluatees     → SELECT, INSERT (2, M0040; UPDATE+DELETE revoked)
+    //       report_releases      → SELECT, INSERT (2, M0047; UPDATE+DELETE revoked)
     //       (M0019 dropped template_questions + cycle_snapshot_template_questions → -8)
-    //                                                       total 82
+    //                                                       total 84
     const grants = await pool.query(
       `SELECT table_name, privilege_type
        FROM information_schema.table_privileges
        WHERE grantee = 'sonar_app' AND table_schema = 'public'
        ORDER BY table_name, privilege_type`,
     );
-    const EXPECTED_GRANT_COUNT = 82;
+    const EXPECTED_GRANT_COUNT = 84;
     if (grants.rows.length !== EXPECTED_GRANT_COUNT) {
       throw new Error(
         `expected ${EXPECTED_GRANT_COUNT} grants for sonar_app on public.*, got ${grants.rows.length}: ${JSON.stringify(grants.rows)}`,
@@ -5587,7 +5933,7 @@ try {
     console.log("post-migration role state OK:");
     console.log(`  - current_user: ${rolname}, rolbypassrls=${rolbypassrls}`);
     console.log(
-      `  - sonar_app grants on public: ${grants.rows.length} rows (4+4 base + 1+2 restrictive + 4×3 templates pool + 4×3 auth adapter + 4×2 M0014 + 4×5 M0015 + 4×1 M0016 + 3+2 M0017/M0034 + 4×1 M0025 + 4×1 M0028 + 2 M0040)`,
+      `  - sonar_app grants on public: ${grants.rows.length} rows (4+4 base + 1+2 restrictive + 4×3 templates pool + 4×3 auth adapter + 4×2 M0014 + 4×5 M0015 + 4×1 M0016 + 3+2 M0017/M0034 + 4×1 M0025 + 4×1 M0028 + 2 M0040 + 2 M0047)`,
     );
   }
 } catch (err) {

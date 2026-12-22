@@ -50,6 +50,7 @@ export * from "./cycle_evaluatees";
 export * from "./pending_submissions";
 export * from "./responses";
 export * from "./cycle_report_meta";
+export * from "./report_releases";
 export * from "./accounts";
 export * from "./sessions";
 export * from "./verification_tokens";

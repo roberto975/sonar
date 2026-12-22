@@ -149,7 +149,7 @@ A árvore acima é o desenho original; a estrutura real segue esse espírito com
 ## 5. Estado atual (22/12/2026)
 
 - ✅ V1 entregue e em uso pela Jobin: auth (login + onboarding + JWT Plano B), multi-tenancy (RLS forçada + `sonar_app`), CRUDs admin, wizard de ciclo (6 telas), pipeline anônimo completo (submit single-session → `pending_submissions` → shuffle de fechamento → `responses`), relatório + PDF do avaliado, exports do admin (PDF por avaliado + planilha de notas), e-mails (onboarding, convite, lembrete, resultados), headers de segurança, rate limit, `/api/audit/schema-hash`, `/configuracoes`, trilha externa (Better Stack), README + LICENSE.
-- ✅ 47 migrations (M0000–M0046); testes vitest no CI (lint/typecheck/test/build).
+- ✅ 48 migrations (M0000–M0047); testes vitest no CI (lint/typecheck/test/build).
 - ✅ Repositório **público** no GitHub.
 - ✅ Cron diário (`/api/cron/daily`) rodando desde 08/12/2026. Até então nunca tinha rodado com sucesso: o `CRON_SECRET` estava ausente ou divergente no ambiente Production da Vercel, e a rota respondia 401 sem log. Agora toda execução deixa uma linha na trilha: `cron.daily_run` (com `cyclesClosed`), `cron.request_rejected` (motivo do 401) ou `cron.step_failed` (etapa + nome/código do erro). Se o cron falhar, o admin vê o ciclo como "Aguardando encerramento" e encerra pelo botão.
 - ✅ **Limitador de tentativas (login, reset, onboarding) deixa rastro quando falha** (09/12/2026). Ele falha aberto por decisão de projeto: se a Upstash não responde, o pedido passa. Até então isso só ia para o log da Vercel. Agora cada falha, ou um deploy de produção sem as credenciais dele, deixa `security.rate_limit_unavailable` na trilha externa. A decisão sobre falhar aberto no login está em `TODO.md`.
