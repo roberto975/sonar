@@ -104,14 +104,17 @@ function ReportBody({ view }: { view: ReportView }) {
   }
 
   if (view.status === "scheduled" && view.cycle.reportReleaseAt) {
-    // M0041: closed, but the release date has not come for the evaluatee.
+    // M0041: closed, but the release has not come for the evaluatee: neither
+    // the cycle's date nor an early release by their feedback owner (M0047).
     return (
       <Notice
         tone="info"
-        title={`Seu relatório fica disponível em ${formatDate(view.cycle.reportReleaseAt)}`}
+        title={`Seu relatório fica disponível em ${formatDate(view.cycle.reportReleaseAt)}, ou antes`}
       >
         O ciclo foi encerrado. Até essa data, a empresa prepara a devolutiva
-        com base no relatório. Você recebe um e-mail quando ele for liberado.
+        com base no relatório. Quem conduz a sua devolutiva pode liberá-lo
+        antes, depois da conversa. Você recebe um e-mail quando ele for
+        liberado.
       </Notice>
     );
   }

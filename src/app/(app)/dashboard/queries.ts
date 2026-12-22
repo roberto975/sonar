@@ -307,6 +307,8 @@ export interface FeedbackDuty {
   jobTitle: string | null;
   /** When the evaluatee starts reading their own report (M0041). */
   releaseAt: Date | null;
+  /** When this owner released the evaluatee before that date (M0047). */
+  earlyReleasedAt: Date | null;
   /** Owner's view: no release gate (they prepare the feedback first). */
   status: ReportStatus;
 }
@@ -316,7 +318,8 @@ export interface FeedbackDuty {
  * closed cycles, most recent first. The owner reads the report from the
  * close on: RLS (responses/cycle_report_meta feedback-owner policies, or
  * the admin company policy) lets them, and the status here is computed
- * without the evaluatee's release date.
+ * without the evaluatee's release date. `earlyReleasedAt` says whether the
+ * owner already released that person before the date (M0047).
  */
 export async function listFeedbackDuties(
   ctx: CompanyContext,
@@ -333,6 +336,7 @@ export async function listFeedbackDuties(
         evaluateeName: users.name,
         jobTitle: cycleEvaluatees.jobTitle,
         quorumMet: cycleReportMeta.quorumMet,
+        earlyReleasedAt: reportReleases.releasedAt,
       })
       .from(cycleEvaluatees)
       .innerJoin(cycles, eq(cycles.id, cycleEvaluatees.cycleId))
@@ -342,6 +346,13 @@ export async function listFeedbackDuties(
         and(
           eq(cycleReportMeta.cycleId, cycleEvaluatees.cycleId),
           eq(cycleReportMeta.evaluateeId, cycleEvaluatees.evaluateeId),
+        ),
+      )
+      .leftJoin(
+        reportReleases,
+        and(
+          eq(reportReleases.cycleId, cycleEvaluatees.cycleId),
+          eq(reportReleases.evaluateeId, cycleEvaluatees.evaluateeId),
         ),
       )
       .where(
@@ -361,6 +372,7 @@ export async function listFeedbackDuties(
       evaluateeName: row.evaluateeName,
       jobTitle: row.jobTitle,
       releaseAt: row.releaseAt,
+      earlyReleasedAt: row.earlyReleasedAt,
       status: getReportStatus(
         row.cycleStatus as "draft" | "active" | "closed",
         row.quorumMet ?? false,

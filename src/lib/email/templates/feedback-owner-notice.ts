@@ -5,43 +5,59 @@ import { APP_URL } from "../resend";
 
 /**
  * Feedback-owner notice (HTML + plain-text) — sent at the close of a cycle
- * to each FEEDBACK OWNER (M0042, board item 1b): the reports of the people
- * they give feedback to are ready in "Devolutivas", and those people read
- * their own report on the release date (M0041).
+ * to each FEEDBACK OWNER (M0042, board item 1b): what is waiting for them
+ * in "Devolutivas", the date the people they own read their own report
+ * (M0041), and that they may release each one earlier, after the feedback
+ * conversation (M0047).
+ *
+ * It tells apart the people who have a report from the ones who do not
+ * (no quorum): until 22/12/2026 it said "the reports are in Sonar" for
+ * everyone, and an owner of someone without a report found only a notice.
  *
  * Names the cycle, the company, how many people the owner is responsible
- * for and the date. Never anything about respondents. CTA goes to /login.
- * Admin-set strings are HTML-escaped.
+ * for, how many of them have a report, and the date. Never anything about
+ * respondents: "no report" is the same fact the owner already sees as
+ * "Quórum insuficiente" in the list. CTA goes to /login. Admin-set strings
+ * are HTML-escaped.
  */
 
 export interface FeedbackOwnerNoticeParams {
   ownerName: string;
   companyName: string;
   cycleName: string;
+  /** Everyone this owner gives feedback to in the cycle. */
   evaluateeCount: number;
+  /** How many of them have a report (the quorum verdict, M0045). */
+  withReportCount: number;
   releaseAt: Date;
 }
 
 export function buildFeedbackOwnerNotice(params: FeedbackOwnerNoticeParams) {
-  const { ownerName, companyName, cycleName, evaluateeCount, releaseAt } = params;
+  const { ownerName, companyName, cycleName } = params;
   const link = `${APP_URL}/login`;
   const greetingName = firstName(ownerName);
-  const releaseDate = formatDateBRT(releaseAt);
-  const people =
-    evaluateeCount === 1 ? "1 pessoa" : `${evaluateeCount} pessoas`;
+  const hasAnyReport = params.withReportCount > 0;
 
-  const subject = `${companyName}: relatórios para a sua devolutiva do ciclo ${cycleName}`;
-  const leadHtml = `O ciclo de avaliação 360 <strong>${escapeHtml(cycleName)}</strong> da <strong>${escapeHtml(companyName)}</strong> foi encerrado. Você é responsável pela devolutiva de <strong>${people}</strong>, e os relatórios já estão no Sonar, na área <strong>Devolutivas</strong>.`;
-  const bodyHtml = `Cada pessoa recebe o próprio relatório em <strong>${releaseDate}</strong>. Até lá, leia os relatórios e prepare a conversa.`;
+  const subject = hasAnyReport
+    ? `${companyName}: relatórios para a sua devolutiva do ciclo ${cycleName}`
+    : `${companyName}: o ciclo ${cycleName} foi encerrado`;
+  const html = composeNotice(params, {
+    strong: (value) => `<strong>${value}</strong>`,
+    escape: escapeHtml,
+  });
+  const text = composeNotice(params, {
+    strong: (value) => value,
+    escape: (value) => value,
+  });
 
   return {
     subject,
-    html: buildHtml(escapeHtml(greetingName), leadHtml, bodyHtml, link),
+    html: buildHtml(escapeHtml(greetingName), html.lead, html.body, link),
     text: `Olá, ${greetingName}.
 
-O ciclo de avaliação 360 "${cycleName}" da ${companyName} foi encerrado. Você é responsável pela devolutiva de ${people}, e os relatórios já estão no Sonar, na área Devolutivas.
+${text.lead}
 
-Cada pessoa recebe o próprio relatório em ${releaseDate}. Até lá, leia os relatórios e prepare a conversa.
+${text.body}
 
 ${link}
 
@@ -51,6 +67,52 @@ Serraggio Consultoria e Serviços Ltda
 Caxias do Sul, RS — Brasil
 
 Este é um email transacional. Não responda a este endereço.`,
+  };
+}
+
+/**
+ * The two paragraphs, written once for HTML and plain text. Three cases:
+ * everyone has a report, some do, nobody does.
+ */
+function composeNotice(
+  params: FeedbackOwnerNoticeParams,
+  format: {
+    strong: (value: string) => string;
+    escape: (value: string) => string;
+  },
+): { lead: string; body: string } {
+  const { strong, escape } = format;
+  const total = params.evaluateeCount;
+  const withReport = Math.min(params.withReportCount, total);
+  const without = total - withReport;
+  const date = strong(formatDateBRT(params.releaseAt));
+  const people = strong(total === 1 ? "1 pessoa" : `${total} pessoas`);
+  const opening = `O ciclo de avaliação 360 ${strong(escape(params.cycleName))} da ${strong(escape(params.companyName))} foi encerrado. Você é responsável pela devolutiva de ${people}`;
+  const area = strong("Devolutivas");
+
+  if (withReport === 0) {
+    const whose = total === 1 ? "o relatório dela" : "o relatório de nenhuma delas";
+    const each = total === 1 ? "A pessoa" : "Cada pessoa";
+    return {
+      lead: `${opening}, mas não houve respondentes suficientes para gerar ${whose} sem expor quem respondeu. Os detalhes estão no Sonar, na área ${area}.`,
+      body: `${each} só fica sabendo disso em ${date}. Você pode conversar antes e liberar o aviso na página da devolutiva.`,
+    };
+  }
+
+  const release = `Cada pessoa lê o próprio relatório em ${date}. Até lá, leia os relatórios e prepare a conversa. Depois de cada devolutiva, você pode liberar o relatório daquela pessoa antes da data, na página da devolutiva.`;
+  if (without === 0) {
+    return {
+      lead: `${opening}, e os relatórios já estão no Sonar, na área ${area}.`,
+      body: release,
+    };
+  }
+
+  const withText = strong(withReport === 1 ? "1 delas" : `${withReport} delas`);
+  const withoutText =
+    without === 1 ? `para ${strong("a outra")}` : `para as outras ${strong(String(without))}`;
+  return {
+    lead: `${opening}. Há relatório para ${withText}; ${withoutText}, não houve respondentes suficientes para gerar um relatório sem expor quem respondeu. Está tudo no Sonar, na área ${area}.`,
+    body: `${release} Quem ficou sem relatório também só fica sabendo na mesma data, a menos que você libere o aviso antes.`,
   };
 }
 

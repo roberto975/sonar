@@ -9,6 +9,10 @@ import { firstName } from "@/lib/format/names";
 import { findFeedbackDuty } from "@/lib/reports/feedback-duty";
 import { getEvaluateeReport, type ReportView } from "@/lib/reports/query";
 import { hasIdentifiedOwner } from "@/lib/reports/reading-guide";
+import { earlyReleaseBlock } from "@/lib/reports/release";
+import { ownerReleaseNote } from "@/lib/reports/release-copy";
+
+import { ReleasePanel } from "./ReleasePanel";
 
 /**
  * Sonar — a report seen by its feedback owner (`/devolutivas/[cycleId]/
@@ -17,7 +21,10 @@ import { hasIdentifiedOwner } from "@/lib/reports/reading-guide";
  * Only the evaluatee's feedback owner gets past findFeedbackDuty (404
  * otherwise); RLS lets a member owner read these rows and nobody else's.
  * The owner reads from the close on, before the evaluatee's own release
- * date: that gap is for preparing the feedback conversation.
+ * date: that gap is for preparing the feedback conversation. Once it has
+ * happened, the owner may release the report to the evaluatee before the
+ * date (ReleasePanel, M0047). Without quorum there is no report, and the
+ * page still offers the release: of the notice that there is none.
  *
  * The report components speak to the evaluatee ("você"); the page says so
  * at the top instead of rewording them. Same post-grouping data the
@@ -43,6 +50,29 @@ export default async function FeedbackReportPage(props: {
   const homeHref = ctx.role === "member" ? "/dashboard" : "/admin";
   const canDownload =
     view.status === "available" && view.data !== null && view.data.hasAnyNonSelf;
+
+  const now = new Date();
+  const name = firstName(duty.evaluateeName);
+  const releaseNote = ownerReleaseNote({
+    who: name,
+    status: view.status,
+    releaseAt: view.cycle.reportReleaseAt,
+    earlyReleasedAt: view.earlyReleasedAt,
+    now,
+  });
+  // The button while a release is possible, "liberado em" once it happened.
+  // After the cycle's date there is nothing left to release.
+  const releaseBlock = earlyReleaseBlock({
+    cycleClosed: view.cycle.status === "closed",
+    release: {
+      releaseAt: view.cycle.reportReleaseAt,
+      releasedEarly: view.earlyReleasedAt !== null,
+      now,
+    },
+  });
+  const showReleasePanel =
+    view.cycle.reportReleaseAt !== null &&
+    (releaseBlock === null || releaseBlock === "already_released");
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-6 py-10">
@@ -82,10 +112,22 @@ export default async function FeedbackReportPage(props: {
           {duty.cycleName} · Período avaliado:{" "}
           {formatDateBRT(view.cycle.evaluationPeriodStart)}–
           {formatDateBRT(view.cycle.evaluationPeriodEnd)}
-          {view.cycle.reportReleaseAt &&
-            ` · ${firstName(duty.evaluateeName)} lê o próprio relatório em ${formatDateBRT(view.cycle.reportReleaseAt)}`}
+          {releaseNote && ` · ${releaseNote}`}
         </p>
       </header>
+
+      {showReleasePanel && view.cycle.reportReleaseAt && (
+        <ReleasePanel
+          cycleId={cycleId}
+          evaluateeId={evaluateeId}
+          evaluateeFirstName={name}
+          hasReport={view.status === "available"}
+          releaseDate={formatDateBRT(view.cycle.reportReleaseAt)}
+          releasedOn={
+            view.earlyReleasedAt ? formatDateBRT(view.earlyReleasedAt) : null
+          }
+        />
+      )}
 
       <FeedbackReportBody view={view} evaluateeName={duty.evaluateeName} />
     </div>

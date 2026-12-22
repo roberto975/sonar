@@ -34,8 +34,8 @@ decisões estão no `CLAUDE.md` §6 (itens 9 a 13).
 | 1 | Convergências: `highlights.ts` com testes, tela e PDF | 4 | não | #111 |
 | 2 | "Tornar administrador": ação do `super_admin`, evento na trilha, documentação | 5 | não | #112 |
 | 3 | M0047: tabela `report_releases` só de inserção, as 4 policies de leitura com "ou liberado antes", marcador do lembrete em `cycles`, testes no `db:check`. Sem mudar comportamento | 1, 3 | sim | #113, **migration a aplicar** |
-| 4 | Leitores: `getReportStatus` e chamadores (painel, relatório, PDF, planilha, página do ciclo) consideram a liberação; o e-mail de resultado na data pula quem já foi liberado | 1 | não | aberto |
-| 5 | Botão na página da devolutiva, com e sem quórum: confirmação, evento na trilha, e-mail ao avaliado; textos "até DD/MM"; correção do e-mail de encerramento | 1 | não | a fazer |
+| 4 | Leitores: `getReportStatus` e chamadores (painel, relatório, PDF, planilha, página do ciclo) consideram a liberação; o e-mail de resultado na data pula quem já foi liberado | 1 | não | #114 |
+| 5 | Botão na página da devolutiva, com e sem quórum: confirmação, evento na trilha, e-mail ao avaliado; textos "em DD/MM, ou antes"; correção do e-mail de encerramento | 1 | não | aberto |
 | 6 | Placar "Devolutivas" na página do ciclo | 2 | não | a fazer |
 | 7 | Cron `0 11 * * *`: rota nova, janela D-3 a D-1, e-mail, eventos na trilha | 3 | não | a fazer |
 | 8 | Documentação (`ANONYMITY.md`, `PRODUCT.md`, `CLAUDE.md` §5) e roteiro de teste da rodada | — | não | a fazer |
@@ -48,13 +48,15 @@ mergeado. Os PRs 4 a 7 dependem dela.
 
 ### Pontos que a fila precisa fechar
 
-- **Sem quórum, o responsável não tem onde clicar.** Hoje a lista
-  "Devolutivas" mostra o selo "Quórum insuficiente" sem link, e a página,
-  aberta pela URL, mostra só o aviso. O botão "Liberar aviso" precisa de um
-  caminho até ela (PR 5).
-- **E-mail de encerramento ao responsável** diz que "os relatórios já estão
-  no Sonar" e conta todos os avaliados, inclusive quem ficou sem relatório
-  (PR 5).
+- ~~**Sem quórum, o responsável não tem onde clicar.**~~ Fechado no PR 5:
+  a lista "Devolutivas" ganhou o link "Abrir devolutiva" para quem ficou
+  sem relatório, e a página traz o painel "Liberar o aviso antes da data".
+- ~~**E-mail de encerramento ao responsável**~~ dizia que "os relatórios já
+  estão no Sonar" e contava todos os avaliados. Fechado no PR 5: o e-mail
+  separa quem tem relatório de quem ficou sem e menciona a liberação.
+- **"até DD/MM" virou "em DD/MM, ou antes".** O plano falava em trocar os
+  textos para "até DD/MM"; em português isso também se lê como "disponível
+  só até essa data". Ficou "em DD/MM, ou antes" (PR 5).
 - **O avaliado sem quórum vê "Disponível em DD/MM" até a data**, como se
   houvesse relatório. Continua assim: dizer antes que não houve relatório é
   exatamente o que a liberação do aviso faz, e é o responsável quem decide a
@@ -95,6 +97,30 @@ que fecha a rodada (PR 8).
   Postgres local descartável: as 48 migrations aplicam em ordem num banco
   limpo e a seção M0047 do `db:check` passa; faltam o `dev` e a produção,
   que têm dados de verdade.
+- **Liberar antes da data (PRs 4 e 5).** Ciclo encerrado, data de liberação
+  no futuro, três avaliados do mesmo responsável L: A (com relatório), C
+  (sem quórum) e um terceiro que L não libera.
+  - Antes de qualquer clique: A e C veem "Disponível em DD/MM ou antes" em
+    "Meus relatórios", e a página do relatório diz "fica disponível em
+    DD/MM, ou antes". L vê, em "Devolutivas", "a pessoa lê o próprio
+    relatório em DD/MM, ou antes, se você liberar", com "Abrir relatório"
+    para A e "Abrir devolutiva" para C.
+  - L abre A: painel "Liberar o relatório antes da data". O clique pede
+    confirmação; depois dele o painel vira "Relatório liberado em DD/MM" e
+    a lista mostra "liberado por você em DD/MM". A recebe o e-mail "seus
+    resultados estão disponíveis" e abre o relatório e o PDF antes da data.
+  - L abre C: painel "Liberar o aviso antes da data". Depois do clique, C
+    recebe o e-mail "não foi possível gerar o seu relatório" e vê "Quórum
+    insuficiente" com o aviso na página.
+  - O terceiro avaliado continua em "Disponível em DD/MM ou antes" e só
+    recebe o e-mail na data. Na data, A e C **não** recebem um segundo
+    e-mail.
+  - Um admin que não é o responsável daquela pessoa não consegue abrir
+    `/devolutivas/...` dela (404), então não chega ao painel.
+  - Trilha externa: uma linha `report.report_released_early` por clique,
+    com `hasReport` verdadeiro para A e falso para C.
+  - E-mail de encerramento de L: diz "Há relatório para 2 delas; para a
+    outra, não houve respondentes suficientes" e menciona a liberação.
 
 ---
 

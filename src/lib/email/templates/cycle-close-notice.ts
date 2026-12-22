@@ -9,7 +9,9 @@ import { APP_URL } from "../resend";
  *
  * Between the close and the release, the company prepares the feedback
  * conversation; the evaluatee learns the date now and gets the results
- * e-mail (cycle-results.ts) on that day. The wording is neutral on purpose:
+ * e-mail (cycle-results.ts) on that day, or earlier if their feedback owner
+ * releases them after the conversation (M0047). The wording is neutral on
+ * purpose:
  * "o resultado da sua avaliação", not "seu relatório", because whether a
  * report exists (the §3.5 quorum) is only told on the release day, by the
  * results e-mail.
@@ -34,7 +36,7 @@ export function buildCycleCloseNotice(params: CycleCloseNoticeParams) {
 
   const subject = `${companyName}: o ciclo ${cycleName} foi encerrado`;
   const leadHtml = `O ciclo de avaliação 360 <strong>${escapeHtml(cycleName)}</strong> da <strong>${escapeHtml(companyName)}</strong> foi encerrado. Obrigado por participar.`;
-  const bodyHtml = `O resultado da sua avaliação fica disponível no Sonar em <strong>${releaseDate}</strong>. Até lá, a empresa prepara a devolutiva com base no relatório. Você recebe outro e-mail quando ele for liberado.`;
+  const bodyHtml = `O resultado da sua avaliação fica disponível no Sonar em <strong>${releaseDate}</strong>, ou antes, se quem conduz a sua devolutiva liberar depois da conversa. Até lá, a empresa prepara a devolutiva com base no relatório. Você recebe outro e-mail quando ele for liberado.`;
 
   return {
     subject,
@@ -43,7 +45,7 @@ export function buildCycleCloseNotice(params: CycleCloseNoticeParams) {
 
 O ciclo de avaliação 360 "${cycleName}" da ${companyName} foi encerrado. Obrigado por participar.
 
-O resultado da sua avaliação fica disponível no Sonar em ${releaseDate}. Até lá, a empresa prepara a devolutiva com base no relatório. Você recebe outro e-mail quando ele for liberado.
+O resultado da sua avaliação fica disponível no Sonar em ${releaseDate}, ou antes, se quem conduz a sua devolutiva liberar depois da conversa. Até lá, a empresa prepara a devolutiva com base no relatório. Você recebe outro e-mail quando ele for liberado.
 
 ${link}
 

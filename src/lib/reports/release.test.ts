@@ -4,6 +4,7 @@ import { parseStartDateBRT } from "@/lib/dates";
 
 import {
   defaultReleaseYmd,
+  earlyReleaseBlock,
   isReportReleased,
   isValidReleaseGap,
   releaseGapDays,
@@ -28,6 +29,39 @@ describe("isReportReleased", () => {
 
   it("is released before the date once the feedback owner released early", () => {
     expect(isReportReleased({ ...WAITING, releasedEarly: true })).toBe(true);
+  });
+});
+
+describe("earlyReleaseBlock", () => {
+  it("lets the owner release a closed cycle whose date is still ahead", () => {
+    expect(earlyReleaseBlock({ cycleClosed: true, release: WAITING })).toBeNull();
+  });
+
+  it("blocks while the cycle is open, whatever else is true", () => {
+    expect(earlyReleaseBlock({ cycleClosed: false, release: WAITING })).toBe(
+      "cycle_open",
+    );
+  });
+
+  it("blocks a second release", () => {
+    expect(
+      earlyReleaseBlock({
+        cycleClosed: true,
+        release: { ...WAITING, releasedEarly: true },
+      }),
+    ).toBe("already_released");
+  });
+
+  it("blocks once the date has come, and in cycles without a date", () => {
+    expect(
+      earlyReleaseBlock({ cycleClosed: true, release: { ...WAITING, now: RELEASE } }),
+    ).toBe("date_reached");
+    expect(
+      earlyReleaseBlock({
+        cycleClosed: true,
+        release: { ...WAITING, releaseAt: null },
+      }),
+    ).toBe("date_reached");
   });
 });
 

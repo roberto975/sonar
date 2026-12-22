@@ -56,6 +56,33 @@ export function isReportReleased(release: ReleaseState): boolean {
   );
 }
 
+/** Why a feedback owner cannot release an evaluatee right now. */
+export type EarlyReleaseBlock =
+  /** The cycle has not closed: there is no report and no verdict yet. */
+  | "cycle_open"
+  /** The owner already released this evaluatee. A release is never undone. */
+  | "already_released"
+  /** The date has come (or the cycle has none): the evaluatee already reads. */
+  | "date_reached";
+
+/**
+ * Whether the feedback owner may release now; null when they may. The same
+ * conditions as the INSERT policy of report_releases (M0047: cycle closed,
+ * release date still ahead, one row per evaluatee), stated once so the
+ * owner's page (which shows the button) and the action (which runs it) give
+ * the same answer. "Is this person the owner" is not decided here: the page
+ * and the action check that first (feedback-duty.ts), and the policy last.
+ */
+export function earlyReleaseBlock(input: {
+  cycleClosed: boolean;
+  release: ReleaseState;
+}): EarlyReleaseBlock | null {
+  if (!input.cycleClosed) return "cycle_open";
+  if (input.release.releasedEarly) return "already_released";
+  if (isReportReleased(input.release)) return "date_reached";
+  return null;
+}
+
 /** The release day (YYYY-MM-DD) `gapDays` after a window whose last day is
  *  `windowEndYmd`. */
 export function releaseYmd(windowEndYmd: string, gapDays: number): string {
