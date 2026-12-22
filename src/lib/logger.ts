@@ -50,13 +50,19 @@ type AuditLevel = "info" | "warn" | "error";
 
 type AuditValue = string | number | boolean | null;
 
-/** The daily cron's steps, in run order (src/app/api/cron/daily/route.ts). */
+/** The daily cron's steps, in run order (src/app/api/cron/daily/route.ts),
+ *  plus the single step of the 08:00 BRT cron
+ *  (src/app/api/cron/feedback-reminders/route.ts). */
 export type CronStep =
   | "close_cycles"
   | "closing_shuffle"
   | "reminders"
   | "close_notices"
-  | "results";
+  | "results"
+  | "feedback_reminders";
+
+/** Which scheduled route an event is about (vercel.json). */
+export type CronRoute = "daily" | "feedback_reminders";
 
 const MAX_STRING = 256;
 
@@ -204,12 +210,24 @@ export const audit = {
     dispatchAuditLine("cron", "daily_run", "info", p);
   },
 
-  /** The cron route refused a request (401). The reason only, never the
-   *  received header or the secret. A missing CRON_SECRET is an error: no
-   *  scheduled run can succeed until the deployment has it. */
-  cronRejected(p: { reason: CronRejectionReason }): void {
+  /** A cron route refused a request (401). The route and the reason only,
+   *  never the received header or the secret. A missing CRON_SECRET is an
+   *  error: no scheduled run can succeed until the deployment has it. */
+  cronRejected(p: { route: CronRoute; reason: CronRejectionReason }): void {
     const level = p.reason === "secret_not_configured" ? "error" : "warn";
     dispatchAuditLine("cron", "request_rejected", level, p);
+  },
+
+  /** The 08:00 BRT cron ran (board request 21/12/2026): feedback owners
+   *  with someone still to release were reminded, on the three days before
+   *  a cycle's release date. `cycles` = cycles reminded in this run (0 on
+   *  most days). Counts only, never recipients. */
+  feedbackRemindersRun(p: {
+    cycles: number;
+    sent: number;
+    failed: number;
+  }): void {
+    dispatchAuditLine("cron", "feedback_reminders_run", "info", p);
   },
 
   /** A step of the daily cron threw. The error's name and code only

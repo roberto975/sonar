@@ -43,7 +43,7 @@ export async function GET(request: Request): Promise<Response> {
     request.headers.get("authorization"),
   );
   if (rejection) {
-    audit.cronRejected({ reason: rejection });
+    audit.cronRejected({ route: "daily", reason: rejection });
     return new Response("Unauthorized", { status: 401 });
   }
 
