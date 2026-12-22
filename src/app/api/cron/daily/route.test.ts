@@ -91,6 +91,7 @@ describe("GET /api/cron/daily", () => {
 
     expect(response.status).toBe(401);
     expect(mocks.cronRejected).toHaveBeenCalledWith({
+      route: "daily",
       reason: "secret_not_configured",
     });
     expect(mocks.execute).not.toHaveBeenCalled();
@@ -101,8 +102,8 @@ describe("GET /api/cron/daily", () => {
     await GET(cronRequest("Bearer wrong"));
 
     expect(mocks.cronRejected.mock.calls).toEqual([
-      [{ reason: "header_missing" }],
-      [{ reason: "header_mismatch" }],
+      [{ route: "daily", reason: "header_missing" }],
+      [{ route: "daily", reason: "header_mismatch" }],
     ]);
   });
 

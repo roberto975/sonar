@@ -25,6 +25,10 @@ export {
   type FeedbackOwnerNoticeParams,
 } from "./templates/feedback-owner-notice";
 export {
+  buildFeedbackReleaseReminder,
+  type FeedbackReleaseReminderParams,
+} from "./templates/feedback-release-reminder";
+export {
   buildPasswordChangedNotice,
   buildPasswordResetLink,
   type PasswordResetLinkParams,

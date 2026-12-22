@@ -36,8 +36,8 @@ decisões estão no `CLAUDE.md` §6 (itens 9 a 13).
 | 3 | M0047: tabela `report_releases` só de inserção, as 4 policies de leitura com "ou liberado antes", marcador do lembrete em `cycles`, testes no `db:check`. Sem mudar comportamento | 1, 3 | sim | #113, **migration a aplicar** |
 | 4 | Leitores: `getReportStatus` e chamadores (painel, relatório, PDF, planilha, página do ciclo) consideram a liberação; o e-mail de resultado na data pula quem já foi liberado | 1 | não | #114 |
 | 5 | Botão na página da devolutiva, com e sem quórum: confirmação, evento na trilha, e-mail ao avaliado; textos "em DD/MM, ou antes"; correção do e-mail de encerramento | 1 | não | #115 |
-| 6 | Placar "Devolutivas" na página do ciclo | 2 | não | aberto |
-| 7 | Cron `0 11 * * *`: rota nova, janela D-3 a D-1, e-mail, eventos na trilha | 3 | não | a fazer |
+| 6 | Placar "Devolutivas" na página do ciclo | 2 | não | #116 |
+| 7 | Cron `0 11 * * *`: rota nova, janela D-3 a D-1, e-mail, eventos na trilha | 3 | não | aberto |
 | 8 | Documentação (`ANONYMITY.md`, `PRODUCT.md`, `CLAUDE.md` §5) e roteiro de teste da rodada | — | não | a fazer |
 
 A M0047 é aditiva: nada que o código em produção usa deixa de ser aceito
@@ -128,6 +128,23 @@ que fecha a rodada (PR 8).
   sem data de liberação, a seção não aparece. Depois da data, o texto de
   cima muda para "Desde DD/MM todos leem o próprio relatório" e os números
   ficam como registro.
+- **Lembrete das 8h (PR 7).**
+  - Depois do deploy, a aba "Cron Jobs" do projeto na Vercel lista dois
+    crons: `/api/cron/daily` (`0 3 * * *`) e `/api/cron/feedback-reminders`
+    (`0 11 * * *`).
+  - Num ciclo encerrado com data de liberação em D, com L devendo uma
+    liberação: às 8h de D-3, D-2 e D-1, L recebe "os relatórios do ciclo X
+    abrem em 3 dias" (depois "em 2 dias" e "amanhã"), com a contagem de
+    pessoas e sem nomes. Em D-4 e em D, nada.
+  - Um responsável que já liberou todo mundo não recebe o e-mail.
+  - Trilha externa: uma linha `cron.feedback_reminders_run` por dia, com
+    `cycles: 0` fora da janela. Ausência da linha = a Vercel não chamou.
+  - Rodar o cron pelo botão "Run" no mesmo dia depois das 8h não reenvia.
+  - Antes de usar o "Run": `node --env-file=.env.local
+    scripts/smoke-cron-preview.mjs` lista, no passo 5, o que seria enviado.
+  - Para ver os três lembretes no ciclo de teste, o ciclo precisa estar
+    encerrado antes das 8h de D-3: encerrar manualmente pelo menos 4 dias
+    antes da data de liberação.
 
 ---
 
