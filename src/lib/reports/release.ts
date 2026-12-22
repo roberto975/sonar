@@ -8,10 +8,17 @@ import { addDaysYmd } from "@/lib/dates";
  * owner read it to prepare the feedback conversation. NULL (cycles created
  * before M0041) means released at close.
  *
+ * Since M0047 (board request 21/12/2026) the feedback owner may release one
+ * evaluatee earlier: a row in report_releases. The date still applies to
+ * everyone without a row. So "the evaluatee may read" is: the date has
+ * come OR their release row exists.
+ *
  * The same rule runs in three places that must agree: the RLS policies on
- * responses and cycle_report_meta (`report_release_at <= now()`), the
- * report status shown to the evaluatee (getReportStatus), and the e-mail
- * pickers (close notice before, results e-mail from the release on).
+ * responses and cycle_report_meta (`report_release_at <= now()` or EXISTS
+ * on report_releases), the report status shown to the evaluatee
+ * (getReportStatus), and the e-mail pickers (close notice before; results
+ * e-mail at the early release or, for everyone else, from the date on).
+ * Callers get the row from early-release.ts.
  *
  * How the date is chosen (decision 09/12/2026): the admin sets a number of
  * DAYS after the response window's last day, from MIN to MAX, DEFAULT when
@@ -28,8 +35,25 @@ export const MAX_RELEASE_GAP_DAYS = 30;
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
-export function isReportReleased(releaseAt: Date | null, now: Date): boolean {
-  return releaseAt === null || releaseAt.getTime() <= now.getTime();
+/**
+ * What decides whether one evaluatee may read their report. One object, with
+ * every field required, so no reader can check the date and forget the early
+ * release (or the other way round).
+ */
+export interface ReleaseState {
+  /** cycles.report_release_at; null = released at close (pre-M0041). */
+  releaseAt: Date | null;
+  /** The feedback owner released this evaluatee before the date (M0047). */
+  releasedEarly: boolean;
+  now: Date;
+}
+
+export function isReportReleased(release: ReleaseState): boolean {
+  return (
+    release.releasedEarly ||
+    release.releaseAt === null ||
+    release.releaseAt.getTime() <= release.now.getTime()
+  );
 }
 
 /** The release day (YYYY-MM-DD) `gapDays` after a window whose last day is

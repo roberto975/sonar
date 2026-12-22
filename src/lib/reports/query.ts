@@ -13,7 +13,8 @@
  *      because the member CANNOT read them from `cycle_assignments` (member RLS
  *      there is evaluator-scoped),
  *   - `responses` (member: rows where they are the evaluatee),
- *   - `cycle_snapshot_sections` / `_questions` (member: active/closed cycle).
+ *   - `cycle_snapshot_sections` / `_questions` (member: active/closed cycle),
+ *   - `report_releases` (member: the row about themself, M0047).
  * No `cycle_assignments` read, no privilege escalation, no SECURITY DEFINER.
  *
  * Section/question means come straight from `responses` (which the member can
@@ -47,6 +48,7 @@ import {
 } from "@/lib/evaluations/section-comments";
 
 import { aggregateReport, type ReportData } from "./aggregate";
+import { findEarlyRelease } from "./early-release";
 import { selfCommentsVisible } from "./self-comment-access";
 import {
   getReportStatus,
@@ -99,6 +101,9 @@ export interface ReportView {
   /** The evaluatee's job title frozen at activation (cycle_evaluatees,
    *  M0040); null when none or the cycle predates M0040. */
   evaluateeJobTitle: string | null;
+  /** When the feedback owner released this evaluatee before the cycle's
+   *  date (report_releases, M0047); null when they did not. */
+  earlyReleasedAt: Date | null;
 }
 
 /** numeric column → number, preserving null. Drizzle returns numeric as string. */
@@ -193,15 +198,21 @@ export async function getEvaluateeReport(
       .limit(1);
 
     const nonSelfRespondentCount = meta?.nonSelfRespondentCount ?? 0;
-    // The release date gates only the evaluatee reading their own report
-    // (M0041). RLS gates the same rows, so before the release the meta
-    // above came back empty and there is no verdict: "scheduled" must win.
+    // The release gates only the evaluatee reading their own report: the
+    // cycle's date (M0041) or the feedback owner's early release (M0047).
+    // RLS gates the same rows, so before the release the meta above came
+    // back empty and there is no verdict: "scheduled" must win.
+    const earlyReleasedAt = await findEarlyRelease(tx, cycleId, evaluateeId);
     const readerIsEvaluatee = ctx.userId === evaluateeId;
     const status = getReportStatus(
       cycle.status,
       meta?.quorumMet ?? false,
       readerIsEvaluatee
-        ? { releaseAt: cycle.reportReleaseAt, now: new Date() }
+        ? {
+            releaseAt: cycle.reportReleaseAt,
+            releasedEarly: earlyReleasedAt !== null,
+            now: new Date(),
+          }
         : undefined,
     );
     if (status !== "available") {
@@ -212,6 +223,7 @@ export async function getEvaluateeReport(
         finalScore: null,
         buckets: [],
         evaluateeJobTitle,
+        earlyReleasedAt,
       };
     }
 
@@ -329,6 +341,14 @@ export async function getEvaluateeReport(
       }),
     });
 
-    return { cycle, status, data, finalScore, buckets, evaluateeJobTitle };
+    return {
+      cycle,
+      status,
+      data,
+      finalScore,
+      buckets,
+      evaluateeJobTitle,
+      earlyReleasedAt,
+    };
   });
 }

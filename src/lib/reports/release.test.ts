@@ -13,15 +13,21 @@ import { getReportStatus } from "./status";
 
 const RELEASE = parseStartDateBRT("2026-12-24");
 const BEFORE = new Date(RELEASE.getTime() - 1);
+/** Before the date, with no early release by the feedback owner. */
+const WAITING = { releaseAt: RELEASE, releasedEarly: false, now: BEFORE };
 
 describe("isReportReleased", () => {
   it("is released from 00:00 BRT of the release day on", () => {
-    expect(isReportReleased(RELEASE, BEFORE)).toBe(false);
-    expect(isReportReleased(RELEASE, RELEASE)).toBe(true);
+    expect(isReportReleased(WAITING)).toBe(false);
+    expect(isReportReleased({ ...WAITING, now: RELEASE })).toBe(true);
   });
 
   it("treats a cycle without a release date (pre-M0041) as released", () => {
-    expect(isReportReleased(null, BEFORE)).toBe(true);
+    expect(isReportReleased({ ...WAITING, releaseAt: null })).toBe(true);
+  });
+
+  it("is released before the date once the feedback owner released early", () => {
+    expect(isReportReleased({ ...WAITING, releasedEarly: true })).toBe(true);
   });
 });
 
@@ -53,14 +59,20 @@ describe("release gap in days", () => {
 
 describe("getReportStatus with a release date", () => {
   it("shows 'scheduled' to the evaluatee before the release, whatever the quorum", () => {
-    const release = { releaseAt: RELEASE, now: BEFORE };
-    expect(getReportStatus("closed", true, release)).toBe("scheduled");
-    expect(getReportStatus("closed", false, release)).toBe("scheduled");
+    expect(getReportStatus("closed", true, WAITING)).toBe("scheduled");
+    expect(getReportStatus("closed", false, WAITING)).toBe("scheduled");
   });
 
   it("falls back to the quorum verdict once released", () => {
-    const release = { releaseAt: RELEASE, now: RELEASE };
+    const release = { ...WAITING, now: RELEASE };
     expect(getReportStatus("closed", true, release)).toBe("available");
+    expect(getReportStatus("closed", false, release)).toBe("unavailable");
+  });
+
+  it("falls back to the quorum verdict before the date after an early release", () => {
+    const release = { ...WAITING, releasedEarly: true };
+    expect(getReportStatus("closed", true, release)).toBe("available");
+    // No quorum: what the owner released is the notice that there is no report.
     expect(getReportStatus("closed", false, release)).toBe("unavailable");
   });
 
@@ -70,7 +82,9 @@ describe("getReportStatus with a release date", () => {
   });
 
   it("keeps 'collecting' while the cycle is open", () => {
-    expect(getReportStatus("active", true, { releaseAt: RELEASE, now: BEFORE })).toBe(
+    expect(getReportStatus("active", true, WAITING)).toBe("collecting");
+    // A release row cannot exist before the close; even so, no report yet.
+    expect(getReportStatus("active", true, { ...WAITING, releasedEarly: true })).toBe(
       "collecting",
     );
   });

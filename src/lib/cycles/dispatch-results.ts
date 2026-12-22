@@ -6,6 +6,7 @@ import {
   cycleAssignments,
   cycleReportMeta,
   cycles,
+  reportReleases,
   users,
 } from "@/db/schema";
 import { type CompanyContext } from "@/lib/auth/context";
@@ -35,7 +36,11 @@ import { getReportStatus } from "@/lib/reports/status";
  *     anonymity floor, by design). A missing meta row means nobody
  *     answered about the person → no verdict → same honest variant.
  *
- * Recipients: DISTINCT active evaluatees from cycle_assignments. An
+ * Recipients: DISTINCT active evaluatees from cycle_assignments, minus the
+ * ones their feedback owner released before the date (report_releases,
+ * M0047): each of those got this same e-mail at the moment of the release,
+ * and a second one on the date would announce a report they already read.
+ * An
  * evaluatee still pending onboarding receives it too — their report (or
  * its absence) exists regardless, and the CTA lands on /login, from where
  * the earlier onboarding email completes the path. Privacy: the email
@@ -99,10 +104,18 @@ export async function dispatchCycleResults(
             eq(cycleReportMeta.evaluateeId, cycleAssignments.evaluateeId),
           ),
         )
+        .leftJoin(
+          reportReleases,
+          and(
+            eq(reportReleases.cycleId, cycleAssignments.cycleId),
+            eq(reportReleases.evaluateeId, cycleAssignments.evaluateeId),
+          ),
+        )
         .where(
           and(
             eq(cycleAssignments.cycleId, cycle.id),
             eq(users.isActive, true),
+            isNull(reportReleases.id),
           ),
         ),
     );

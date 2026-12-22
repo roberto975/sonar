@@ -9,6 +9,7 @@ import {
 } from "@/db/schema";
 import { type CompanyContext } from "@/lib/auth/context";
 import { isAwaitingClose } from "@/lib/cycles/awaiting-close";
+import { listCyclesReleasedEarlyFor } from "@/lib/reports/early-release";
 import { getReportStatus, type ReportStatus } from "@/lib/reports/status";
 
 /**
@@ -195,6 +196,13 @@ export async function listCompanyCyclesOverview(
       ratedRows.map((r) => `${r.cycleId} ${r.evaluateeId}`),
     );
 
+    // The reader's own report may have been released before the date by
+    // their feedback owner (M0047). Only an admin is ever an evaluatee.
+    const ownEarlyReleases =
+      ctx.role === "admin"
+        ? await listCyclesReleasedEarlyFor(tx, cycleIds, ctx.userId)
+        : new Set<string>();
+
     const now = new Date();
     const byCycle = new Map<string, CycleEvaluateeProgress[]>();
     for (const row of progressRows) {
@@ -211,12 +219,16 @@ export async function listCompanyCyclesOverview(
         evaluateeName: row.evaluateeName,
         completedCount: completed,
         totalCount: total,
-        // The release date gates only the reader's own report (M0041).
+        // The release gates only the reader's own report (M0041, M0047).
         status: getReportStatus(
           cycle.status as "draft" | "active" | "closed",
           quorumMet ?? false,
           readerIsEvaluatee
-            ? { releaseAt: cycle.reportReleaseAt, now }
+            ? {
+                releaseAt: cycle.reportReleaseAt,
+                releasedEarly: ownEarlyReleases.has(cycle.id),
+                now,
+              }
             : undefined,
         ),
         releaseAt: cycle.reportReleaseAt,

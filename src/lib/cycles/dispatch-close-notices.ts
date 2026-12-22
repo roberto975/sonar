@@ -6,6 +6,7 @@ import {
   cycleAssignments,
   cycleEvaluatees,
   cycles,
+  reportReleases,
   users,
 } from "@/db/schema";
 import { type CompanyContext } from "@/lib/auth/context";
@@ -34,7 +35,11 @@ import { audit } from "@/lib/logger";
  *
  * Cycles without a release date (pre-M0041) never match: their results
  * e-mail goes out at close, as before. Recipients: distinct active
- * evaluatees from cycle_assignments. Privacy: cycle, company and date only;
+ * evaluatees from cycle_assignments, minus anyone their feedback owner
+ * already released (report_releases, M0047): that can only happen when
+ * this notice is a retry, and "your result comes out on DD/MM" would
+ * contradict the results e-mail they got at the release. Privacy: cycle,
+ * company and date only;
  * failures logged as counts, never recipients (CLAUDE.md §7).
  */
 
@@ -78,8 +83,19 @@ export async function dispatchCycleCloseNotices(
         .selectDistinct({ name: users.name, email: users.email })
         .from(cycleAssignments)
         .innerJoin(users, eq(users.id, cycleAssignments.evaluateeId))
+        .leftJoin(
+          reportReleases,
+          and(
+            eq(reportReleases.cycleId, cycleAssignments.cycleId),
+            eq(reportReleases.evaluateeId, cycleAssignments.evaluateeId),
+          ),
+        )
         .where(
-          and(eq(cycleAssignments.cycleId, cycle.id), eq(users.isActive, true)),
+          and(
+            eq(cycleAssignments.cycleId, cycle.id),
+            eq(users.isActive, true),
+            isNull(reportReleases.id),
+          ),
         ),
     );
 

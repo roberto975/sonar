@@ -15,7 +15,10 @@
  * only the enum crosses into the rendered JSX.
  *
  *   not closed (draft/active)  → "collecting"   (no report until the cycle ends)
- *   closed, before the release → "scheduled"    (evaluatee only, M0041)
+ *   closed, before the release → "scheduled"    (evaluatee only, M0041;
+ *                                                the release is the cycle's
+ *                                                date or the owner's early
+ *                                                release, M0047)
  *   closed + quorum met        → "available"    (report + PDF)
  *   closed + quorum not met    → "unavailable"  (by design)
  *
@@ -29,7 +32,7 @@
  * verdict: callers pass false.
  */
 
-import { isReportReleased } from "./release";
+import { isReportReleased, type ReleaseState } from "./release";
 
 export type CycleStatusForReport = "draft" | "active" | "closed";
 
@@ -59,20 +62,21 @@ const RELIABILITY_THRESHOLD = 4;
 
 /**
  * `release` applies only when the reader is the evaluatee (M0041): until
- * `releaseAt`, they see "scheduled", whatever the quorum (RLS hides their
- * report rows anyway). Readers preparing the feedback (administration,
- * feedback owner) pass no release and see the report from the close.
+ * the cycle's date, or their feedback owner's early release (M0047), they
+ * see "scheduled", whatever the quorum (RLS hides their report rows
+ * anyway). Readers preparing the feedback (administration, feedback owner)
+ * pass no release and see the report from the close.
  */
 export function getReportStatus(
   cycleStatus: CycleStatusForReport,
   quorumMet: boolean,
-  release?: { releaseAt: Date | null; now: Date },
+  release?: ReleaseState,
 ): ReportStatus {
   // No report until the cycle closes: during draft/active, `responses` holds
   // nothing for this cycle (the shuffle runs at close), so there is nothing to
   // show and nothing to export.
   if (cycleStatus !== "closed") return "collecting";
-  if (release && !isReportReleased(release.releaseAt, release.now)) {
+  if (release && !isReportReleased(release)) {
     return "scheduled";
   }
   return quorumMet ? "available" : "unavailable";
