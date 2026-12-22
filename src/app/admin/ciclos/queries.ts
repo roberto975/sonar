@@ -1,6 +1,16 @@
 import "server-only";
 
-import { and, asc, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  notInArray,
+  sql,
+} from "drizzle-orm";
 
 import { withTenant } from "@/db";
 import {
@@ -10,6 +20,7 @@ import {
   cycles,
   evaluatorRoleCategories,
   questions,
+  reportReleases,
   scales,
   sections,
   templates,
@@ -673,6 +684,73 @@ export async function listEvaluateesRatedByViewer(
   return withTenant(ctx, (tx) =>
     getEvaluateesRatedBy(tx, cycleId, ctx.userId),
   );
+}
+
+/** One feedback owner's line on the cycle page (board request 21/12/2026,
+ *  item 2): how many of the people they give feedback to they have already
+ *  released before the cycle's date. */
+export interface ReleaseScore {
+  ownerId: string;
+  ownerName: string;
+  /** Everyone this owner gives feedback to in the cycle, with or without a
+   *  report. */
+  total: number;
+  /** How many of them the owner released early (report_releases, M0047). */
+  released: number;
+}
+
+/**
+ * Early releases per feedback owner, by name (CLAUDE.md §6, decision 10).
+ * COUNTS ONLY: the evaluatees are never named here, which is what the board
+ * asked for ("3 de 6").
+ *
+ * The denominator is every evaluatee the owner is responsible for, report
+ * or not. Counting only people with a report would need the quorum verdict
+ * of each one, and RLS hides that verdict from an admin who was one of
+ * exactly 2 anonymous raters of the person (M0037): the same owner would
+ * show a different total depending on who looks. cycle_evaluatees and
+ * report_releases have no such exception for an admin.
+ *
+ * What a number means: clicks on "Liberar". Nothing here says the feedback
+ * conversation happened (docs/ANONYMITY.md §3.15).
+ */
+export async function listReleaseScoreboard(
+  ctx: CompanyContext,
+  cycleId: string,
+): Promise<ReleaseScore[]> {
+  const rows = await withTenant(ctx, (tx) =>
+    tx
+      .select({
+        ownerId: users.id,
+        ownerName: users.name,
+        total: count(cycleEvaluatees.evaluateeId),
+        // count() skips NULL: only evaluatees with a release row.
+        released: count(reportReleases.id),
+      })
+      .from(cycleEvaluatees)
+      .innerJoin(users, eq(users.id, cycleEvaluatees.feedbackOwnerId))
+      .leftJoin(
+        reportReleases,
+        and(
+          eq(reportReleases.cycleId, cycleEvaluatees.cycleId),
+          eq(reportReleases.evaluateeId, cycleEvaluatees.evaluateeId),
+        ),
+      )
+      .where(
+        and(
+          eq(cycleEvaluatees.cycleId, cycleId),
+          isNotNull(cycleEvaluatees.feedbackOwnerId),
+        ),
+      )
+      .groupBy(users.id, users.name)
+      .orderBy(asc(users.name)),
+  );
+  return rows.map((row) => ({
+    ownerId: row.ownerId,
+    ownerName: row.ownerName,
+    total: Number(row.total),
+    released: Number(row.released),
+  }));
 }
 
 /** Companies for the super_admin EmpresaFilter. Empty for non-super
