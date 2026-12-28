@@ -10,7 +10,7 @@
   "prConcurrentLimit": 3,
   "labels": ["dependencies"],
   "constraints": {
-    "npm": "^10"
+    "npm": "10.9.11"
   },
   "packageRules": [
     {
